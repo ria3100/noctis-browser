@@ -2826,15 +2826,15 @@ nonisolated public enum SidebarRow: Codable, Hashable, Sendable {
 nonisolated public enum SidebarUpdate: Codable, Hashable, Sendable {
     case full(snapshot: SidebarSnapshot)
     case tabs(change: SidebarTabsChange)
-    case slideBegin(previous: SidebarSnapshot?, next: SidebarSnapshot?, width: Double)
+    case slideBegin(previous: SidebarSnapshot?, next: SidebarSnapshot?, width: Double, previousTop: Double, nextTop: Double)
     case slideMove(offset: Double)
-    case slideSettle(from: Double, to: Double, old: SidebarSnapshot?, duration: Double)
-    case slideShort(old: SidebarSnapshot, sign: Double, distance: Double, duration: Double)
+    case slideSettle(from: Double, to: Double, old: SidebarSnapshot?, top: Double, duration: Double)
+    case slideShort(old: SidebarSnapshot, top: Double, sign: Double, distance: Double, duration: Double)
     case slideEnd
     case revealSpace(space: String)
 
     private enum CodingKeys: String, CodingKey {
-        case type, change, distance, duration, from, next, offset, old, previous, sign, snapshot, space, to, width
+        case type, change, distance, duration, from, next, nextTop, offset, old, previous, previousTop, sign, snapshot, space, to, top, width
     }
 
     public init(from decoder: any Decoder) throws {
@@ -2845,13 +2845,13 @@ nonisolated public enum SidebarUpdate: Codable, Hashable, Sendable {
         case "tabs":
             self = .tabs(change: try container.decode(SidebarTabsChange.self, forKey: .change))
         case "slideBegin":
-            self = .slideBegin(previous: try container.decodeIfPresent(SidebarSnapshot.self, forKey: .previous), next: try container.decodeIfPresent(SidebarSnapshot.self, forKey: .next), width: try container.decode(Double.self, forKey: .width))
+            self = .slideBegin(previous: try container.decodeIfPresent(SidebarSnapshot.self, forKey: .previous), next: try container.decodeIfPresent(SidebarSnapshot.self, forKey: .next), width: try container.decode(Double.self, forKey: .width), previousTop: try container.decode(Double.self, forKey: .previousTop), nextTop: try container.decode(Double.self, forKey: .nextTop))
         case "slideMove":
             self = .slideMove(offset: try container.decode(Double.self, forKey: .offset))
         case "slideSettle":
-            self = .slideSettle(from: try container.decode(Double.self, forKey: .from), to: try container.decode(Double.self, forKey: .to), old: try container.decodeIfPresent(SidebarSnapshot.self, forKey: .old), duration: try container.decode(Double.self, forKey: .duration))
+            self = .slideSettle(from: try container.decode(Double.self, forKey: .from), to: try container.decode(Double.self, forKey: .to), old: try container.decodeIfPresent(SidebarSnapshot.self, forKey: .old), top: try container.decode(Double.self, forKey: .top), duration: try container.decode(Double.self, forKey: .duration))
         case "slideShort":
-            self = .slideShort(old: try container.decode(SidebarSnapshot.self, forKey: .old), sign: try container.decode(Double.self, forKey: .sign), distance: try container.decode(Double.self, forKey: .distance), duration: try container.decode(Double.self, forKey: .duration))
+            self = .slideShort(old: try container.decode(SidebarSnapshot.self, forKey: .old), top: try container.decode(Double.self, forKey: .top), sign: try container.decode(Double.self, forKey: .sign), distance: try container.decode(Double.self, forKey: .distance), duration: try container.decode(Double.self, forKey: .duration))
         case "slideEnd":
             self = .slideEnd
         case "revealSpace":
@@ -2870,23 +2870,27 @@ nonisolated public enum SidebarUpdate: Codable, Hashable, Sendable {
         case let .tabs(change):
             try container.encode("tabs", forKey: .type)
             try container.encode(change, forKey: .change)
-        case let .slideBegin(previous, next, width):
+        case let .slideBegin(previous, next, width, previousTop, nextTop):
             try container.encode("slideBegin", forKey: .type)
             try container.encodeIfPresent(previous, forKey: .previous)
             try container.encodeIfPresent(next, forKey: .next)
             try container.encode(width, forKey: .width)
+            try container.encode(previousTop, forKey: .previousTop)
+            try container.encode(nextTop, forKey: .nextTop)
         case let .slideMove(offset):
             try container.encode("slideMove", forKey: .type)
             try container.encode(offset, forKey: .offset)
-        case let .slideSettle(from, to, old, duration):
+        case let .slideSettle(from, to, old, top, duration):
             try container.encode("slideSettle", forKey: .type)
             try container.encode(from, forKey: .from)
             try container.encode(to, forKey: .to)
             try container.encodeIfPresent(old, forKey: .old)
+            try container.encode(top, forKey: .top)
             try container.encode(duration, forKey: .duration)
-        case let .slideShort(old, sign, distance, duration):
+        case let .slideShort(old, top, sign, distance, duration):
             try container.encode("slideShort", forKey: .type)
             try container.encode(old, forKey: .old)
+            try container.encode(top, forKey: .top)
             try container.encode(sign, forKey: .sign)
             try container.encode(distance, forKey: .distance)
             try container.encode(duration, forKey: .duration)

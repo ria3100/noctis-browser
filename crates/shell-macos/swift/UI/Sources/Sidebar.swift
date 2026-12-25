@@ -131,16 +131,27 @@ final class SidebarSlide {
     /// Bumped by every change, so a running animation stops for a newer one.
     @ObservationIgnored private var generation = 0
     @ObservationIgnored private var timer: Timer?
+    /// Where the list is scrolled to, how much of it shows and how much taller the scroll view's
+    /// document is than the list; the hosting view provides it.
+    @ObservationIgnored var viewport: () -> (top: CGFloat, visible: CGFloat, extra: CGFloat) = { (0, 0, 0) }
 
-    func begin(previous: SidebarModel?, next: SidebarModel?, width: CGFloat) {
+    /// Starts following the fingers, with the lists before and after drawn as if scrolled to
+    /// `previousTop` and `nextTop`.
+    func begin(previous: SidebarModel?, next: SidebarModel?, width: CGFloat, previousTop: CGFloat, nextTop: CGFloat) {
         generation += 1
         timer?.invalidate()
         following = true
         x = 0
         opacity = 1
+        let view = viewport()
+        // Shifts a list down by how far the list is scrolled past where it would be scrolled to.
+        let shift = { (model: SidebarModel, top: CGFloat) -> CGFloat in
+            let bottom = max(model.height + view.extra - view.visible, 0)
+            return view.top - min(max(top, 0), bottom)
+        }
         panes = [
-            previous.map { SidebarSlidePane(model: $0, beside: -width) },
-            next.map { SidebarSlidePane(model: $0, beside: width) },
+            previous.map { SidebarSlidePane(model: $0, beside: -width, y: shift($0, previousTop)) },
+            next.map { SidebarSlidePane(model: $0, beside: width, y: shift($0, nextTop)) },
         ].compactMap(\.self)
     }
 
@@ -149,9 +160,9 @@ final class SidebarSlide {
         place(offset)
     }
 
-    /// The fingers lifted: back into place, or with `old` (the list before the space switched) on
-    /// to `to` while the new list comes in from where its image was.
-    func settle(from: CGFloat, to: CGFloat, old: SidebarModel?, duration: Double) {
+    /// The fingers lifted: back into place, or with `old` (the list before the space switched,
+    /// scrolled to `top`) on to `to` while the new list comes in from where its image was.
+    func settle(from: CGFloat, to: CGFloat, old: SidebarModel?, top: CGFloat, duration: Double) {
         guard following else { return }
         following = false
         generation += 1
@@ -159,7 +170,7 @@ final class SidebarSlide {
             animate(duration) { [self] progress in place(from + (to - from) * progress) }
             return
         }
-        let pane = SidebarSlidePane(model: old, beside: 0)
+        let pane = SidebarSlidePane(model: old, beside: 0, y: viewport().top - top)
         panes = [pane]
         x = from - to
         pane.x = from
@@ -169,12 +180,12 @@ final class SidebarSlide {
         }
     }
 
-    /// The space changed in one step: `old` moves `distance` and fades out while the list comes
-    /// in from the other side.
-    func short(old: SidebarModel, by distance: CGFloat, duration: Double) {
+    /// The space changed in one step: `old` (scrolled to `top`) moves `distance` and fades out
+    /// while the list comes in from the other side.
+    func short(old: SidebarModel, top: CGFloat, by distance: CGFloat, duration: Double) {
         generation += 1
         following = false
-        let pane = SidebarSlidePane(model: old, beside: 0)
+        let pane = SidebarSlidePane(model: old, beside: 0, y: viewport().top - top)
         panes = [pane]
         animate(duration) { [self] progress in
             x = -distance * (1 - progress)
@@ -231,12 +242,15 @@ final class SidebarSlidePane: Identifiable {
     let model: SidebarModel
     /// Its offset from the list while following the fingers.
     let beside: CGFloat
+    /// Its offset down from the list, so it shows as scrolled to its own place.
+    let y: CGFloat
     var x: CGFloat
     var opacity: Double = 1
 
-    init(model: SidebarModel, beside: CGFloat) {
+    init(model: SidebarModel, beside: CGFloat, y: CGFloat) {
         self.model = model
         self.beside = beside
+        self.y = y
         x = beside
     }
 }
@@ -344,16 +358,16 @@ final class SidebarModel {
             for tab in change.tabs {
                 tabs[tab.id]?.tab = tab
             }
-        case let .slideBegin(previous, next, width):
+        case let .slideBegin(previous, next, width, previousTop, nextTop):
             hover(at: nil)
-            slide.begin(previous: previous.map(copy), next: next.map(copy), width: width)
+            slide.begin(previous: previous.map(copy), next: next.map(copy), width: width, previousTop: previousTop, nextTop: nextTop)
         case let .slideMove(offset):
             slide.move(to: offset)
-        case let .slideSettle(from, to, old, duration):
-            slide.settle(from: from, to: to, old: old.map(copy), duration: duration)
-        case let .slideShort(old, sign, distance, duration):
+        case let .slideSettle(from, to, old, top, duration):
+            slide.settle(from: from, to: to, old: old.map(copy), top: top, duration: duration)
+        case let .slideShort(old, top, sign, distance, duration):
             hover(at: nil)
-            slide.short(old: copy(old), by: sign * distance, duration: duration)
+            slide.short(old: copy(old), top: top, by: sign * distance, duration: duration)
         case .slideEnd:
             slide.end()
         case .revealSpace:
@@ -837,7 +851,7 @@ private struct SlidePaneView: View {
     let pane: SidebarSlidePane
 
     var body: some View {
-        SidebarRows(model: pane.model).offset(x: pane.x).opacity(pane.opacity)
+        SidebarRows(model: pane.model).offset(x: pane.x, y: pane.y).opacity(pane.opacity)
     }
 }
 
@@ -1477,6 +1491,12 @@ final class SidebarHostingView: NSHostingView<SidebarList>, SnapshotReceiver {
         super.init(rootView: SidebarList(model: model))
         // The height comes from the rows' known heights, so a row's change does not measure the list.
         sizingOptions = []
+        model.slide.viewport = { [weak self] in
+            guard let self, let scroll = self.enclosingScrollView else { return (0, 0, 0) }
+            let clip = scroll.contentView.bounds
+            let document = scroll.documentView?.frame.height ?? self.frame.height
+            return (clip.minY, clip.height, document - self.frame.height)
+        }
         // The sidebar decides the width; only the height comes from the rows.
         setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
         setContentHuggingPriority(.defaultLow, for: .horizontal)

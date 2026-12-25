@@ -334,13 +334,22 @@ impl WindowController {
         };
         if self.sidebar_in_swift() {
             let (previous, next) = self.ivars().space_swipe.targets.borrow().clone();
-            let preview = |space: Option<SpaceId>| {
-                space.and_then(|space| self.swift_slide_snapshot(Some(&space)))
+            let preview = |space: &Option<SpaceId>| {
+                space
+                    .as_ref()
+                    .and_then(|space| self.swift_slide_snapshot(Some(space)))
+            };
+            let top = |space: &Option<SpaceId>| {
+                space
+                    .as_ref()
+                    .map_or(0.0, |space| self.list_position_of(space))
             };
             self.update_swift_sidebar(&SidebarUpdate::SlideBegin {
-                previous: preview(previous),
-                next: preview(next),
+                previous: preview(&previous),
+                next: preview(&next),
                 width: scroll.frame().size.width,
+                previous_top: top(&previous),
+                next_top: top(&next),
             });
             self.ivars().space_swipe.swift.set(true);
             return;
@@ -411,6 +420,7 @@ impl WindowController {
     /// Switches to `target` if any, while the Swift list settles from `shown` to `settled`.
     fn settle_swift_slide(&self, target: Option<&SpaceId>, shown: f64, settled: f64) {
         let old = target.and_then(|_| self.swift_slide_snapshot(None));
+        let top = self.list_top();
         if let Some(target) = target {
             self.switch_space(target);
         }
@@ -418,6 +428,7 @@ impl WindowController {
             from: shown,
             to: settled,
             old,
+            top,
             duration: SETTLE_DURATION,
         });
         let generation = self.ivars().space_swipe.generation.get();
@@ -494,6 +505,7 @@ impl WindowController {
             .as_ref()
             .filter(|_| swift)
             .and_then(|_| self.swift_slide_snapshot(None));
+        let top = self.list_top();
         let old = scroll
             .as_ref()
             .filter(|_| !swift)
@@ -515,6 +527,7 @@ impl WindowController {
         if let Some(old) = swift_old {
             self.update_swift_sidebar(&SidebarUpdate::SlideShort {
                 old,
+                top,
                 sign,
                 distance: SHORT_SLIDE_DISTANCE,
                 duration: SHORT_SLIDE_DURATION,
