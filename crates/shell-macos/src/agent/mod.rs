@@ -841,6 +841,26 @@ fn approval_step(facts: &ApprovalFacts) -> ApprovalStep {
     }
 }
 
+/// What the approval bar says: the agent and why it asks (`reason`), or the agent, the action
+/// and the site; and whether the answer may be remembered for the site.
+fn approval_text(agent: &str, tool: &str, site: &str, reason: Option<&str>) -> (String, bool) {
+    match reason {
+        Some(reason) => (
+            tr!("window-agent-approval-risk", agent = agent, reason = reason),
+            false,
+        ),
+        None => (
+            tr!(
+                "window-agent-approval-site",
+                agent = agent,
+                action = crate::chat::tool_label(tool),
+                site = site
+            ),
+            !site.is_empty(),
+        ),
+    }
+}
+
 fn ask_approval(
     id: SessionId,
     tab: Option<u64>,
@@ -850,25 +870,7 @@ fn ask_approval(
     done: ApprovalReply,
 ) {
     let bar = tab.map(|tab| {
-        let (text, per_site) = match &reason {
-            Some(reason) => (
-                tr!(
-                    "window-agent-approval-risk",
-                    agent = display_name(id),
-                    reason = reason.as_str()
-                ),
-                false,
-            ),
-            None => (
-                tr!(
-                    "window-agent-approval-site",
-                    agent = display_name(id),
-                    action = crate::chat::tool_label(tool),
-                    site = site
-                ),
-                !site.is_empty(),
-            ),
-        };
+        let (text, per_site) = approval_text(&display_name(id), tool, site, reason.as_deref());
         (tab, text, per_site)
     });
     let added = with_session(id, |s| {
@@ -1361,6 +1363,24 @@ pub(crate) fn start_debug_session() {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn approvals_name_the_agent_the_action_and_the_site() {
+        let (text, per_site) = super::approval_text("Helper", "click", "shop.example.com", None);
+        assert!(
+            text.contains("Helper") && text.contains("shop.example.com"),
+            "{text}"
+        );
+        assert!(text.contains(&crate::chat::tool_label("click")), "{text}");
+        assert!(per_site);
+        let (risk, per_site) =
+            super::approval_text("Helper", "click", "shop.example.com", Some("pays money"));
+        assert!(
+            risk.contains("Helper") && risk.contains("pays money"),
+            "{risk}"
+        );
+        assert!(!per_site, "a risky action is asked each time");
+    }
+
     use super::{ApprovalFacts, ApprovalStep, approval_step};
 
     #[expect(

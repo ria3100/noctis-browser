@@ -390,3 +390,14 @@ fn make(mtm: MainThreadMarker, target: &WindowController) -> ApprovalBar {
         cut_off: Cell::new(false),
     }
 }
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn the_buttons_wait_before_taking_a_click() {
+        assert!(
+            super::INPUT_DELAY >= 0.5,
+            "a click meant for the page must not answer"
+        );
+    }
+}
