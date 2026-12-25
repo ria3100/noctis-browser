@@ -10,6 +10,9 @@ import SwiftUI
 private enum ResponsiveLayout {
     static let sizeField: CGFloat = 56
     static let tightSizeField: CGFloat = 46
+    /// The narrowest the device picker gets before it moves into the menu.
+    static let pickerMinimum: CGFloat = 44
+    static let pickerShrunkMaximum: CGFloat = 160
 }
 
 @MainActor
@@ -49,25 +52,38 @@ struct ResponsiveScreen: View {
         case userAgent, scale, rotate
     }
 
+    private enum DevicePlace {
+        case natural, shrunk, inMenu
+    }
+
     var body: some View {
-        // The first row that fits; in the last one the device picker also shrinks.
+        // The first row that fits: controls move into the menu, then the device picker shrinks,
+        // and only where even that does not fit does the picker move into the menu too.
         ViewThatFits(in: .horizontal) {
             row(folded: 0)
             row(folded: 1)
             row(folded: 2)
             row(folded: 3)
-            row(folded: 3, tight: true)
+            row(folded: 3, device: .shrunk)
+            row(folded: 3, device: .inMenu)
         }
         .controlSize(.small)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 
-    private func row(folded: Int, tight: Bool = false) -> some View {
+    private func row(folded: Int, device: DevicePlace = .natural) -> some View {
         let shows = { (item: Item) in item.rawValue >= folded }
+        let tight = device != .natural
         return HStack(spacing: tight ? Spacing.small : Spacing.standard) {
-            devicePicker
-                .fixedSize(horizontal: !tight, vertical: true)
-                .frame(minWidth: 0)
+            switch device {
+            case .natural:
+                devicePicker.labelsHidden().fixedSize()
+            case .shrunk:
+                devicePicker.labelsHidden()
+                    .frame(minWidth: ResponsiveLayout.pickerMinimum, idealWidth: ResponsiveLayout.pickerMinimum, maxWidth: ResponsiveLayout.pickerShrunkMaximum)
+            case .inMenu:
+                EmptyView()
+            }
             size($model.width, label: L10n.windowResponsiveWidth, tight: tight)
             Text("×")
                 .textRole(.body)
@@ -91,7 +107,7 @@ struct ResponsiveScreen: View {
                     .fixedSize()
             }
             if folded > 0 {
-                more(shows)
+                more(shows, device: device == .inMenu)
             }
             Button(L10n.windowResponsiveDone) { model.send(.done) }
                 .buttonStyle(.normal)
@@ -100,8 +116,11 @@ struct ResponsiveScreen: View {
         }
     }
 
-    private func more(_ shows: (Item) -> Bool) -> some View {
+    private func more(_ shows: (Item) -> Bool, device: Bool) -> some View {
         Menu {
+            if device {
+                devicePicker
+            }
             if !shows(.rotate) {
                 Button(L10n.windowResponsiveRotate) { model.send(.rotate) }
             }
@@ -122,7 +141,7 @@ struct ResponsiveScreen: View {
 
     private var devicePicker: some View {
         let snapshot = model.snapshot
-        return Picker(selection: Binding { snapshot.device.map { Int($0) } ?? -1 } set: {
+        return Picker(selectedDevice, selection: Binding { snapshot.device.map { Int($0) } ?? -1 } set: {
             if $0 >= 0 { model.send(.device(index: UInt32($0))) }
         }) {
             ForEach(groups, id: \.self) { group in
@@ -135,10 +154,13 @@ struct ResponsiveScreen: View {
             Section {
                 Text(snapshot.custom).tag(-1).selectionDisabled()
             }
-        } label: {
-            EmptyView()
         }
-        .labelsHidden()
+    }
+
+    /// The picker's title: the name of the current device, which the menu shows beside it.
+    private var selectedDevice: String {
+        let snapshot = model.snapshot
+        return snapshot.device.map { Int($0) }.flatMap { snapshot.devices.indices.contains($0) ? snapshot.devices[$0].label : nil } ?? snapshot.custom
     }
 
     private var scalePicker: some View {
