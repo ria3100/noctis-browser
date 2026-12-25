@@ -33,7 +33,7 @@ make the page a rounded panel slightly smaller than the window, and surround it 
 - Return in the address field runs `addressEntered:`; ⌘Return, which the field editor does not turn into `insertNewline:`, is caught in `address_bar_command` with `ui::current_return_key` (shared with the palette) and opens a new tab after the active one (`open_address_in_new_tab`): in the background with ⌘ alone and in front with ⌘⇧ (`new_tab_activation`), as `link_new_tab_disposition` does for links; in the background it puts the active page's address back and returns the focus to that page (on the new tab page, it leaves the address bar focused and empty). Both move the focus to the page only after the key is handled (`focus_page_after_key`).
 - Tab web views are made with `_setShouldSuppressFirstResponderChanges:` on (`webkit::suppress_page_focus`, never lifted), so a page's `focus()` can't make its web view the first responder. Move the focus to a page with `makeFirstResponder:` from Noctis code; `focus_page_if_nothing_focused` does it after a load when the window's first responder is the window itself. `PageWebView`'s `becomeFirstResponder` switches the active Split View pane only for the user's click in it or a key press (`is_focused_by_user`).
 - Address field text is white in the dark theme (`ui::appearance_color`; the standard color leans gray). In Split View, the capsule for the side that is not the target of actions stays `secondaryLabelColor`.
-- "Show anyway" on a certificate warning page opens a Warning sheet (`confirm_certificate_exception`, `security.rs`) naming the host of the failed load, with `ui::cancel_by_default`; the exception is stored only if the same warning is still shown when the user confirms.
+- "Show anyway" on a certificate warning page opens a Warning sheet (`confirm_certificate_exception`, `security.rs`) naming the host of the failed load (`sheet::Kind::Destructive`); the exception is stored only if the same warning is still shown when the user confirms.
 - The lock button opens the security info sheet (`present_security_info`, `security.rs`); its accessory view (`window/site_info.rs`) lists the site's permissions, each label with a 140pt popup (Ask / Allow / Don't Allow) that applies on change.
 - At the right end of the address bar (`window/address_bar.rs`), an `NSStackView` holds the Add to Noctis button (`window/extension_store.rs`; in the text color, shown on Chrome Web Store extension pages), the blocked pop-ups button (`window/popups.rs`; shown when the page's pop-ups were blocked, opens a menu to open one or always allow the site), the key (opens the Passwords app), translate, the ad-block shield, and the star (bookmark)
   (`secondary_symbol_button`; hidden on pages where they don't apply, and the stack closes the gap). Translate shows only for a page in another language than `translate::preferred_language()` and while translating or translated (`window/page_language.rs`: `PAGE_TEXT_SAMPLE` reads up to 600 characters of text nodes in the client world after loading and same-document changes, `classify` needs `MIN_SAMPLE_LETTERS`, `RETRY_DELAYS` for later text, only the active tab, results per tab dropped on commit). Translate is tinted
@@ -395,14 +395,21 @@ leaves, `return_focus` after). A text field being edited, such as the address ba
 without opening the suggestions. The focus goes to the page when that place is gone, hidden or in another tab, and
 stays where it is when the user moved it out of the closing view.
 
-Page dialogs and the HTTP login sheet (`prompts.rs`, `alert_sheet_titled`) take the accessory view together with the
-view to focus: the login sheet focuses the user name field, or the password field when a user name is filled in.
+Confirmations, notices and small forms go through one sheet (`sheet.rs`): build a `sheet::Confirmation` with a `Kind`
+and show it with `WindowController::confirm` (or `sheet::present` on another window, `sheet::ask_now` for an app-modal
+question such as quitting). Rust decides the keys per kind (tested in `sheet.rs`): `Destructive` makes Cancel the
+button for Return and Esc and the action red; `Granting` gives Return nothing, Esc denies and focus starts on the
+denying button; `Plain` confirms with Return; a `Notice` closes with Return and Esc. With the Swift UI the sheet is
+drawn by `Sheet.swift` (`SheetWindow` follows the keys, drops keys pressed before it appeared and lets Return through
+while an input method composes); otherwise the same confirmation becomes an `NSAlert`. Either way focus returns to
+where it was when the sheet closes, and `Shown::withdraw` closes a sheet whose question went away (a page dialog the
+agent answered). The form takes text fields (one may hide its text; `focus_field` picks where focus starts), pop-up
+menus, checkboxes and headings; a third button (`alternate`) has no key; `lines` and `code` list text that scrolls.
 Page dialogs are titled with the calling frame's host (`privacy-page-alert-title-host`) and wait in `held_dialogs` while their tab is not shown (`present_held_dialogs`, `cancel_held_dialogs`); HTTP logins wait there too (`HeldDialog::Login`).
-From a page's second dialog on, the sheet shows NSAlert's suppression checkbox titled `privacy-page-dialog-stop` (the `stop` argument of `alert_sheet_titled`).
-Text a site or extension wrote that goes inside Noctis's own message (the login realm, manifest names, versions, sites and permissions) passes through `ui::untrusted_line` (one line, no control or bidi characters, cut short) and comes after Noctis's own sentences.
-The extension install confirmation and the terminal clipboard read confirmation grant something: Add uses `ui::no_default_button`; the clipboard read uses `ui::cancel_by_default`.
-Closing the last private window with unfinished private downloads asks first (`private_downloads_may_close`, `downloads_button.rs`) with `ui::cancel_by_default`.
-Permission sheets (camera, microphone, location, notifications) pass `Grant::Yes`, which uses `ui::no_default_button`.
+From a page's second dialog on, the sheet offers a checkbox titled `privacy-page-dialog-stop`. The login sheet starts in the password field when a user name is filled in.
+Text a site, extension or program wrote that goes inside Noctis's own message (hosts, the login realm, manifest names, versions, sites and permissions) passes through `ui::untrusted_line` (one line, no control or bidi characters, cut short) and comes after Noctis's own sentences.
+Extension installs, updates and permission requests, page permission requests and programs connecting are `Granting`; deleting, closing with work in progress, clearing data, risky pastes and certificate exceptions are `Destructive`.
+The recipe and prompt editors, choosing a space for a connecting program, the security information sheet and the spaces sheets still build their own `NSAlert` (`present_alert_sheet`).
 
 While a browser window shows a sheet, `NoctisApplication` (`app.rs`) hides every responder outside the sheet from
 `targetForAction:to:from:` and `sendAction:to:from:` (`sheet_gate.rs`): menu items other than editing and Quit are disabled and

@@ -59,7 +59,7 @@ Use the existing functions before writing new ones.
 | Toolbar / sidebar backdrop (shows the desktop through) | `ui::chrome_backdrop`, `ui::set_chrome_backdrop_active` |
 | Auxiliary windows (history, site permissions) | `ui::make_panel_window` |
 | Top-aligned scroll content | `ui::FlippedView` |
-| Alert sheets | `WindowController::present_alert_sheet` |
+| Confirmations, notices and small forms | `sheet::Confirmation` with `WindowController::confirm` (`sheet::present`, `sheet::ask_now`) |
 | Settings-style forms (a heading above a bordered card of rows) | `ui::form::group`, `ui::form::text_inset` (text outside a card lined up with the row titles), `ui::form::row_with_help` (a "?" beside the name), `ui::form::description_label`, `ui::form::switch`, `ui::form::popup` |
 | Cards of rows (the tour, sidebar widget settings) | `ui::form::section`, `ui::form::section_with_header`, `ui::form::row` |
 | "?" with a longer explanation | `ui::help_button::help_button` |
@@ -110,7 +110,7 @@ Noctis-only rules:
 - Use Fluent variables for inserted values and selectors for plurals, so translations can reorder and inflect; never join translated fragments in code.
 - Image-only buttons get an `accessibilityDescription` (the second argument of `symbol_image`) and a tooltip, both localized.
 - Confirmation sheets state in the title what will happen, and the button for an irreversible action is a verb ("Clear").
-  For an irreversible action, Cancel is the default button (Return and Esc) and the action button is destructive (`ui::cancel_by_default`).
+  For an irreversible action, Cancel is the default button (Return and Esc) and the action button is destructive (`sheet::Kind::Destructive`).
 - Check that text fits its field in the longest language (German is usually the longest; check with `-AppleLanguages "(de)"`). If it doesn't fit, let it wrap, widen the field, or shorten the wording in that language.
 
 ### Window kinds
