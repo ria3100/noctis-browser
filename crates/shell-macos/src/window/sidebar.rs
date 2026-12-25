@@ -596,12 +596,21 @@ impl WindowController {
         (badge, button)
     }
 
-    pub(crate) fn set_tab_row_hovered(&self, row: &TabRowView, hovered: bool) {
+    /// Each shown row with what its close button depends on, copied so views can be set after
+    /// the borrows end.
+    pub(super) fn row_closes(&self) -> Vec<(RowClose, TabRow)> {
         let rows = self.ivars().tab_rows.borrow();
         let tabs = self.ivars().tabs.borrow();
-        let Some((tab, row)) = tabs
-            .iter()
+        tabs.iter()
             .zip(rows.iter())
+            .map(|(tab, row)| (RowClose::of(tab), row.clone()))
+            .collect()
+    }
+
+    pub(crate) fn set_tab_row_hovered(&self, row: &TabRowView, hovered: bool) {
+        let rows = self.row_closes();
+        let Some((tab, row)) = rows
+            .iter()
             .find(|(_, r)| std::ptr::eq(&raw const *r.background, row))
         else {
             return;
@@ -613,13 +622,13 @@ impl WindowController {
         } else if previous == Some(tab.id) {
             current.set(None);
         }
-        self.refresh_row_close(RowClose::of(tab), row);
+        self.refresh_row_close(*tab, row);
         // Rows that moved under or away from the pointer get no enter or exit events, so the
         // previously hovered row may still show its close button.
         if let Some(previous) = previous.filter(|&p| p != tab.id && current.get() != Some(p))
-            && let Some((tab, row)) = tabs.iter().zip(rows.iter()).find(|(t, _)| t.id == previous)
+            && let Some((tab, row)) = rows.iter().find(|(t, _)| t.id == previous)
         {
-            self.refresh_row_close(RowClose::of(tab), row);
+            self.refresh_row_close(*tab, row);
         }
     }
 
@@ -638,18 +647,17 @@ impl WindowController {
 
     /// Without laying out first, so it is safe while the list scrolls.
     pub(crate) fn hover_tab_row_under_pointer(&self) {
-        let rows = self.ivars().tab_rows.borrow();
-        let tabs = self.ivars().tabs.borrow();
-        let under = tabs.iter().zip(rows.iter()).find_map(|(tab, row)| {
+        let rows = self.row_closes();
+        let under = rows.iter().find_map(|(tab, row)| {
             crate::ui::hover::pointer_over(&row.background).then_some(tab.id)
         });
         let previous = self.ivars().hovered_tab.replace(under);
         if previous == under {
             return;
         }
-        for (tab, row) in tabs.iter().zip(rows.iter()) {
+        for (tab, row) in &rows {
             if Some(tab.id) == previous || Some(tab.id) == under {
-                self.refresh_row_close(RowClose::of(tab), row);
+                self.refresh_row_close(*tab, row);
             }
         }
     }

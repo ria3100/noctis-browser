@@ -9,7 +9,7 @@
 
 use objc2::rc::Retained;
 use objc2::runtime::{AnyClass, AnyObject};
-use objc2::{DefinedClass, MainThreadOnly, msg_send};
+use objc2::{MainThreadOnly, msg_send};
 use objc2_app_kit::{NSBox, NSBoxType, NSColor, NSTitlePosition, NSView, NSWorkspace};
 use objc2_foundation::{NSNumber, NSSize, NSString};
 
@@ -161,12 +161,9 @@ pub(super) fn tab_busy(tab: &Tab) -> bool {
 impl WindowController {
     /// Syncs every tab row's busy dot (and close button) with current activity.
     pub(crate) fn refresh_busy_dots(&self) {
-        let tabs = self.ivars().tabs.borrow();
-        let rows = self.ivars().tab_rows.borrow();
-        for (tab, row) in tabs.iter().zip(rows.iter()) {
-            self.refresh_row_close(super::sidebar::RowClose::of(tab), row);
+        for (tab, row) in self.row_closes() {
+            self.refresh_row_close(tab, &row);
         }
-        drop((tabs, rows));
         self.refresh_space_busy_dots();
         self.refresh_space_strip_marks();
         self.refresh_strip_busy();
