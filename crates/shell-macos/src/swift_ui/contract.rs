@@ -397,6 +397,47 @@ contract! {
         recipes: Vec<RecipeRow>,
     }
 
+    /// A newer version held back because it asks for more access. Sites and permissions are
+    /// manifest text already made into single short lines.
+    struct HeldExtensionUpdate {
+        version: String,
+        sites: Vec<String>,
+        permissions: Vec<String>,
+    }
+
+    struct ExtensionRow {
+        id: String,
+        /// None when the extension could not be read.
+        name: Option<String>,
+        version: String,
+        description: Option<String>,
+        /// Its icon as base64 PNG.
+        icon_png: Option<String>,
+        source: ExtensionSource,
+        load_error: Option<String>,
+        /// Permissions Noctis does not support, as single short lines.
+        unsupported: Vec<String>,
+        held_update: Option<HeldExtensionUpdate>,
+        profiles: ExtensionProfiles,
+        /// On in private windows.
+        in_private: bool,
+        /// None reaches every site it requests.
+        allowed_sites: Option<Vec<String>>,
+        pinned: bool,
+        has_options: bool,
+    }
+
+    /// A Safari extension found in an installed app.
+    struct SafariExtension {
+        name: String,
+        path: String,
+    }
+
+    struct ExtensionsSnapshot {
+        extensions: Vec<ExtensionRow>,
+        safari: Vec<SafariExtension>,
+    }
+
     /// Scrolls to a section of the shown pane (a `noctis://settings/<pane>#<section>` link).
     /// `nonce` changes for each request, so the same section can be revealed again.
     struct SettingsReveal {
@@ -417,6 +458,7 @@ contract! {
         terminal: TerminalSnapshot,
         privacy: PrivacySnapshot,
         agent: AgentSettingsSnapshot,
+        extensions: ExtensionsSnapshot,
     }
     }
 
@@ -474,6 +516,19 @@ contract! {
         Privacy,
         Extensions,
         SitePermissions,
+    }
+
+    enum ExtensionSource {
+        Store,
+        File,
+        Safari,
+    }
+
+    enum ExtensionProfiles {
+        /// The only profile.
+        Single { enabled: bool },
+        /// `enabled` names the profiles it is on in, when not all.
+        Several { all: bool, enabled: Vec<String> },
     }
 
     enum ConnectTargetKind {
@@ -568,6 +623,18 @@ contract! {
         SetAgentDefaultSpace { space: String },
         AddQuickPrompt,
         AddRecipe,
+        AddExtensionFromStore,
+        AddExtensionFromFile,
+        AddSafariExtension { path: String },
+        RemoveExtension { id: String },
+        ReviewExtensionUpdate { id: String },
+        SetExtensionEnabled { id: String, on: bool },
+        ChooseExtensionProfiles { id: String },
+        SetExtensionPrivate { id: String, on: bool },
+        SetExtensionPinned { id: String, on: bool },
+        SetExtensionSiteAccess { id: String, limited: bool },
+        RemoveExtensionSite { id: String, host: String },
+        OpenExtensionOptions { id: String },
         MakeDefaultBrowser,
         SetLanguage { code: Option<String> },
         Restart,

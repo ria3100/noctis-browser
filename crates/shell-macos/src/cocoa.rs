@@ -381,6 +381,28 @@ pub(crate) fn after(seconds: f64, f: impl FnOnce() + 'static) {
     }
 }
 
+/// `image` drawn `pixels` wide and high, as PNG data.
+pub(crate) fn png_data(image: &objc2_app_kit::NSImage, pixels: f64) -> Option<Vec<u8>> {
+    use objc2_app_kit::{NSBitmapImageFileType, NSBitmapImageRep};
+    use objc2_foundation::{NSPoint, NSRect, NSSize};
+    let mut rect = NSRect::new(NSPoint::new(0.0, 0.0), NSSize::new(pixels, pixels));
+    // SAFETY: `rect` is a valid, writable rect; no context or hints are passed.
+    let cg_image =
+        unsafe { image.CGImageForProposedRect_context_hints(&raw mut rect, None, None) }?;
+    let rep = NSBitmapImageRep::initWithCGImage(
+        <NSBitmapImageRep as objc2::AnyThread>::alloc(),
+        &cg_image,
+    );
+    // SAFETY: Passes an empty properties dictionary.
+    let data = unsafe {
+        rep.representationUsingType_properties(
+            NSBitmapImageFileType::PNG,
+            &objc2_foundation::NSDictionary::new(),
+        )
+    }?;
+    Some(data.to_vec())
+}
+
 #[cfg(test)]
 mod tests {
     use super::stateless_session;

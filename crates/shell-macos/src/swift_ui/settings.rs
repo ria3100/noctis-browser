@@ -20,8 +20,8 @@ use super::contract::{
 #[cfg(test)]
 use super::contract::{
     AgentClientRow, AgentClientState, AgentSettingsSnapshot, ApprovedClientRow, ConnectTargetKind,
-    ConnectTargetRow, QuickPromptDelivery, QuickPromptRow, QuickPromptTarget, RecipeRow,
-    RecipeSchedule, SpaceChoice,
+    ConnectTargetRow, ExtensionProfiles, ExtensionRow, ExtensionSource, ExtensionsSnapshot,
+    QuickPromptDelivery, QuickPromptRow, QuickPromptTarget, RecipeRow, RecipeSchedule, SpaceChoice,
 };
 use super::{CommandOwner, SwiftView, ffi, make_view, register_view};
 use crate::terminal_settings::{self, FONT_SIZES, SCROLLBACK_SIZES};
@@ -61,6 +61,7 @@ pub(crate) fn snapshot(
         terminal: terminal(),
         privacy: privacy(),
         agent: crate::window::agent_settings_snapshot::snapshot(),
+        extensions: crate::window::extension_settings::swift_snapshot(),
     }
 }
 
@@ -319,6 +320,18 @@ fn perform(mtm: MainThreadMarker, controller: &WindowController, action: Action)
         | Action::SetAgentDefaultSpace { .. }
         | Action::AddQuickPrompt
         | Action::AddRecipe => perform_privacy_and_agent(controller, action),
+        Action::AddExtensionFromStore
+        | Action::AddExtensionFromFile
+        | Action::AddSafariExtension { .. }
+        | Action::RemoveExtension { .. }
+        | Action::ReviewExtensionUpdate { .. }
+        | Action::SetExtensionEnabled { .. }
+        | Action::ChooseExtensionProfiles { .. }
+        | Action::SetExtensionPrivate { .. }
+        | Action::SetExtensionPinned { .. }
+        | Action::SetExtensionSiteAccess { .. }
+        | Action::RemoveExtensionSite { .. }
+        | Action::OpenExtensionOptions { .. } => perform_extensions(controller, action),
         // The bridge runs commands in the view's window and answers requests itself.
         Action::Run { .. } | Action::Answer { .. } | Action::Ping { .. } => {}
     }
@@ -422,6 +435,30 @@ fn perform_terminal(mtm: MainThreadMarker, action: Action) {
             terminal_rows::set_prevent_sleep(on);
             refresh_all();
         }
+        _ => {}
+    }
+}
+
+/// Each change names the extension (and host) the row was drawn for.
+fn perform_extensions(controller: &WindowController, action: Action) {
+    use crate::window::extension_settings as panes;
+    match action {
+        Action::AddExtensionFromStore => controller.add_extension_from_store(),
+        Action::AddExtensionFromFile => controller.add_extension_from_file(),
+        Action::AddSafariExtension { path } => {
+            controller.add_safari_extension_at(std::path::Path::new(&path));
+        }
+        Action::RemoveExtension { id } => controller.confirm_remove_extension(&id),
+        Action::ReviewExtensionUpdate { id } => controller.confirm_update(&id),
+        Action::SetExtensionEnabled { id, on } => panes::set_enabled_everywhere(&id, on),
+        Action::ChooseExtensionProfiles { id } => controller.choose_extension_spaces(&id),
+        Action::SetExtensionPrivate { id, on } => {
+            crate::extensions::set_enabled(&id, &crate::space::DataScope::Private, on);
+        }
+        Action::SetExtensionPinned { id, on } => crate::extensions::set_pinned(&id, on),
+        Action::SetExtensionSiteAccess { id, limited } => panes::set_site_access(&id, limited),
+        Action::RemoveExtensionSite { id, host } => panes::remove_allowed_site(&id, &host),
+        Action::OpenExtensionOptions { id } => controller.open_extension_options(&id),
         _ => {}
     }
 }
@@ -563,6 +600,25 @@ pub(crate) fn sample_snapshot() -> SettingsSnapshot {
             filter_lists_downloading: false,
         },
         agent: sample_agent(),
+        extensions: ExtensionsSnapshot {
+            extensions: vec![ExtensionRow {
+                id: "ext".into(),
+                name: Some("Example".into()),
+                version: "1.0".into(),
+                description: None,
+                icon_png: None,
+                source: ExtensionSource::File,
+                load_error: None,
+                unsupported: Vec::new(),
+                held_update: None,
+                profiles: ExtensionProfiles::Single { enabled: true },
+                in_private: false,
+                allowed_sites: Some(vec!["example.com".into()]),
+                pinned: true,
+                has_options: false,
+            }],
+            safari: Vec::new(),
+        },
     }
 }
 

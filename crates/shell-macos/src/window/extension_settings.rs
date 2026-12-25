@@ -608,6 +608,19 @@ impl WindowController {
         install::from_safari(self.mtm(), path, move |result| this.confirm_install(result));
     }
 
+    /// Installs the Safari extension at `path` if it is still among those found.
+    pub(crate) fn add_safari_extension_at(&self, path: &std::path::Path) {
+        if let Some((_, path)) = install::safari_extensions()
+            .into_iter()
+            .find(|(_, found)| found == path)
+        {
+            let this = self.retain();
+            install::from_safari(self.mtm(), &path, move |result| {
+                this.confirm_install(result);
+            });
+        }
+    }
+
     /// Shows the loaded extension's name and permissions and asks whether to install it.
     pub(super) fn confirm_install(&self, result: Result<install::Pending, String>) {
         let pending = match result {
@@ -712,6 +725,10 @@ fn allowed_sites(id: &str) -> Option<Vec<String>> {
 
 /// The allowed sites after choosing every site (`None`) or only allowed ones, which starts from
 /// those already allowed; None when nothing changes.
+#[expect(
+    clippy::option_option,
+    reason = "None is no change; the inner None is every site, as `set_allowed_sites` takes it"
+)]
 fn site_access_change(limited: bool, current: Option<Vec<String>>) -> Option<Option<Vec<String>>> {
     (limited != current.is_some()).then(|| limited.then(|| current.unwrap_or_default()))
 }
@@ -720,6 +737,88 @@ fn site_access_change(limited: bool, current: Option<Vec<String>>) -> Option<Opt
 /// one site must not turn into a list.
 fn without_site(current: Option<Vec<String>>, host: &str) -> Option<Vec<String>> {
     current.map(|hosts| hosts.into_iter().filter(|h| h != host).collect())
+}
+
+/// The pane's values for the Swift screen.
+pub(crate) fn swift_snapshot() -> crate::swift_ui::contract::ExtensionsSnapshot {
+    use crate::swift_ui::contract::{ExtensionsSnapshot, SafariExtension};
+    ExtensionsSnapshot {
+        extensions: extensions::installed().iter().map(swift_row).collect(),
+        safari: install::safari_extensions()
+            .into_iter()
+            .map(|(name, path)| SafariExtension {
+                name,
+                path: path.to_string_lossy().into_owned(),
+            })
+            .collect(),
+    }
+}
+
+fn swift_row(entry: &Installed) -> crate::swift_ui::contract::ExtensionRow {
+    use crate::swift_ui::contract::{
+        ExtensionProfiles, ExtensionRow, ExtensionSource, HeldExtensionUpdate,
+    };
+    let extension = extensions::extension(&entry.id);
+    let profiles = crate::space::profiles();
+    let enabled_in =
+        |profile: &crate::space::ProfileId| entry.is_enabled(&DataScope::Profile(profile.clone()));
+    ExtensionRow {
+        id: entry.id.clone(),
+        name: extension
+            .as_ref()
+            // SAFETY: Reads properties of a loaded extension.
+            .and_then(|e| unsafe { e.displayName() })
+            .map(|n| n.to_string()),
+        version: entry.version.clone(),
+        description: extension
+            .as_ref()
+            // SAFETY: Reads properties of a loaded extension.
+            .and_then(|e| unsafe { e.displayDescription() })
+            .map(|d| d.to_string()),
+        icon_png: extension
+            .as_ref()
+            // SAFETY: Reads properties of a loaded extension.
+            .and_then(|e| unsafe { e.iconForSize(NSSize::new(ICON_SIZE, ICON_SIZE)) })
+            .and_then(|icon| crate::cocoa::png_data(&icon, ICON_SIZE * 2.0))
+            .map(|png| crate::swift_ui::base64(&png)),
+        source: match entry.source {
+            Source::Store(_) => ExtensionSource::Store,
+            Source::File => ExtensionSource::File,
+            Source::Safari => ExtensionSource::Safari,
+        },
+        load_error: extensions::failure(&entry.id),
+        unsupported: extension.as_ref().map_or_else(Vec::new, |e| {
+            manifest_items(&extensions::unsupported_permissions(e))
+        }),
+        held_update: extensions::held_update(&entry.id).map(|(version, sites, permissions, _)| {
+            HeldExtensionUpdate {
+                version,
+                sites: manifest_items(&sites),
+                permissions: manifest_items(&permissions),
+            }
+        }),
+        profiles: if let [only] = profiles.as_slice() {
+            ExtensionProfiles::Single {
+                enabled: enabled_in(only),
+            }
+        } else {
+            ExtensionProfiles::Several {
+                all: profiles.iter().all(enabled_in),
+                enabled: profiles
+                    .iter()
+                    .filter(|p| enabled_in(p))
+                    .map(crate::space::profile_name)
+                    .collect(),
+            }
+        },
+        in_private: entry.private,
+        allowed_sites: entry.allowed_sites.clone(),
+        pinned: entry.pinned,
+        has_options: extension
+            .as_ref()
+            // SAFETY: Reads properties of a loaded extension.
+            .is_some_and(|e| unsafe { e.hasOptionsPage() }),
+    }
 }
 
 fn extension_name(entry: &Installed) -> String {

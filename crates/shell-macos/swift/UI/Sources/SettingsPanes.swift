@@ -12,7 +12,7 @@ enum SettingsPanes {
     /// Whether Swift draws `pane`; Rust's `Pane::in_swift` says the same.
     static func builtIn(_ pane: SettingsPane) -> Bool {
         switch pane {
-        case .general, .appearance, .tabs, .browsing, .terminal, .privacy, .agent: true
+        case .general, .appearance, .tabs, .browsing, .terminal, .privacy, .agent, .extensions: true
         default: false
         }
     }
@@ -26,6 +26,7 @@ enum SettingsPanes {
             .terminal: terminal(model),
             .privacy: privacy(model),
             .agent: agent(model),
+            .extensions: extensions(model),
         ]
     }
 
@@ -496,6 +497,125 @@ enum SettingsPanes {
         ]
     }
 
+    // MARK: Extensions
+
+    private static func extensions(_ model: SettingsModel) -> [SettingsSection] {
+        let snapshot = model.snapshot.extensions
+        let add = SettingsSectionKey(pane: .extensions, id: "add", heading: nil)
+        var sections = [
+            SettingsSection(key: add, items: [
+                SettingsItem("add", in: add, title: L10n.extensionsAddTitleRow, help: L10n.extensionsAddDescription) {
+                    Menu(L10n.extensionsAddMenu) {
+                        Button(L10n.extensionsAddFromStore) { model.rust.send(.addExtensionFromStore) }
+                        Button(L10n.extensionsAddFromFile) { model.rust.send(.addExtensionFromFile) }
+                        Menu(L10n.extensionsAddSafari) {
+                            if snapshot.safari.isEmpty {
+                                Button(L10n.extensionsSafariNone) {}.disabled(true)
+                            }
+                            ForEach(snapshot.safari, id: \.path) { found in
+                                Button(found.name) { model.rust.send(.addSafariExtension(path: found.path)) }
+                            }
+                        }
+                    }
+                    .fixedSize()
+                },
+            ]),
+        ]
+        sections += snapshot.extensions.map { extensionSection(model, $0) }
+        return sections
+    }
+
+    private static func extensionSection(_ model: SettingsModel, _ row: ExtensionRow) -> SettingsSection {
+        let name = row.name ?? L10n.extensionsUnreadable
+        let key = SettingsSectionKey(pane: .extensions, id: row.id, heading: row.version.isEmpty ? name : "\(name)  \(row.version)")
+        let id = row.id
+        var info = [row.source.title]
+        if let error = row.loadError { info.append(L10n.extensionsLoadFailed(error: error)) }
+        if !row.unsupported.isEmpty {
+            info.append(L10n.extensionsUnsupportedPermissions(permissions: row.unsupported.joined(separator: L10n.extensionsListSeparator)))
+        }
+        var items = [
+            SettingsItem("source", in: key, title: L10n.extensionsSource, description: info.joined(separator: "\n")) {
+                Button(L10n.extensionsRemove) { model.rust.send(.removeExtension(id: id)) }
+                    .buttonStyle(.destructive)
+            },
+        ]
+        if let update = row.heldUpdate {
+            var lines: [String] = []
+            if !update.sites.isEmpty { lines.append(L10n.extensionsInstallSites(sites: update.sites.joined(separator: L10n.extensionsListSeparator))) }
+            if !update.permissions.isEmpty {
+                lines.append(L10n.extensionsInstallPermissions(permissions: update.permissions.joined(separator: L10n.extensionsListSeparator)))
+            }
+            items.append(SettingsItem(
+                "update",
+                in: key,
+                title: L10n.extensionsUpdateAvailable(version: update.version),
+                description: lines.isEmpty ? nil : lines.joined(separator: "\n")
+            ) {
+                Button(L10n.extensionsUpdateReview) { model.rust.send(.reviewExtensionUpdate(id: id)) }
+                    .buttonStyle(.normal)
+            })
+        }
+        switch row.profiles {
+        case let .single(enabled):
+            items.append(SettingsItem("enabled", in: key, title: L10n.extensionsEnabled) {
+                Toggle(L10n.extensionsEnabled, isOn: Binding { enabled } set: { model.rust.send(.setExtensionEnabled(id: id, on: $0)) })
+                    .formSwitch()
+            })
+        case let .several(all, enabled):
+            let description: String? = all ? nil : (enabled.isEmpty ? L10n.extensionsProfilesNone : enabled.joined(separator: L10n.extensionsListSeparator))
+            items.append(SettingsItem(
+                "profiles",
+                in: key,
+                title: L10n.extensionsProfiles,
+                description: description,
+                choices: [L10n.extensionsProfilesAll, L10n.extensionsProfilesChosen]
+            ) {
+                // A menu, not a picker: choosing Chosen Profiles… again asks again.
+                Menu(all ? L10n.extensionsProfilesAll : L10n.extensionsProfilesChosen) {
+                    Button(L10n.extensionsProfilesAll) { model.rust.send(.setExtensionEnabled(id: id, on: true)) }
+                    Button(L10n.extensionsProfilesChosen) { model.rust.send(.chooseExtensionProfiles(id: id)) }
+                }
+                .fixedSize()
+            })
+        }
+        items.append(SettingsItem("private", in: key, title: L10n.extensionsPrivate, description: L10n.extensionsPrivateDescription) {
+            Toggle(L10n.extensionsPrivate, isOn: Binding { row.inPrivate } set: { model.rust.send(.setExtensionPrivate(id: id, on: $0)) })
+                .formSwitch()
+        })
+        let limited = row.allowedSites != nil
+        items.append(SettingsItem(
+            "site-access",
+            in: key,
+            title: L10n.extensionsSiteAccess,
+            description: limited ? L10n.extensionsSiteAccessAllowedNote : L10n.extensionsSiteAccessAllDescription,
+            help: limited ? L10n.extensionsSiteAccessAllowedDescription : nil,
+            choices: [L10n.extensionsSiteAccessAll, L10n.extensionsSiteAccessAllowed]
+        ) {
+            Picker(L10n.extensionsSiteAccess, selection: Binding { limited } set: { model.rust.send(.setExtensionSiteAccess(id: id, limited: $0)) }) {
+                Text(L10n.extensionsSiteAccessAll).tag(false)
+                Text(L10n.extensionsSiteAccessAllowed).tag(true)
+            }
+        })
+        items += (row.allowedSites ?? []).map { host in
+            SettingsItem("site/\(host)", in: key, title: host, reveals: true) {
+                Button(L10n.extensionsSiteRemove) { model.rust.send(.removeExtensionSite(id: id, host: host)) }
+                    .buttonStyle(.normal)
+            }
+        }
+        items.append(SettingsItem("pin", in: key, title: L10n.extensionsPin, help: L10n.extensionsPinDescription) {
+            Toggle(L10n.extensionsPin, isOn: Binding { row.pinned } set: { model.rust.send(.setExtensionPinned(id: id, on: $0)) })
+                .formSwitch()
+        })
+        if row.hasOptions {
+            items.append(SettingsItem("options", in: key, title: L10n.extensionsOptions, help: L10n.extensionsOptionsDescription) {
+                Button(L10n.extensionsOptionsOpen) { model.rust.send(.openExtensionOptions(id: id)) }
+                    .buttonStyle(.normal)
+            })
+        }
+        return SettingsSection(key: key, description: row.description, icon: row.icon, items: items)
+    }
+
     // MARK: Agent
 
     private static func agent(_ model: SettingsModel) -> [SettingsSection] {
@@ -786,5 +906,22 @@ private struct ConnectSpaceControl: View {
                 }
             }
         }
+    }
+}
+
+extension ExtensionSource {
+    var title: String {
+        switch self {
+        case .store: L10n.extensionsSourceStore
+        case .file: L10n.extensionsSourceFile
+        case .safari: L10n.extensionsSourceSafari
+        }
+    }
+}
+
+extension ExtensionRow {
+    var icon: Image? {
+        guard let iconPng, let data = Data(base64Encoded: iconPng), let image = NSImage(data: data) else { return nil }
+        return Image(nsImage: image)
     }
 }

@@ -116,11 +116,13 @@ struct SettingsSectionKey {
 struct SettingsSection: Identifiable {
     let key: SettingsSectionKey
     var description: String?
+    var icon: Image?
     let items: [SettingsItem]
 
-    init(key: SettingsSectionKey, description: String? = nil, items: [SettingsItem]) {
+    init(key: SettingsSectionKey, description: String? = nil, icon: Image? = nil, items: [SettingsItem]) {
         self.key = key
         self.description = description
+        self.icon = icon
         self.items = items
     }
 
@@ -272,9 +274,9 @@ private struct SettingsPage: View {
                             Group {
                                 if section.items.isEmpty {
                                     // A list with nothing in it: the heading and what fills it.
-                                    SectionHeader(section.key.heading ?? "", description: section.description)
+                                    SectionHeader(section.key.heading ?? "", description: section.description, icon: section.icon)
                                 } else {
-                                    FormSection(section.key.heading, description: section.description) {
+                                    FormSection(section.key.heading, description: section.description, icon: section.icon) {
                                         ForEach(section.items) { item in
                                             SettingsItemRow(item: item, highlighted: model.highlighted == item.id)
                                                 .id(item.id)

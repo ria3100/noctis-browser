@@ -12,11 +12,10 @@
 use objc2::rc::{Retained, Weak};
 use objc2::runtime::ProtocolObject;
 use objc2::{AnyThread, DefinedClass, MainThreadMarker, MainThreadOnly, define_class, msg_send};
-use objc2_app_kit::{NSBitmapImageFileType, NSBitmapImageRep, NSImage};
 use objc2_foundation::{
     NSData, NSDate, NSDateFormatter, NSDateFormatterStyle, NSDictionary, NSError,
-    NSHTTPURLResponse, NSObject, NSObjectProtocol, NSPoint, NSRect, NSSize, NSString, NSURL,
-    NSURLErrorDomain, NSURLErrorFileDoesNotExist, NSURLRequest,
+    NSHTTPURLResponse, NSObject, NSObjectProtocol, NSRect, NSString, NSURL, NSURLErrorDomain,
+    NSURLErrorFileDoesNotExist, NSURLRequest,
 };
 use objc2_web_kit::{
     WKContentWorld, WKNavigationAction, WKNavigationType, WKScriptMessage, WKScriptMessageHandler,
@@ -318,23 +317,7 @@ fn icon_png(id: u64) -> Option<Vec<u8>> {
         .entries(true)
         .into_iter()
         .find(|e| e.id == id)?;
-    png(&entry.icon())
-}
-
-fn png(image: &NSImage) -> Option<Vec<u8>> {
-    let mut rect = NSRect::new(
-        NSPoint::new(0.0, 0.0),
-        NSSize::new(ICON_POINTS * 2.0, ICON_POINTS * 2.0),
-    );
-    // SAFETY: `rect` is a valid, writable rect; no context or hints are passed.
-    let cg_image =
-        unsafe { image.CGImageForProposedRect_context_hints(&raw mut rect, None, None) }?;
-    let rep = NSBitmapImageRep::initWithCGImage(NSBitmapImageRep::alloc(), &cg_image);
-    // SAFETY: Passes an empty properties dictionary.
-    let data = unsafe {
-        rep.representationUsingType_properties(NSBitmapImageFileType::PNG, &NSDictionary::new())
-    }?;
-    Some(data.to_vec())
+    crate::cocoa::png_data(&entry.icon(), ICON_POINTS * 2.0)
 }
 
 fn handle(web_view: &WKWebView, message: &DownloadsMessage) {

@@ -21,7 +21,7 @@ mod copy_notice;
 mod downloads_button;
 pub(crate) mod downloads_page;
 pub(crate) mod extension_bridge;
-mod extension_settings;
+pub(crate) mod extension_settings;
 mod extension_store;
 mod extension_toolbar;
 mod fading_title;

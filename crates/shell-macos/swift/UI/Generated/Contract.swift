@@ -308,6 +308,72 @@ nonisolated public struct AgentSettingsSnapshot: Codable, Hashable, Sendable {
     }
 }
 
+nonisolated public struct HeldExtensionUpdate: Codable, Hashable, Sendable {
+    public var version: String
+    public var sites: [String]
+    public var permissions: [String]
+
+    public init(version: String, sites: [String], permissions: [String]) {
+        self.version = version
+        self.sites = sites
+        self.permissions = permissions
+    }
+}
+
+nonisolated public struct ExtensionRow: Codable, Hashable, Sendable {
+    public var id: String
+    public var name: String?
+    public var version: String
+    public var description: String?
+    public var iconPng: String?
+    public var source: ExtensionSource
+    public var loadError: String?
+    public var unsupported: [String]
+    public var heldUpdate: HeldExtensionUpdate?
+    public var profiles: ExtensionProfiles
+    public var inPrivate: Bool
+    public var allowedSites: [String]?
+    public var pinned: Bool
+    public var hasOptions: Bool
+
+    public init(id: String, name: String?, version: String, description: String?, iconPng: String?, source: ExtensionSource, loadError: String?, unsupported: [String], heldUpdate: HeldExtensionUpdate?, profiles: ExtensionProfiles, inPrivate: Bool, allowedSites: [String]?, pinned: Bool, hasOptions: Bool) {
+        self.id = id
+        self.name = name
+        self.version = version
+        self.description = description
+        self.iconPng = iconPng
+        self.source = source
+        self.loadError = loadError
+        self.unsupported = unsupported
+        self.heldUpdate = heldUpdate
+        self.profiles = profiles
+        self.inPrivate = inPrivate
+        self.allowedSites = allowedSites
+        self.pinned = pinned
+        self.hasOptions = hasOptions
+    }
+}
+
+nonisolated public struct SafariExtension: Codable, Hashable, Sendable {
+    public var name: String
+    public var path: String
+
+    public init(name: String, path: String) {
+        self.name = name
+        self.path = path
+    }
+}
+
+nonisolated public struct ExtensionsSnapshot: Codable, Hashable, Sendable {
+    public var extensions: [ExtensionRow]
+    public var safari: [SafariExtension]
+
+    public init(extensions: [ExtensionRow], safari: [SafariExtension]) {
+        self.extensions = extensions
+        self.safari = safari
+    }
+}
+
 nonisolated public struct SettingsReveal: Codable, Hashable, Sendable {
     public var section: String
     public var nonce: UInt64
@@ -329,8 +395,9 @@ nonisolated public struct SettingsSnapshot: Codable, Hashable, Sendable {
     public var terminal: TerminalSnapshot
     public var privacy: PrivacySnapshot
     public var agent: AgentSettingsSnapshot
+    public var extensions: ExtensionsSnapshot
 
-    public init(pane: SettingsPane, navWidth: Double, reveal: SettingsReveal?, general: GeneralSnapshot, appearance: AppearanceSnapshot, tabs: TabsSnapshot, browsing: BrowsingSnapshot, terminal: TerminalSnapshot, privacy: PrivacySnapshot, agent: AgentSettingsSnapshot) {
+    public init(pane: SettingsPane, navWidth: Double, reveal: SettingsReveal?, general: GeneralSnapshot, appearance: AppearanceSnapshot, tabs: TabsSnapshot, browsing: BrowsingSnapshot, terminal: TerminalSnapshot, privacy: PrivacySnapshot, agent: AgentSettingsSnapshot, extensions: ExtensionsSnapshot) {
         self.pane = pane
         self.navWidth = navWidth
         self.reveal = reveal
@@ -341,6 +408,7 @@ nonisolated public struct SettingsSnapshot: Codable, Hashable, Sendable {
         self.terminal = terminal
         self.privacy = privacy
         self.agent = agent
+        self.extensions = extensions
     }
 }
 
@@ -615,6 +683,76 @@ nonisolated public enum SettingsPane: Codable, Hashable, Sendable {
             try container.encode("extensions", forKey: .type)
         case .sitePermissions:
             try container.encode("sitePermissions", forKey: .type)
+        }
+    }
+}
+
+nonisolated public enum ExtensionSource: Codable, Hashable, Sendable {
+    case store
+    case file
+    case safari
+
+    private enum CodingKeys: String, CodingKey {
+        case type
+    }
+
+    public init(from decoder: any Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        switch try container.decode(String.self, forKey: .type) {
+        case "store":
+            self = .store
+        case "file":
+            self = .file
+        case "safari":
+            self = .safari
+        case let other:
+            throw DecodingError.dataCorruptedError(forKey: .type, in: container, debugDescription: "unknown \(other)")
+        }
+    }
+
+    public func encode(to encoder: any Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        switch self {
+        case .store:
+            try container.encode("store", forKey: .type)
+        case .file:
+            try container.encode("file", forKey: .type)
+        case .safari:
+            try container.encode("safari", forKey: .type)
+        }
+    }
+}
+
+nonisolated public enum ExtensionProfiles: Codable, Hashable, Sendable {
+    case single(enabled: Bool)
+    case several(all: Bool, enabled: [String])
+
+    private enum CodingKeys: String, CodingKey {
+        case type, all, enabled
+    }
+
+    public init(from decoder: any Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        switch try container.decode(String.self, forKey: .type) {
+        case "single":
+            self = .single(enabled: try container.decode(Bool.self, forKey: .enabled))
+        case "several":
+            self = .several(all: try container.decode(Bool.self, forKey: .all), enabled: try container.decode([String].self, forKey: .enabled))
+        case let other:
+            throw DecodingError.dataCorruptedError(forKey: .type, in: container, debugDescription: "unknown \(other)")
+        }
+    }
+
+    public func encode(to encoder: any Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        switch self {
+        case let .single(enabled):
+            try container.encode("single", forKey: .type)
+            try container.encode(enabled, forKey: .enabled)
+        case let .several(all, enabled):
+            try container.encode("several", forKey: .type)
+            try container.encode(all, forKey: .all)
+            try container.encode(enabled, forKey: .enabled)
         }
     }
 }
@@ -951,6 +1089,18 @@ nonisolated public enum Action: Codable, Hashable, Sendable {
     case setAgentDefaultSpace(space: String)
     case addQuickPrompt
     case addRecipe
+    case addExtensionFromStore
+    case addExtensionFromFile
+    case addSafariExtension(path: String)
+    case removeExtension(id: String)
+    case reviewExtensionUpdate(id: String)
+    case setExtensionEnabled(id: String, on: Bool)
+    case chooseExtensionProfiles(id: String)
+    case setExtensionPrivate(id: String, on: Bool)
+    case setExtensionPinned(id: String, on: Bool)
+    case setExtensionSiteAccess(id: String, limited: Bool)
+    case removeExtensionSite(id: String, host: String)
+    case openExtensionOptions(id: String)
     case makeDefaultBrowser
     case setLanguage(code: String?)
     case restart
@@ -961,7 +1111,7 @@ nonisolated public enum Action: Codable, Hashable, Sendable {
     case ping(sequence: UInt64)
 
     private enum CodingKeys: String, CodingKey {
-        case type, choice, code, command, domain, engine, family, id, key, megabytes, minutes, name, on, pane, points, profile, request, sequence, space, theme, zoom
+        case type, choice, code, command, domain, engine, family, host, id, key, limited, megabytes, minutes, name, on, pane, path, points, profile, request, sequence, space, theme, zoom
     }
 
     public init(from decoder: any Decoder) throws {
@@ -1039,6 +1189,30 @@ nonisolated public enum Action: Codable, Hashable, Sendable {
             self = .addQuickPrompt
         case "addRecipe":
             self = .addRecipe
+        case "addExtensionFromStore":
+            self = .addExtensionFromStore
+        case "addExtensionFromFile":
+            self = .addExtensionFromFile
+        case "addSafariExtension":
+            self = .addSafariExtension(path: try container.decode(String.self, forKey: .path))
+        case "removeExtension":
+            self = .removeExtension(id: try container.decode(String.self, forKey: .id))
+        case "reviewExtensionUpdate":
+            self = .reviewExtensionUpdate(id: try container.decode(String.self, forKey: .id))
+        case "setExtensionEnabled":
+            self = .setExtensionEnabled(id: try container.decode(String.self, forKey: .id), on: try container.decode(Bool.self, forKey: .on))
+        case "chooseExtensionProfiles":
+            self = .chooseExtensionProfiles(id: try container.decode(String.self, forKey: .id))
+        case "setExtensionPrivate":
+            self = .setExtensionPrivate(id: try container.decode(String.self, forKey: .id), on: try container.decode(Bool.self, forKey: .on))
+        case "setExtensionPinned":
+            self = .setExtensionPinned(id: try container.decode(String.self, forKey: .id), on: try container.decode(Bool.self, forKey: .on))
+        case "setExtensionSiteAccess":
+            self = .setExtensionSiteAccess(id: try container.decode(String.self, forKey: .id), limited: try container.decode(Bool.self, forKey: .limited))
+        case "removeExtensionSite":
+            self = .removeExtensionSite(id: try container.decode(String.self, forKey: .id), host: try container.decode(String.self, forKey: .host))
+        case "openExtensionOptions":
+            self = .openExtensionOptions(id: try container.decode(String.self, forKey: .id))
         case "makeDefaultBrowser":
             self = .makeDefaultBrowser
         case "setLanguage":
@@ -1165,6 +1339,45 @@ nonisolated public enum Action: Codable, Hashable, Sendable {
             try container.encode("addQuickPrompt", forKey: .type)
         case .addRecipe:
             try container.encode("addRecipe", forKey: .type)
+        case .addExtensionFromStore:
+            try container.encode("addExtensionFromStore", forKey: .type)
+        case .addExtensionFromFile:
+            try container.encode("addExtensionFromFile", forKey: .type)
+        case let .addSafariExtension(path):
+            try container.encode("addSafariExtension", forKey: .type)
+            try container.encode(path, forKey: .path)
+        case let .removeExtension(id):
+            try container.encode("removeExtension", forKey: .type)
+            try container.encode(id, forKey: .id)
+        case let .reviewExtensionUpdate(id):
+            try container.encode("reviewExtensionUpdate", forKey: .type)
+            try container.encode(id, forKey: .id)
+        case let .setExtensionEnabled(id, on):
+            try container.encode("setExtensionEnabled", forKey: .type)
+            try container.encode(id, forKey: .id)
+            try container.encode(on, forKey: .on)
+        case let .chooseExtensionProfiles(id):
+            try container.encode("chooseExtensionProfiles", forKey: .type)
+            try container.encode(id, forKey: .id)
+        case let .setExtensionPrivate(id, on):
+            try container.encode("setExtensionPrivate", forKey: .type)
+            try container.encode(id, forKey: .id)
+            try container.encode(on, forKey: .on)
+        case let .setExtensionPinned(id, on):
+            try container.encode("setExtensionPinned", forKey: .type)
+            try container.encode(id, forKey: .id)
+            try container.encode(on, forKey: .on)
+        case let .setExtensionSiteAccess(id, limited):
+            try container.encode("setExtensionSiteAccess", forKey: .type)
+            try container.encode(id, forKey: .id)
+            try container.encode(limited, forKey: .limited)
+        case let .removeExtensionSite(id, host):
+            try container.encode("removeExtensionSite", forKey: .type)
+            try container.encode(id, forKey: .id)
+            try container.encode(host, forKey: .host)
+        case let .openExtensionOptions(id):
+            try container.encode("openExtensionOptions", forKey: .type)
+            try container.encode(id, forKey: .id)
         case .makeDefaultBrowser:
             try container.encode("makeDefaultBrowser", forKey: .type)
         case let .setLanguage(code):
