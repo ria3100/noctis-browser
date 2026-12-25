@@ -700,7 +700,7 @@ contract! {
     /// The confirmation shown in the bar at the top of the page.
     struct ApprovalBarSnapshot {
         /// Changes with every confirmation put in the bar; presses and reports name it.
-        wait: u64,
+        shown: u64,
         text: String,
         /// Allowing records a site permission.
         per_site: bool,
@@ -797,9 +797,9 @@ contract! {
     }
 
     enum ApprovalAction {
-        Press { wait: u64, choice: ApprovalChoice },
+        Press { shown: u64, choice: ApprovalChoice },
         /// Whether the whole text is on screen in a bar of `width` by `height`.
-        Fit { wait: u64, width: f64, height: f64, fits: bool },
+        Fit { shown: u64, width: f64, height: f64, fits: bool },
     }
 
     enum PeekAction {

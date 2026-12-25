@@ -13,10 +13,10 @@ use crate::swift_ui::SwiftView;
 use crate::swift_ui::contract::{Action, ApprovalAction, ApprovalBarSnapshot, ApprovalChoice};
 use crate::window::WindowController;
 
-/// What the Swift bar said about the text of the confirmation of one wait.
+/// What the Swift bar said about the text of one confirmation.
 #[derive(Clone, Copy)]
 pub(super) struct Report {
-    wait: u64,
+    shown: u64,
     width: f64,
     height: f64,
     fits: bool,
@@ -24,7 +24,7 @@ pub(super) struct Report {
 
 /// What the bar knows when a button is pressed.
 struct State {
-    wait: u64,
+    shown: u64,
     armed: bool,
     cut_off: bool,
     report: Option<Report>,
@@ -39,20 +39,29 @@ impl State {
         !self.cut_off
             && self.report.is_some_and(|report| {
                 report.fits
-                    && report.wait == self.wait
+                    && report.shown == self.shown
                     && (report.width - self.width).abs() < 0.5
                     && (report.height - self.height).abs() < 0.5
             })
     }
 
-    /// Whether a press of `choice`, drawn for wait `wait`, is taken.
-    fn takes(&self, wait: u64, choice: &ApprovalChoice) -> bool {
-        wait == self.wait
+    /// Whether a press of `choice`, drawn for confirmation `shown`, is taken.
+    fn takes(&self, shown: u64, choice: &ApprovalChoice) -> bool {
+        shown == self.shown
             && self.armed
             && match choice {
                 ApprovalChoice::Deny | ApprovalChoice::Read => true,
                 ApprovalChoice::Allow => self.whole_text_shown(),
             }
+    }
+}
+
+impl super::ApprovalBar {
+    /// Whether the Swift bar last said this confirmation's text does not all show.
+    pub(super) fn swift_finds_cut_off(&self) -> bool {
+        self.report
+            .get()
+            .is_some_and(|report| report.shown == self.confirmation.get() && !report.fits)
     }
 }
 
@@ -64,7 +73,7 @@ impl WindowController {
         }
         let controller = Weak::from_retained(&self.retain());
         let empty = ApprovalBarSnapshot {
-            wait: 0,
+            shown: 0,
             text: String::new(),
             per_site: false,
             cut_off: true,
@@ -85,7 +94,7 @@ impl WindowController {
             return;
         };
         view.update(&ApprovalBarSnapshot {
-            wait: bar.hold.current(),
+            shown: bar.confirmation.get(),
             text: bar.label.stringValue().to_string(),
             per_site: bar.per_site.get(),
             cut_off: bar.cut_off.get(),
@@ -99,31 +108,34 @@ impl WindowController {
         };
         match action {
             ApprovalAction::Fit {
-                wait,
+                shown,
                 width,
                 height,
                 fits,
-            } => bar.report.set(Some(Report {
-                wait,
-                width,
-                height,
-                fits,
-            })),
-            ApprovalAction::Press { wait, choice } => {
+            } => {
+                bar.report.set(Some(Report {
+                    shown,
+                    width,
+                    height,
+                    fits,
+                }));
+                self.wait_again_if_allow_appeared();
+            }
+            ApprovalAction::Press { shown, choice } => {
                 let size = bar.glass.view.frame().size;
                 let state = State {
-                    wait: bar.hold.current(),
+                    shown: bar.confirmation.get(),
                     armed: bar.hold.armed(),
                     cut_off: bar.cut_off.get(),
                     report: bar.report.get(),
                     width: size.width,
                     height: size.height,
                 };
-                let shown = bar.shown.borrow().clone();
-                let Some((session, approval)) = shown else {
+                let target = bar.shown.borrow().clone();
+                let Some((session, approval)) = target else {
                     return;
                 };
-                if !state.takes(wait, &choice) {
+                if !state.takes(shown, &choice) {
                     return;
                 }
                 match choice {
@@ -147,11 +159,11 @@ mod tests {
 
     fn ready() -> State {
         State {
-            wait: 2,
+            shown: 2,
             armed: true,
             cut_off: false,
             report: Some(Report {
-                wait: 2,
+                shown: 2,
                 width: 600.0,
                 height: 40.0,
                 fits: true,
@@ -198,7 +210,7 @@ mod tests {
                 ..ready()
             },
             State {
-                report: Some(Report { wait: 1, ..report }),
+                report: Some(Report { shown: 1, ..report }),
                 ..ready()
             },
             State {

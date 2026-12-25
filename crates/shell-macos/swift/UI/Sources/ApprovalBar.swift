@@ -10,11 +10,16 @@ private let maxLines = 3
 
 /// What the bar measured: whether all of the text is on screen, and in what.
 private struct Measure: Equatable {
-    var wait: UInt64
+    var shown: UInt64
     var bar: CGSize
     var shownHeight: CGFloat
     var fullHeight: CGFloat
     var cutOff: Bool
+
+    /// Whether all of the text is on screen, as far as both Rust and this view can tell.
+    var whole: Bool {
+        !cutOff && shownHeight >= fullHeight - 0.5 && shownHeight <= bar.height + 0.5
+    }
 }
 
 extension RustBridge {
@@ -33,7 +38,12 @@ struct ApprovalBarScreen: View {
 
     var body: some View {
         let snapshot = model.snapshot
-        let measure = Measure(wait: snapshot.wait, bar: bar, shownHeight: shownHeight, fullHeight: fullHeight, cutOff: snapshot.cutOff)
+        let measure = Measure(shown: snapshot.shown, bar: bar, shownHeight: shownHeight, fullHeight: fullHeight, cutOff: snapshot.cutOff)
+        // The button's title and what pressing it asks for come from the same value: what was
+        // drawn, even if the bar has changed by the time of the press.
+        let second: ApprovalChoice = measure.whole ? .allow : .read
+        let title = allowTitle(whole: measure.whole)
+        let drawn = snapshot.shown
         HStack(spacing: Spacing.standard) {
             Image(systemName: "hand.raised.fill")
                 .foregroundStyle(ColorRole.warning)
@@ -50,11 +60,11 @@ struct ApprovalBarScreen: View {
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .help(snapshot.text)
-            Button(L10n.agentApprovalDeny) { press(.deny) }
+            Button(L10n.agentApprovalDeny) { press(.deny, drawn) }
                 .buttonStyle(.normal)
                 .fixedSize()
                 .disabled(!snapshot.armed)
-            Button(allowTitle) { press(whole ? .allow : .read) }
+            Button(title) { press(second, drawn) }
                 .buttonStyle(.primary)
                 .fixedSize()
                 .disabled(!snapshot.armed)
@@ -66,7 +76,7 @@ struct ApprovalBarScreen: View {
         .floatingGlass(.reading, in: RoundedRectangle.rounded(Radius.floating))
         .onChange(of: measure, initial: true) { _, measure in
             guard measure.shownHeight > 0, measure.fullHeight > 0 else { return }
-            rust.approval(.fit(wait: measure.wait, width: measure.bar.width, height: measure.bar.height, fits: whole))
+            rust.approval(.fit(shown: measure.shown, width: measure.bar.width, height: measure.bar.height, fits: measure.whole))
         }
     }
 
@@ -74,18 +84,13 @@ struct ApprovalBarScreen: View {
         Text(model.snapshot.text).textRole(.caption)
     }
 
-    /// Whether all of the text is on screen, as far as both Rust and this view can tell.
-    private var whole: Bool {
-        !model.snapshot.cutOff && shownHeight >= fullHeight - 0.5 && shownHeight <= bar.height + 0.5
-    }
-
-    private var allowTitle: String {
+    private func allowTitle(whole: Bool) -> String {
         if !whole { return L10n.agentApprovalReadInColumn }
         return model.snapshot.perSite ? L10n.agentApprovalAllowSite : L10n.agentApprovalAllowOnce
     }
 
-    private func press(_ choice: ApprovalChoice) {
-        rust.approval(.press(wait: model.snapshot.wait, choice: choice))
+    private func press(_ choice: ApprovalChoice, _ shown: UInt64) {
+        rust.approval(.press(shown: shown, choice: choice))
     }
 }
 
