@@ -118,9 +118,13 @@ impl FindBar {
         select_all_text(&field);
     }
 
-    /// Whether `control` is the AppKit bar's field, whose keys the window handles.
+    /// Whether `control` is the bar's field.
     pub(crate) fn is_field(&self, control: &NSControl) -> bool {
-        matches!(&self.content, Content::AppKit(controls) if is_same_object(&*controls.field, control))
+        match &self.content {
+            Content::AppKit(controls) => is_same_object(&*controls.field, control),
+            // Swift makes the field itself; it is the only control under the bar that takes text.
+            Content::Swift { .. } => control.isDescendantOf(&self.view),
+        }
     }
 
     pub(crate) fn refresh_theme(&self) {
