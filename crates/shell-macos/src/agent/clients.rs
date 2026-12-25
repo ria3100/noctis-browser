@@ -331,10 +331,13 @@ const MAX_ANCESTORS: usize = 4;
 const SOL_LOCAL: i32 = 0;
 const LOCAL_PEERPID: i32 = 2;
 
-/// proc_pidinfo flavor PROC_PIDTBSDINFO, plus the size of struct proc_bsdinfo and the offset of pbi_ppid.
+/// proc_pidinfo flavor PROC_PIDTBSDINFO, plus the size of struct proc_bsdinfo and the offsets of
+/// pbi_ppid, pbi_start_tvsec and pbi_start_tvusec.
 const PROC_PIDTBSDINFO: i32 = 3;
 const PROC_BSDINFO_SIZE: usize = 136;
 const PBI_PPID_OFFSET: usize = 16;
+const PBI_START_SEC_OFFSET: usize = 120;
+const PBI_START_USEC_OFFSET: usize = 128;
 
 /// proc_pidinfo flavor PROC_PIDVNODEPATHINFO, plus the size of struct proc_vnodepathinfo, the
 /// offset of pvi_cdir.vip_path in it and MAXPATHLEN.
@@ -375,14 +378,27 @@ pub(super) struct Client {
     key: String,
     name: String,
     path: String,
-    /// The relay the program started, to check the program is still the same later.
-    process: i32,
+    /// The relay, and the program that started it, as they were when identified.
+    relay: Process,
+    program: Process,
+}
+
+/// One run of an executable: a process ID is reused only by a process started later.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+struct Process {
+    id: i32,
+    /// Seconds and microseconds.
+    started: (u64, u64),
+    executable: String,
 }
 
 impl Client {
-    /// Whether the program that asked is still there and still the same.
+    /// Whether the relay is still there, and the program that asked still runs the same
+    /// executable. What it shows as its arguments may have changed: it may rewrite them.
     pub(super) fn still_running(&self) -> bool {
-        identify_relay(self.process).is_some_and(|now| now.key == self.key)
+        [&self.relay, &self.program]
+            .into_iter()
+            .all(|asked| process(asked.id).as_ref() == Some(asked))
     }
 
     pub(super) fn key(&self) -> &str {
@@ -422,17 +438,33 @@ fn peer_pid(stream: &UnixStream) -> Option<i32> {
     (result == 0 && pid > 0).then_some(pid)
 }
 
-fn parent_pid(pid: i32) -> Option<i32> {
+/// The process's struct proc_bsdinfo.
+fn bsd_info(pid: i32) -> Option<[u8; PROC_BSDINFO_SIZE]> {
     let mut info = [0u8; PROC_BSDINFO_SIZE];
     let size = i32::try_from(PROC_BSDINFO_SIZE).ok()?;
     // SAFETY: Passes a buffer of struct proc_bsdinfo's size and that size.
     let written = unsafe { proc_pidinfo(pid, PROC_PIDTBSDINFO, 0, info.as_mut_ptr().cast(), size) };
-    if written != size {
-        return None;
-    }
+    (written == size).then_some(info)
+}
+
+fn parent_pid(pid: i32) -> Option<i32> {
+    let info = bsd_info(pid)?;
     let bytes: [u8; 4] = info[PBI_PPID_OFFSET..PBI_PPID_OFFSET + 4].try_into().ok()?;
     let parent = i32::try_from(u32::from_ne_bytes(bytes)).ok()?;
     (parent > 1).then_some(parent)
+}
+
+fn process(pid: i32) -> Option<Process> {
+    let info = bsd_info(pid)?;
+    let word = |offset: usize| {
+        let bytes: [u8; 8] = info[offset..offset + 8].try_into().ok()?;
+        Some(u64::from_ne_bytes(bytes))
+    };
+    Some(Process {
+        id: pid,
+        started: (word(PBI_START_SEC_OFFSET)?, word(PBI_START_USEC_OFFSET)?),
+        executable: executable(pid)?,
+    })
 }
 
 fn executable(pid: i32) -> Option<String> {
@@ -633,9 +665,10 @@ pub(super) fn identify(stream: &UnixStream) -> Option<Client> {
     identify_relay(peer_pid(stream)?)
 }
 
-/// Identifies the program that started the relay with process id `process`.
-fn identify_relay(process: i32) -> Option<Client> {
-    let mut parent = parent_pid(process)?;
+/// Identifies the program that started the relay with process id `relay`.
+fn identify_relay(relay: i32) -> Option<Client> {
+    let relay = process(relay)?;
+    let mut parent = parent_pid(relay.id)?;
     let mut path = executable(parent)?;
     for _ in 0..MAX_ANCESTORS {
         let file = path.rsplit('/').next().unwrap_or(&path);
@@ -645,6 +678,8 @@ fn identify_relay(process: i32) -> Option<Client> {
         parent = parent_pid(parent)?;
         path = executable(parent)?;
     }
+    // Read before the arguments, so that a program replaced meanwhile does not pass later.
+    let program = process(parent).filter(|p| p.executable == path)?;
     let file = path.rsplit('/').next().unwrap_or(&path).to_owned();
     let syntax = interpreter(&file);
     let argv = match syntax {
@@ -662,7 +697,8 @@ fn identify_relay(process: i32) -> Option<Client> {
         key,
         name,
         path: crate::ui::untrusted_line(&shown, MAX_SHOWN_COMMAND_CHARS),
-        process,
+        relay,
+        program,
     })
 }
 
@@ -1359,22 +1395,52 @@ mod tests {
         }
     }
 
+    /// The test process stands for the relay, its parent for the program.
+    fn asking() -> super::Client {
+        super::identify_relay(i32::try_from(std::process::id()).unwrap()).unwrap()
+    }
+
     #[test]
-    fn a_program_that_left_or_changed_is_not_the_one_that_asked() {
-        // Any process with a parent stands for the relay.
-        let relay = i32::try_from(std::process::id()).unwrap();
-        let asked = super::identify_relay(relay).unwrap();
-        assert!(asked.still_running());
-        let other = super::Client {
-            key: "another".into(),
-            ..asked.clone()
-        };
+    fn a_program_that_only_changed_what_it_shows_is_the_one_that_asked() {
+        let mut client = asking();
+        assert!(client.still_running());
+        // What rewritten arguments change.
+        client.key = "rewritten".into();
+        client.path = "rewritten".into();
+        client.name = "rewritten".into();
+        assert!(client.still_running());
+    }
+
+    #[test]
+    fn a_process_id_started_again_or_running_another_program_is_refused() {
+        let asked = asking();
+        let mut later = asked.clone();
+        later.program.started.1 += 1;
+        assert!(!later.still_running());
+        let mut other = asked.clone();
+        other.program.executable = "/bin/other".into();
         assert!(!other.still_running());
-        let gone = super::Client {
-            process: -1,
-            ..asked
-        };
-        assert!(!gone.still_running());
+        let mut relay = asked;
+        relay.relay.started.0 += 1;
+        assert!(!relay.still_running());
+    }
+
+    #[test]
+    fn a_program_or_relay_that_exited_is_refused() {
+        let mut child = std::process::Command::new("/bin/sleep")
+            .arg("30")
+            .spawn()
+            .unwrap();
+        let ran = super::process(i32::try_from(child.id()).unwrap()).unwrap();
+        let mut program_gone = asking();
+        program_gone.program = ran.clone();
+        assert!(program_gone.still_running());
+        let mut relay_gone = asking();
+        relay_gone.relay = ran;
+        child.kill().unwrap();
+        child.wait().unwrap();
+        assert!(!program_gone.still_running());
+        assert!(!relay_gone.still_running());
     }
 
     #[test]
@@ -1383,7 +1449,8 @@ mod tests {
             key: "k".into(),
             name: "Helper".into(),
             path: "/usr/local/bin/helper --serve".into(),
-            process: 0,
+            relay: super::Process::default(),
+            program: super::Process::default(),
         };
         let c = super::connect_confirmation(&client, "Work");
         assert_eq!(c.kind, crate::sheet::Kind::Granting);
