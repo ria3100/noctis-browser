@@ -67,7 +67,7 @@ pub(crate) const ITEM_MORE: &str = "noctis.more";
 pub(crate) const ITEM_CHAT: &str = "noctis.chat";
 
 /// Tinted with the accent color while the column is open.
-const CHAT_SYMBOL: &str = "bubble.left.and.text.bubble.right";
+pub(super) const CHAT_SYMBOL: &str = "bubble.left.and.text.bubble.right";
 
 /// Width of the zoom row in the "…" menu, and the x of its label (aligned with other item titles).
 pub(crate) const ZOOM_MENU_WIDTH: f64 = 320.0;
@@ -113,6 +113,9 @@ impl WindowController {
         &self,
         identifier: &NSString,
     ) -> Option<Retained<NSToolbarItem>> {
+        if let Some(item) = self.make_swift_toolbar_item(identifier) {
+            return Some(item);
+        }
         if identifier.to_string() == ITEM_MORE {
             return Some(self.make_more_menu_item(identifier));
         }
@@ -209,6 +212,9 @@ impl WindowController {
     }
 
     pub(crate) fn refresh_chat_button(&self) {
+        if self.refresh_swift_chat_button() {
+            return;
+        }
         let Some(button) = self.ivars().chat_button.get() else {
             return;
         };
@@ -223,8 +229,31 @@ impl WindowController {
     }
 
     /// The "…" button at the right end, which shows the menu.
-    #[expect(clippy::too_many_lines, reason = "one flat list of menu entries")]
     pub(crate) fn make_more_menu_item(&self, identifier: &NSString) -> Retained<NSToolbarItem> {
+        let mtm = self.mtm();
+        let menu = self.make_more_menu();
+        // Same look as the left buttons; the menu pops up below it.
+        let more = tr!("window-more");
+        let image = toolbar_symbol("ellipsis", &more);
+        let button = toolbar_button(
+            mtm,
+            ITEM_MORE,
+            image.as_deref(),
+            &more,
+            self,
+            sel!(showMoreMenu:),
+        );
+        // SAFETY: The button retains the menu, so the menu lives at least as long as the button.
+        unsafe { button.setMenu(Some(&menu)) };
+        let item = ButtonToolbarItem::new(mtm, identifier, &button);
+        item.setImage(image.as_deref());
+        item.setLabel(&NSString::from_str(&more));
+        item.setToolTip(Some(&NSString::from_str(&more)));
+        Retained::into_super(item)
+    }
+
+    /// The menu of the "…" button.
+    pub(crate) fn make_more_menu(&self) -> Retained<NSMenu> {
         let mtm = self.mtm();
         let menu = NSMenu::new(mtm);
         // The delegate syncs the zoom level with the active tab each time the menu opens.
@@ -318,24 +347,7 @@ impl WindowController {
             terminal.setEnabled(false);
         }
 
-        // Same look as the left buttons; the menu pops up below it.
-        let more = tr!("window-more");
-        let image = toolbar_symbol("ellipsis", &more);
-        let button = toolbar_button(
-            mtm,
-            ITEM_MORE,
-            image.as_deref(),
-            &more,
-            self,
-            sel!(showMoreMenu:),
-        );
-        // SAFETY: The button retains the menu, so the menu lives at least as long as the button.
-        unsafe { button.setMenu(Some(&menu)) };
-        let item = ButtonToolbarItem::new(mtm, identifier, &button);
-        item.setImage(image.as_deref());
-        item.setLabel(&NSString::from_str(&more));
-        item.setToolTip(Some(&NSString::from_str(&more)));
-        Retained::into_super(item)
+        menu
     }
 
     /// The zoom row (zoom − 100% + | full screen); clicking it does not close the menu.

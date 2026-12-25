@@ -297,6 +297,11 @@ mod ffi {
         -> *mut c_void;
         pub(super) fn noctis_ui_sidebar_view(view: u64, json: *const u8, len: usize)
         -> *mut c_void;
+        pub(super) fn noctis_ui_space_strip_view(
+            view: u64,
+            json: *const u8,
+            len: usize,
+        ) -> *mut c_void;
         pub(super) fn noctis_ui_sheet_window(view: u64, json: *const u8, len: usize)
         -> *mut c_void;
         pub(super) fn noctis_ui_find_bar_view(
@@ -353,6 +358,19 @@ mod ffi {
             view: u64,
             json: *const u8,
             len: usize,
+        ) -> *mut c_void;
+        pub(super) fn noctis_ui_toolbar_view(view: u64, json: *const u8, len: usize)
+        -> *mut c_void;
+        pub(super) fn noctis_ui_suggestions_view(
+            view: u64,
+            json: *const u8,
+            len: usize,
+        ) -> *mut c_void;
+        pub(super) fn noctis_ui_address_bar_view(
+            view: u64,
+            json: *const u8,
+            len: usize,
+            field: *mut c_void,
         ) -> *mut c_void;
         pub(super) fn noctis_ui_update(host: *mut c_void, json: *const u8, len: usize);
         #[cfg(test)]
@@ -561,6 +579,52 @@ pub(crate) fn text_field(view: &NSView) -> Option<Retained<NSTextField>> {
         })
 }
 
+/// A window's row of space dots; its actions go to `handler`.
+pub(crate) fn make_space_strip_view(
+    owner: CommandOwner,
+    strip: &contract::SpaceStrip,
+    handler: impl Fn(Action) + 'static,
+) -> Option<SwiftView> {
+    let id = register_view(owner, handler);
+    make_view(id, strip, ffi::noctis_ui_space_strip_view)
+}
+
+/// A row of toolbar buttons; its actions go to `handler`.
+pub(crate) fn make_toolbar_view(
+    owner: CommandOwner,
+    buttons: &contract::ToolbarButtons,
+    handler: impl Fn(Action) + 'static,
+) -> Option<SwiftView> {
+    let id = register_view(owner, handler);
+    make_view(id, buttons, ffi::noctis_ui_toolbar_view)
+}
+
+/// The rows of the address bar's suggestions; its actions go to `handler`.
+pub(crate) fn make_suggestions_view(
+    owner: CommandOwner,
+    suggestions: &contract::Suggestions,
+    handler: impl Fn(Action) + 'static,
+) -> Option<SwiftView> {
+    let id = register_view(owner, handler);
+    make_view(id, suggestions, ffi::noctis_ui_suggestions_view)
+}
+
+/// The address bar's content, laid out around `field`, which it shows; its actions go to
+/// `handler`.
+pub(crate) fn make_address_bar_view(
+    owner: CommandOwner,
+    bar: &contract::AddressBar,
+    field: &NSView,
+    handler: impl Fn(Action) + 'static,
+) -> Option<SwiftView> {
+    let id = register_view(owner, handler);
+    let field = std::ptr::from_ref(field).cast_mut().cast::<c_void>();
+    make_view_with(id, bar, |view, json, len| {
+        // SAFETY: `field` is a live NSView; Swift retains it.
+        unsafe { ffi::noctis_ui_address_bar_view(view, json, len, field) }
+    })
+}
+
 /// Makes the window of a confirmation sheet, which answers `sheet.request` through `view`.
 pub(crate) fn make_sheet_window(
     view: ViewId,
@@ -579,12 +643,22 @@ fn make_view(
     snapshot: &impl serde::Serialize,
     constructor: unsafe extern "C" fn(u64, *const u8, usize) -> *mut c_void,
 ) -> Option<SwiftView> {
+    // SAFETY: The constructor reads `len` bytes of `json`.
+    make_view_with(id, snapshot, |view, json, len| unsafe {
+        constructor(view, json, len)
+    })
+}
+
+/// `constructor` returns a +1 retained NSView, or null.
+fn make_view_with(
+    id: ViewId,
+    snapshot: &impl serde::Serialize,
+    constructor: impl FnOnce(u64, *const u8, usize) -> *mut c_void,
+) -> Option<SwiftView> {
     let view = serde_json::to_vec(snapshot).ok().and_then(|json| {
-        // SAFETY: Swift returns a +1 retained NSView, or null.
-        unsafe {
-            let raw = constructor(id.0, json.as_ptr(), json.len());
-            Retained::from_raw(raw.cast::<NSView>())
-        }
+        let raw = constructor(id.0, json.as_ptr(), json.len());
+        // SAFETY: The constructor returned a +1 retained NSView, or null.
+        unsafe { Retained::from_raw(raw.cast::<NSView>()) }
     });
     let Some(view) = view else {
         close_view(id);

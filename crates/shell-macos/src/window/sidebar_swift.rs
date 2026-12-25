@@ -297,9 +297,16 @@ impl WindowController {
         match action {
             SidebarAction::SelectTab { id } => {
                 if let Some(id) = tab(id) {
-                    self.press_swift_tab(id);
+                    self.activate_tab(id);
                 }
             }
+            SidebarAction::BeginTabDrag { id, previous } => {
+                if let Some(id) = tab(id) {
+                    self.begin_swift_tab_drag(id, tab(previous).filter(|_| previous != 0));
+                }
+            }
+            // The tab may be gone already.
+            SidebarAction::CancelTabDrag { id } => self.cancel_swift_tab_drag(id),
             SidebarAction::CloseTab { id } => {
                 if let Some(id) = tab(id) {
                     self.close_tab_by_id(id);
@@ -362,17 +369,8 @@ impl WindowController {
                 position,
                 order,
             } => {
-                let space = SpaceId::new(space);
-                let current: Option<Vec<String>> = space::profile_of(&space).map(|profile| {
-                    space::spaces_of(&profile)
-                        .iter()
-                        .map(|s| s.id.as_str().to_owned())
-                        .collect()
-                });
-                if current.as_ref() == Some(&order)
-                    && let Ok(position) = usize::try_from(position)
-                {
-                    space_order::move_space(&space, position);
+                if let Ok(position) = usize::try_from(position) {
+                    space_order::move_space_in_order(&SpaceId::new(space), position, &order);
                 }
             }
         }
@@ -461,7 +459,7 @@ fn gaps_above(rows: &[Row<TabId>], compact: bool) -> Vec<f64> {
         .collect()
 }
 
-fn swift_dot(dot: Dot) -> SidebarDot {
+pub(super) fn swift_dot(dot: Dot) -> SidebarDot {
     match dot {
         Dot::Hidden => SidebarDot::None,
         Dot::Busy => SidebarDot::Busy,

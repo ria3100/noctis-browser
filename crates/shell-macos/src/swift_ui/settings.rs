@@ -377,6 +377,9 @@ fn perform(mtm: MainThreadMarker, controller: &WindowController, action: Action)
         | Action::Explain { .. }
         | Action::TerminalStrip { .. }
         | Action::Sidebar { .. }
+        | Action::SpaceStrip { .. }
+        | Action::Toolbar { .. }
+        | Action::OpenSuggestion { .. }
         | Action::Run { .. }
         | Action::Answer { .. }
         | Action::SheetChanged { .. }

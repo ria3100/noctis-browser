@@ -292,6 +292,8 @@ final class SidebarModel {
     let drag = SidebarDragState()
     @ObservationIgnored private var dragGrab: CGFloat = 0
     @ObservationIgnored private var dragMerge: UInt64?
+    /// The drag was dropped, so Rust has already ended it.
+    @ObservationIgnored private var dropped = false
     /// A move was sent and its list has not come back yet.
     @ObservationIgnored private var movePending = false
     @ObservationIgnored private var profileOfSpace: [String: String] = [:]
@@ -351,6 +353,8 @@ final class SidebarModel {
             slide.short(old: copy(old), by: sign * distance, duration: duration)
         case .slideEnd:
             slide.end()
+        case .revealSpace:
+            break
         }
     }
 
@@ -476,13 +480,20 @@ final class SidebarModel {
 
     var dragging: Bool { drag.id != nil }
 
-    /// Starts dragging tab `id`, pressed at `point` in the list.
-    func beginDrag(_ id: UInt64, pressedAt point: CGPoint) {
+    /// The tab shown now, which a press is about to change.
+    var activeTab: UInt64? {
+        tabs.first { $0.value.tab.active }?.key
+    }
+
+    /// Starts dragging tab `id`, pressed at `point` in the list while `previous` was shown.
+    func beginDrag(_ id: UInt64, pressedAt point: CGPoint, previous: UInt64?) {
         guard let frame = frames[.tab(id)], tabs[id] != nil else { return }
+        rust.sidebar(.beginTabDrag(id: id, previous: previous ?? 0))
         hover(at: nil)
         dragGrab = point.y - frame.minY
         dragMerge = nil
         movePending = false
+        dropped = false
         drag.top = frame.minY
         drag.id = id
         state(.tab(id)).dragged = true
@@ -538,6 +549,7 @@ final class SidebarModel {
     func endDrag(outside: Bool, at point: CGPoint) {
         guard let id = drag.id else { return }
         rust.sidebar(.dropTab(id: id, merge: outside ? 0 : dragMerge ?? 0, outside: outside, x: point.x, y: point.y))
+        dropped = true
         setMerge(nil)
         guard !reduceMotion, let frame = frames[.tab(id)] else {
             clearDrag()
@@ -550,8 +562,19 @@ final class SidebarModel {
         }
     }
 
+    /// Ends any drag without a drop, as when the list leaves its window.
+    func cancelDrags() {
+        clearDrag()
+        cancelHeaderDrag()
+    }
+
+    /// Clears the drag; one that was not dropped is ended in Rust too.
     private func clearDrag() {
-        if let id = drag.id { states[.tab(id)]?.dragged = false }
+        if let id = drag.id {
+            states[.tab(id)]?.dragged = false
+            if !dropped { rust.sidebar(.cancelTabDrag(id: id)) }
+        }
+        dropped = false
         setMerge(nil)
         drag.id = nil
     }
@@ -595,6 +618,11 @@ final class SidebarModel {
     }
 
     var draggingHeader: Bool { header.space != nil }
+
+    /// A row's frame, as wide as the list.
+    func frame(of key: SidebarKey) -> CGRect? {
+        frames[key].map { CGRect(x: 0, y: $0.minY, width: 1, height: $0.height) }
+    }
 
     private func spacesOfProfile(of space: String) -> [String] {
         guard let profile = profileOfSpace[space] else { return [] }
@@ -977,7 +1005,28 @@ private struct PressModifier: ViewModifier {
     }
 }
 
+/// Blends text and symbols with the sidebar's backdrop as AppKit's vibrant labels and images do,
+/// so they are as dark (in the light theme) or as light (in the dark theme) as theirs.
+struct SidebarInk: ViewModifier {
+    @Environment(\.colorScheme) private var scheme
+
+    func body(content: Content) -> some View {
+        content.blendMode(scheme == .dark ? .plusLighter : .plusDarker)
+    }
+}
+
+extension View {
+    func sidebarInk() -> some View {
+        modifier(SidebarInk())
+    }
+}
+
 private extension View {
+    @ViewBuilder
+    func sidebarInk(unless plain: Bool) -> some View {
+        if plain { self } else { sidebarInk() }
+    }
+
     func onPress(_ action: @escaping () -> Void) -> some View {
         modifier(PressModifier(action: action))
     }
@@ -1202,14 +1251,16 @@ private struct SpaceHeaderRow: View {
     var body: some View {
         let state = copy ? SidebarRowState() : model.state(.space(space))
         let compact = model.compact
-        let color = collapsible && current ? ColorRole.text : ColorRole.secondaryText
+        // The current space's name is drawn plain, as AppKit draws it in the text color.
+        let emphasized = collapsible && current
+        let color = emphasized ? ColorRole.text : ColorRole.secondaryText
         let help = collapsed ? L10n.spacesExpand(name: name) : L10n.spacesCollapse(name: name)
         Group {
             if compact {
                 Text(initial)
                     .textRole(.body, weight: .semibold)
                     .foregroundStyle(color)
-                    .materialInk()
+                    .sidebarInk(unless: emphasized)
                     .frame(width: Sizing.icon)
                     .overlay(alignment: .topTrailing) {
                         if mark != .none {
@@ -1222,7 +1273,7 @@ private struct SpaceHeaderRow: View {
                     Text(name)
                         .textRole(.body)
                         .foregroundStyle(color)
-                        .materialInk()
+                        .sidebarInk(unless: emphasized)
                         .lineLimit(1)
                         .truncationMode(.tail)
                     if collapsible {
@@ -1414,9 +1465,10 @@ final class SidebarHostingView: NSHostingView<SidebarList>, SnapshotReceiver {
     private var observers: [NSObjectProtocol] = []
     /// The row a press went down on, if a drag can start there (a tab away from its buttons, or a
     /// space header that can be dragged), until the button goes up.
-    private var press: (key: SidebarKey, point: CGPoint)?
+    private var press: (key: SidebarKey, point: CGPoint, previous: UInt64?)?
     private var escapeMonitor: Any?
     private var draggedOutside = false
+    private var windowObservers: [NSObjectProtocol] = []
 
     init(viewID: UInt64, model: SidebarModel) {
         self.viewID = viewID
@@ -1452,6 +1504,7 @@ final class SidebarHostingView: NSHostingView<SidebarList>, SnapshotReceiver {
     isolated deinit {
         stopWatchingEscape()
         observers.forEach(NotificationCenter.default.removeObserver)
+        windowObservers.forEach(NotificationCenter.default.removeObserver)
         noctis_ui_view_closed(viewID)
     }
 
@@ -1460,8 +1513,43 @@ final class SidebarHostingView: NSHostingView<SidebarList>, SnapshotReceiver {
         let height = model.height
         model.apply(update)
         if model.height != height { invalidateIntrinsicContentSize() }
+        if case let .revealSpace(space) = update, let frame = model.frame(of: .space(space)) {
+            superview?.layoutSubtreeIfNeeded()
+            scrollToVisible(isFlipped ? frame : CGRect(x: frame.minX, y: bounds.height - frame.maxY, width: frame.width, height: frame.height))
+        }
         // Rows that moved under the still pointer count as hovered once laid out.
         DispatchQueue.main.async { [weak self] in self?.refreshHover() }
+    }
+
+    override func viewWillMove(toWindow newWindow: NSWindow?) {
+        super.viewWillMove(toWindow: newWindow)
+        guard newWindow !== window else { return }
+        endPress()
+        windowObservers.forEach(NotificationCenter.default.removeObserver)
+        windowObservers = []
+        guard let newWindow else { return }
+        let center = NotificationCenter.default
+        for name in [NSWindow.willCloseNotification, NSWindow.didMiniaturizeNotification] {
+            windowObservers.append(center.addObserver(forName: name, object: newWindow, queue: .main) { [weak self] _ in
+                MainActor.assumeIsolated { self?.endPress() }
+            })
+        }
+        windowObservers.append(center.addObserver(forName: NSApplication.didHideNotification, object: nil, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated { self?.endPress() }
+        })
+    }
+
+    override func viewDidHide() {
+        super.viewDidHide()
+        endPress()
+    }
+
+    /// Ends a press or drag the window can no longer finish.
+    private func endPress() {
+        press = nil
+        draggedOutside = false
+        stopWatchingEscape()
+        model.cancelDrags()
     }
 
     override func viewDidMoveToSuperview() {
@@ -1495,13 +1583,15 @@ final class SidebarHostingView: NSHostingView<SidebarList>, SnapshotReceiver {
             showMenu(for: event)
             return
         }
+        // Before the press's selection reaches Rust and comes back.
+        let previous = model.activeTab
         super.mouseDown(with: event)
         let point = listPoint(convert(event.locationInWindow, from: nil))
         switch model.row(at: point) {
         case let .tab(id) where !model.onButtons(id, at: point, width: bounds.width):
-            press = (.tab(id), point)
+            press = (.tab(id), point, previous)
         case let .space(space) where model.canDragHeader(space):
-            press = (.space(space), point)
+            press = (.space(space), point, nil)
         default:
             press = nil
         }
@@ -1518,7 +1608,7 @@ final class SidebarHostingView: NSHostingView<SidebarList>, SnapshotReceiver {
         if !model.dragging {
             let point = listPoint(convert(event.locationInWindow, from: nil))
             guard abs(point.y - press.point.y) >= SidebarLayout.dragThreshold else { return }
-            model.beginDrag(id, pressedAt: press.point)
+            model.beginDrag(id, pressedAt: press.point, previous: press.previous)
         }
         // Scrolls when the pointer nears the edge of the part of the list that shows.
         autoscroll(with: event)

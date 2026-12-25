@@ -860,6 +860,83 @@ contract! {
         /// Whether a result opens a page, so the modifiers for opening are shown.
         opens_pages: bool,
     }
+
+    /// The row of space dots at the bottom of the sidebar, with the line naming the current
+    /// space's profile above it (`profile`, while there are several profiles) and New Space after
+    /// it (`shows_add`). `shown` is false in a private window and in the narrow sidebar.
+    struct SpaceStrip {
+        dots: Vec<StripDot>,
+        profile: Option<String>,
+        /// What VoiceOver reads for the profile line.
+        profile_label: String,
+        shows_add: bool,
+        shown: bool,
+    }
+
+    /// A dot for a space, or for a profile that lists all its spaces (`profile_dot`). `group` is
+    /// its profile; `gap` puts the room between two profiles before it; `label` is its tooltip,
+    /// which names its mark; `drags` when it can be dragged among its profile's spaces.
+    struct StripDot {
+        key: String,
+        group: String,
+        profile_dot: bool,
+        label: String,
+        current: bool,
+        mark: SidebarDot,
+        gap: bool,
+        drags: bool,
+    }
+
+    /// A row of toolbar buttons (one toolbar item).
+    struct ToolbarButtons {
+        buttons: Vec<ToolbarButton>,
+        /// Between buttons, unless a button sets its own `space_after`.
+        spacing: f64,
+    }
+
+    /// A toolbar button: an SF Symbol (`symbol`) or an image (`icon`, PNG in base64, not
+    /// tinted). `label` is what VoiceOver reads, `tooltip` the tooltip.
+    struct ToolbarButton {
+        id: String,
+        symbol: Option<String>,
+        icon: Option<String>,
+        label: String,
+        tooltip: String,
+        enabled: bool,
+        on: bool,
+        hidden: bool,
+        space_after: Option<f64>,
+    }
+
+    /// The address bar's content around its text field: the lock (`security`) and the buttons
+    /// at the trailing end, in order.
+    struct AddressBar {
+        security: Option<AddressIcon>,
+        buttons: Vec<AddressIcon>,
+    }
+
+    struct AddressIcon {
+        id: String,
+        symbol: String,
+        label: String,
+        tooltip: String,
+        tint: AddressTint,
+    }
+
+    /// The address bar's suggestions, and the one chosen with the arrow keys.
+    struct Suggestions {
+        rows: Vec<SuggestionRow>,
+        selected: Option<u32>,
+    }
+
+    /// A suggestion: its kind's symbol (`description` is what VoiceOver reads for it), its title
+    /// and the dimmed text after it.
+    struct SuggestionRow {
+        symbol: String,
+        description: String,
+        title: String,
+        detail: String,
+    }
     }
 
     enums {
@@ -1235,6 +1312,8 @@ contract! {
         SlideSettle { from: f64, to: f64, old: Option<SidebarSnapshot>, duration: f64 },
         SlideShort { old: SidebarSnapshot, sign: f64, distance: f64, duration: f64 },
         SlideEnd,
+        /// Scrolls `space`'s header into view.
+        RevealSpace { space: String },
     }
 
     enum SidebarDot {
@@ -1277,6 +1356,10 @@ contract! {
         DropTab { id: u64, merge: u64, outside: bool, x: f64, y: f64 },
         /// Moves `space` to `position` among its profile's spaces, if they are still `order`.
         MoveSpace { space: String, position: u32, order: Vec<String> },
+        /// A drag of tab `id` began; `previous` (0 for none) is the tab shown when it was pressed.
+        BeginTabDrag { id: u64, previous: u64 },
+        /// The drag of tab `id` ended without a drop: the tab or the list went away.
+        CancelTabDrag { id: u64 },
     }
 
     /// Where a dragged tab moves: before or after another tab's row (whichever side it came from),
@@ -1285,6 +1368,36 @@ contract! {
         Row { id: u64 },
         Folder { folder: String },
         End,
+    }
+
+    /// What a right-click on the row was on: a dot (by its `key`, a profile's with `profile`), the
+    /// profile line, or the rest (with New Space).
+    enum StripTarget {
+        Dot { key: String, profile: bool },
+        Profile,
+        Empty,
+    }
+
+    enum SpaceStripAction {
+        /// The dot with `key` (a profile's with `profile`) was clicked.
+        Press { key: String, profile: bool },
+        /// Opens the menu of `target` at `x`, `y` in the row's view (top-left origin).
+        Menu { target: StripTarget, x: f64, y: f64 },
+        NewSpace,
+        /// Moves `space` to `position` among its profile's spaces, if they are still `order`.
+        MoveSpace { space: String, position: u32, order: Vec<String> },
+    }
+
+    enum AddressTint {
+        Secondary,
+        Text,
+        Accent,
+        Yellow,
+    }
+
+    enum ToolbarAction {
+        /// The button `id` at `x`, `width` in its view (top-left origin) was clicked.
+        Press { id: String, x: f64, width: f64 },
     }
 
     /// What the user did in a Swift screen.
@@ -1385,6 +1498,12 @@ contract! {
         SheetChanged { request: u64, values: Vec<String>, edited: u32 },
         /// Measures a round trip; does nothing.
         Ping { sequence: u64 },
+        /// An action of a window's row of space dots.
+        SpaceStrip { action: SpaceStripAction },
+        /// A toolbar or address bar button was clicked.
+        Toolbar { action: ToolbarAction },
+        /// The address bar suggestion at `index` was clicked.
+        OpenSuggestion { index: u32 },
     }
     }
 }

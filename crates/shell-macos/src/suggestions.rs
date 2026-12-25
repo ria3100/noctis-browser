@@ -125,12 +125,8 @@ impl SuggestionRow {
         );
         this.addSubview(&background);
 
-        let (symbol, description) = match suggestion.kind {
-            Kind::Tab(_) => ("square.on.square", tr!("sidebar-suggestion-tab")),
-            Kind::Bookmark => ("star.fill", tr!("sidebar-suggestion-bookmark")),
-            Kind::History => ("clock", tr!("sidebar-suggestion-history")),
-            Kind::Search => ("magnifyingglass", tr!("sidebar-suggestion-search")),
-        };
+        let content = RowContent::of(suggestion);
+        let (symbol, description) = (content.symbol, content.description);
         let icon = NSImageView::imageViewWithImage(
             &crate::ui::symbol_image(symbol, &description).expect("SF Symbol exists"),
             mtm,
@@ -142,33 +138,10 @@ impl SuggestionRow {
         ));
         this.addSubview(&icon);
 
-        // Title — URL, with the URL dimmed; open tabs say they switch to the tab.
-        let title = if suggestion.kind == Kind::Search {
-            suggestion.text.clone()
-        } else if suggestion.title.is_empty() {
-            display_url(&suggestion.text)
-        } else {
-            suggestion.title.clone()
-        };
-        let label = NSTextField::labelWithString(
-            &NSString::from_str(&crate::ui::display_text(&title)),
-            mtm,
-        );
+        let label = NSTextField::labelWithString(&NSString::from_str(&content.title), mtm);
         label.setFont(Some(&NSFont::systemFontOfSize(text::body())));
         label.setLineBreakMode(NSLineBreakMode::ByTruncatingTail);
-        let detail = match suggestion.kind {
-            Kind::Tab(_) => format!(
-                "— {} · {}",
-                tr!("sidebar-suggestion-switch-to-tab"),
-                display_url(&suggestion.text)
-            ),
-            Kind::Search => String::new(),
-            Kind::Bookmark | Kind::History => format!("— {}", display_url(&suggestion.text)),
-        };
-        let url = NSTextField::labelWithString(
-            &NSString::from_str(&crate::ui::display_text(&detail)),
-            mtm,
-        );
+        let url = NSTextField::labelWithString(&NSString::from_str(&content.detail), mtm);
         url.setFont(Some(&NSFont::systemFontOfSize(text::body())));
         url.setTextColor(Some(&color::secondary_text()));
         url.setLineBreakMode(NSLineBreakMode::ByTruncatingTail);
@@ -205,6 +178,59 @@ impl SuggestionRow {
     }
 }
 
+/// What a suggestion row shows.
+struct RowContent {
+    symbol: &'static str,
+    /// What VoiceOver reads for the symbol.
+    description: String,
+    title: String,
+    /// Dimmed after the title.
+    detail: String,
+}
+
+impl RowContent {
+    fn of(suggestion: &Entry) -> Self {
+        let (symbol, description) = match suggestion.kind {
+            Kind::Tab(_) => ("square.on.square", tr!("sidebar-suggestion-tab")),
+            Kind::Bookmark => ("star.fill", tr!("sidebar-suggestion-bookmark")),
+            Kind::History => ("clock", tr!("sidebar-suggestion-history")),
+            Kind::Search => ("magnifyingglass", tr!("sidebar-suggestion-search")),
+        };
+        // Title — URL, with the URL dimmed; open tabs say they switch to the tab.
+        let title = if suggestion.kind == Kind::Search {
+            suggestion.text.clone()
+        } else if suggestion.title.is_empty() {
+            display_url(&suggestion.text)
+        } else {
+            suggestion.title.clone()
+        };
+        let detail = match suggestion.kind {
+            Kind::Tab(_) => format!(
+                "— {} · {}",
+                tr!("sidebar-suggestion-switch-to-tab"),
+                display_url(&suggestion.text)
+            ),
+            Kind::Search => String::new(),
+            Kind::Bookmark | Kind::History => format!("— {}", display_url(&suggestion.text)),
+        };
+        Self {
+            symbol,
+            description,
+            title: crate::ui::display_text(&title).into_owned(),
+            detail: crate::ui::display_text(&detail).into_owned(),
+        }
+    }
+
+    fn swift(self) -> crate::swift_ui::contract::SuggestionRow {
+        crate::swift_ui::contract::SuggestionRow {
+            symbol: self.symbol.to_owned(),
+            description: self.description,
+            title: self.title,
+            detail: self.detail,
+        }
+    }
+}
+
 /// URL without scheme, `www.` and trailing slash, for display.
 pub fn display_url(url: &str) -> String {
     let url = url
@@ -223,10 +249,13 @@ pub struct SuggestionsPopup {
     selected: Cell<Option<usize>>,
     /// Text typed before selecting with ↑↓, restored when the selection is cleared.
     typed: RefCell<String>,
+    /// The rows drawn in Swift (`NOCTIS_SWIFT_UI=1`) in place of `list`.
+    swift: Option<crate::swift_ui::SwiftView>,
 }
 
 impl SuggestionsPopup {
-    pub fn new(mtm: MainThreadMarker) -> Self {
+    /// `swift` draws the rows when given.
+    pub fn new(mtm: MainThreadMarker, swift: Option<crate::swift_ui::SwiftView>) -> Self {
         let panel = NSPanel::initWithContentRect_styleMask_backing_defer(
             NSPanel::alloc(mtm),
             NSRect::new(NSPoint::new(0.0, 0.0), NSSize::new(400.0, 100.0)),
@@ -269,6 +298,22 @@ impl SuggestionsPopup {
         list.trailingAnchor()
             .constraintEqualToAnchor_constant(&effect.trailingAnchor(), -PADDING)
             .setActive(true);
+        if let Some(swift) = &swift {
+            let view = &swift.view;
+            effect.addSubview(view);
+            for constraint in [
+                view.topAnchor()
+                    .constraintEqualToAnchor(&effect.topAnchor()),
+                view.bottomAnchor()
+                    .constraintEqualToAnchor(&effect.bottomAnchor()),
+                view.leadingAnchor()
+                    .constraintEqualToAnchor(&effect.leadingAnchor()),
+                view.trailingAnchor()
+                    .constraintEqualToAnchor(&effect.trailingAnchor()),
+            ] {
+                constraint.setActive(true);
+            }
+        }
 
         Self {
             panel,
@@ -277,6 +322,7 @@ impl SuggestionsPopup {
             items: RefCell::new(Vec::new()),
             selected: Cell::new(None),
             typed: RefCell::new(String::new()),
+            swift,
         }
     }
 
@@ -303,21 +349,12 @@ impl SuggestionsPopup {
         )]
         let height = PADDING * 2.0 + ROW_HEIGHT * items.len() as f64;
 
-        for row in self.rows.borrow_mut().drain(..) {
-            self.list.removeArrangedSubview(&row);
-            row.removeFromSuperview();
-        }
-        let mut rows = Vec::with_capacity(items.len());
-        for (index, item) in items.iter().enumerate() {
-            let row = SuggestionRow::new(mtm, index, item, width - PADDING * 2.0);
-            self.list.addArrangedSubview(&row);
-            row.widthAnchor()
-                .constraintEqualToAnchor(&self.list.widthAnchor())
-                .setActive(true);
-            rows.push(row);
-        }
-        *self.rows.borrow_mut() = rows;
         *self.items.borrow_mut() = items;
+        if self.swift.is_some() {
+            self.draw_swift();
+        } else {
+            self.make_rows(mtm, width);
+        }
 
         self.panel.setFrame_display(
             NSRect::new(
@@ -331,6 +368,42 @@ impl SuggestionsPopup {
             unsafe { window.addChildWindow_ordered(&self.panel, NSWindowOrderingMode::Above) };
         }
         self.panel.orderFront(None);
+    }
+
+    fn make_rows(&self, mtm: MainThreadMarker, width: f64) {
+        for row in self.rows.borrow_mut().drain(..) {
+            self.list.removeArrangedSubview(&row);
+            row.removeFromSuperview();
+        }
+        let mut rows = Vec::new();
+        for (index, item) in self.items.borrow().iter().enumerate() {
+            let row = SuggestionRow::new(mtm, index, item, width - PADDING * 2.0);
+            self.list.addArrangedSubview(&row);
+            row.widthAnchor()
+                .constraintEqualToAnchor(&self.list.widthAnchor())
+                .setActive(true);
+            rows.push(row);
+        }
+        *self.rows.borrow_mut() = rows;
+    }
+
+    /// Sends the rows and the selection to the Swift view.
+    fn draw_swift(&self) {
+        let Some(swift) = &self.swift else {
+            return;
+        };
+        swift.update(&crate::swift_ui::contract::Suggestions {
+            rows: self
+                .items
+                .borrow()
+                .iter()
+                .map(|item| RowContent::of(item).swift())
+                .collect(),
+            selected: self
+                .selected
+                .get()
+                .and_then(|index| u32::try_from(index).ok()),
+        });
     }
 
     pub fn hide(&self) {
@@ -368,6 +441,7 @@ impl SuggestionsPopup {
         for (i, row) in self.rows.borrow().iter().enumerate() {
             row.set_selected(Some(i) == index);
         }
+        self.draw_swift();
     }
 
     /// The row chosen with ↑↓, if the list is shown.

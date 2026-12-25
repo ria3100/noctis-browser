@@ -422,10 +422,9 @@ impl WindowController {
         {
             return;
         }
-        let popup = self
-            .ivars()
-            .suggestions
-            .get_or_init(|| suggestions::SuggestionsPopup::new(self.mtm()));
+        let popup = self.ivars().suggestions.get_or_init(|| {
+            suggestions::SuggestionsPopup::new(self.mtm(), self.swift_suggestions())
+        });
         popup.show(window, anchor, &snapshot.typed, snapshot.entries.clone());
         *self.ivars().suggestions_shown.borrow_mut() = Some(snapshot);
     }

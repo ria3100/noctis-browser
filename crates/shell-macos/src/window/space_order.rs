@@ -62,6 +62,19 @@ pub(crate) fn move_space(space: &SpaceId, position: usize) {
     super::spaces::spaces_changed();
 }
 
+/// Moves `space` to `position` if its profile's spaces are still `order` (as a drag saw them).
+pub(crate) fn move_space_in_order(space: &SpaceId, position: usize, order: &[String]) {
+    let unchanged = space::profile_of(space).is_some_and(|profile| {
+        order_of(&profile)
+            .iter()
+            .map(SpaceId::as_str)
+            .eq(order.iter().map(String::as_str))
+    });
+    if unchanged {
+        move_space(space, position);
+    }
+}
+
 /// The position `space` takes when moved one place toward `direction`; `None` at the end of
 /// its profile's spaces.
 fn neighbor_position(space: &SpaceId, direction: Direction) -> Option<usize> {
