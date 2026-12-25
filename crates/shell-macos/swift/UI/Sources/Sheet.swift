@@ -15,8 +15,9 @@ private let confirmChoice: UInt32 = 1
 enum SheetLayout {
     static let width: CGFloat = 420
     /// A form with its labels in a column.
-    static let columnsWidth: CGFloat = 460
-    static let labelColumn: CGFloat = 90
+    static let columnsWidth: CGFloat = 480
+    /// Fits the longest label of the forms in every language.
+    static let labelColumn: CGFloat = 110
     /// Lines a note up with the radio buttons' titles.
     static let radioIndent: CGFloat = 20
 
