@@ -830,6 +830,29 @@ contract! {
         can_add: bool,
     }
 
+    /// A device of the responsive design bar; a line separates the `group`s.
+    struct ResponsiveDevice {
+        label: String,
+        group: u32,
+    }
+
+    /// The responsive design bar of the active tab `tab`. The size fields are refilled when
+    /// `width`, `height` or `revision` change.
+    struct ResponsiveSnapshot {
+        tab: u64,
+        revision: u64,
+        devices: Vec<ResponsiveDevice>,
+        /// The name shown for a size entered by hand.
+        custom: String,
+        /// `None` for a size entered by hand.
+        device: Option<u32>,
+        width: String,
+        height: String,
+        scales: Vec<String>,
+        scale: u32,
+        mobile: bool,
+    }
+
     struct LinkStatusSnapshot {
         /// The link's URL, already cut to fit.
         text: String,
@@ -1412,6 +1435,16 @@ contract! {
         Press { id: String, x: f64, width: f64 },
     }
 
+    enum ResponsiveAction {
+        Device { index: u32 },
+        /// The text of both size fields.
+        Size { width: String, height: String },
+        Rotate,
+        Scale { index: u32 },
+        Mobile,
+        Done,
+    }
+
     /// What the user did in a Swift screen.
     enum Action {
         SelectSettingsPane { pane: SettingsPane },
@@ -1518,6 +1551,8 @@ contract! {
         OpenSuggestion { index: u32 },
         /// An action of a private window's New Tab row.
         PrivateNewTab { action: PrivateNewTabAction },
+        /// An action of the responsive design bar drawn for tab `tab`.
+        Responsive { tab: u64, action: ResponsiveAction },
     }
     }
 }

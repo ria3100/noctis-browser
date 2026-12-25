@@ -96,6 +96,8 @@ window-responsive-rotate = Ruota
 window-responsive-scale = Scala schermo (devicePixelRatio)
 window-responsive-iphone-user-agent = User agent iPhone
 window-responsive-done = Fine
+window-responsive-width = Larghezza
+window-responsive-height = Altezza
 window-responsive-custom = Personalizzato
 
 window-theme-system = Come il sistema

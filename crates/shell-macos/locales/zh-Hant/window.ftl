@@ -96,6 +96,8 @@ window-responsive-rotate = 旋轉
 window-responsive-scale = 螢幕縮放比例（devicePixelRatio）
 window-responsive-iphone-user-agent = iPhone 使用者代理程式
 window-responsive-done = 完成
+window-responsive-width = 寬度
+window-responsive-height = 高度
 window-responsive-custom = 自訂
 
 window-theme-system = 與系統相同
