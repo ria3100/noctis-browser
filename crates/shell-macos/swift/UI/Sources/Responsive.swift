@@ -60,15 +60,22 @@ struct ResponsiveScreen: View {
         // The first row that fits: controls move into the menu, then the device picker shrinks,
         // and only where even that does not fit does the picker move into the menu too.
         ViewThatFits(in: .horizontal) {
-            row(folded: 0)
-            row(folded: 1)
-            row(folded: 2)
-            row(folded: 3)
-            row(folded: 3, device: .shrunk)
+            inset(row(folded: 0))
+            inset(row(folded: 1))
+            inset(row(folded: 2))
+            inset(row(folded: 3))
+            inset(row(folded: 3, device: .shrunk))
+            inset(row(folded: 3, device: .inMenu))
+            // Too narrow for the margins: what is left of the width is all there is.
             row(folded: 3, device: .inMenu)
         }
         .controlSize(.small)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+
+    /// Keeps the row off the edges of the page.
+    private func inset(_ row: some View) -> some View {
+        row.padding(.horizontal, Spacing.small)
     }
 
     private func row(folded: Int, device: DevicePlace = .natural) -> some View {
