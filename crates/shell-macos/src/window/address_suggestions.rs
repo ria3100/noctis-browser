@@ -99,6 +99,41 @@ fn replaces(shown: Option<(u64, usize)>, next: (u64, usize)) -> bool {
     shown.is_none_or(|(seq, len)| next.0 > seq || (next.0 == seq && next.1 > len))
 }
 
+/// The generations of typing in the address field: suggestions are shown only for the current
+/// one, and closing the list ends it, so suggestions that arrive later never reopen it.
+#[derive(Default)]
+pub(super) struct SuggestionRounds {
+    generation: u64,
+    /// The sequence number and entry count of what is shown.
+    shown: Option<(u64, usize)>,
+}
+
+impl SuggestionRounds {
+    /// A new generation for text just typed.
+    fn start(&mut self) -> u64 {
+        self.generation += 1;
+        self.generation
+    }
+
+    fn is_current(&self, generation: u64) -> bool {
+        self.generation == generation
+    }
+
+    fn close(&mut self) {
+        self.generation += 1;
+        self.shown = None;
+    }
+
+    /// Whether a snapshot may be shown (`replaces`, for the current generation); records it if so.
+    fn admit(&mut self, seq: u64, len: usize) -> bool {
+        if !self.is_current(seq) || !replaces(self.shown, (seq, len)) {
+            return false;
+        }
+        self.shown = Some((seq, len));
+        true
+    }
+}
+
 fn matches_words(typed: &str, haystack: &str) -> bool {
     let haystack = haystack.to_lowercase();
     typed
@@ -235,8 +270,7 @@ impl WindowController {
         let count = typed.chars().count();
         // Complete only while typing forward, so ⌫ removes the completion instead of redoing it.
         let grew = count > self.ivars().address_typed_len.replace(count);
-        let generation = self.ivars().suggestion_generation.get() + 1;
-        self.ivars().suggestion_generation.set(generation);
+        let generation = self.ivars().suggestion_rounds.borrow_mut().start();
         let mut items = Vec::new();
         if !typed.trim().is_empty() {
             items = self.tab_entries(&typed);
@@ -343,7 +377,12 @@ impl WindowController {
         mut items: Vec<Entry>,
         found: Vec<String>,
     ) {
-        if self.ivars().suggestion_generation.get() != generation {
+        if !self
+            .ivars()
+            .suggestion_rounds
+            .borrow()
+            .is_current(generation)
+        {
             return;
         }
         if self.address_editor().is_none() {
@@ -375,13 +414,12 @@ impl WindowController {
         else {
             return;
         };
-        let shown = self
+        if !self
             .ivars()
-            .suggestions_shown
-            .borrow()
-            .as_ref()
-            .map(|s| (s.seq, s.entries.len()));
-        if !replaces(shown, (snapshot.seq, snapshot.entries.len())) {
+            .suggestion_rounds
+            .borrow_mut()
+            .admit(snapshot.seq, snapshot.entries.len())
+        {
             return;
         }
         let popup = self
@@ -538,6 +576,7 @@ impl WindowController {
     pub(crate) fn hide_suggestions(&self) {
         self.ivars().address_typed_len.set(0);
         INLINE_COMPLETION.with(|inline| inline.replace(None));
+        self.ivars().suggestion_rounds.borrow_mut().close();
         self.ivars().suggestions_shown.replace(None);
         if let Some(popup) = self.ivars().suggestions.get() {
             popup.hide();
@@ -616,7 +655,8 @@ mod tests {
     }
 
     use super::{
-        Kind, NewTabEntry, SearchEngine, completion, inline_completion, new_tab_entry, replaces,
+        Kind, NewTabEntry, SearchEngine, SuggestionRounds, completion, inline_completion,
+        new_tab_entry, replaces,
     };
 
     fn open(url: &str) -> NewTabEntry {
@@ -672,6 +712,22 @@ mod tests {
         assert!(!replaces(Some((2, 5)), (2, 5)));
         assert!(!replaces(Some((2, 5)), (2, 3)));
         assert!(!replaces(Some((3, 1)), (2, 9)));
+    }
+
+    #[test]
+    fn suggestions_arriving_after_the_list_closed_do_not_reopen_it() {
+        let mut rounds = SuggestionRounds::default();
+        let typed = rounds.start();
+        assert!(rounds.admit(typed, 3));
+        rounds.close();
+        assert!(!rounds.admit(typed, 3));
+        assert!(!rounds.admit(typed, 5));
+        let next = rounds.start();
+        assert!(rounds.admit(next, 2));
+        assert!(
+            rounds.admit(next, 4),
+            "search suggestions for the same typing"
+        );
     }
 
     #[test]

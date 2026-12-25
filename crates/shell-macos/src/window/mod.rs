@@ -393,8 +393,8 @@ pub(crate) struct Ivars {
     suggestions: OnceCell<suggestions::SuggestionsPopup>,
     /// Characters the user had typed at the last address bar change, to complete only while typing forward.
     address_typed_len: Cell<usize>,
-    /// Incremented per address bar change, to discard late search suggestions.
-    suggestion_generation: Cell<u64>,
+    /// Generations of address bar typing, to discard late search suggestions.
+    suggestion_rounds: RefCell<address_suggestions::SuggestionRounds>,
     toolbar: OnceCell<Retained<NSToolbar>>,
     /// Blur showing the desktop behind the toolbar.
     toolbar_backdrop: OnceCell<Retained<NSVisualEffectView>>,
