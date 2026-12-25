@@ -125,3 +125,4 @@ screenshot-failed = Bildschirmfoto konnte nicht aufgenommen werden
 screenshot-file-name = Bildschirmfoto { $date } um { $time }
 window-search-field-clear = Löschen
 window-row-label = { $title }{ ", " }{ $detail }
+window-ok = OK

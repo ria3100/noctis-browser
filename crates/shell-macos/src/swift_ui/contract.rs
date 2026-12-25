@@ -515,6 +515,38 @@ contract! {
         icon: Option<String>,
     }
 
+    /// A button of a confirmation sheet; its index in `Sheet::buttons` is the answer's `choice`.
+    struct SheetButton {
+        title: String,
+        /// Drawn as an action that cannot be undone.
+        destructive: bool,
+    }
+
+    /// Which button the keys answer. Rust decides them for each kind of sheet; Swift only
+    /// follows them.
+    struct SheetKeys {
+        /// The button Return and Enter press; `None` when they do nothing.
+        on_return: Option<u32>,
+        /// The button Esc presses.
+        on_escape: u32,
+        /// The button keyboard focus starts on.
+        focus: u32,
+    }
+
+    /// A confirmation shown as a sheet on a browser window, answered once through `request`.
+    /// The answer's `choice` is the button's index, plus `SHEET_CHECKED` while `checkbox` is on.
+    /// `lines` are shown whole, one per line; text from pages or programs is already cut to one
+    /// line.
+    struct Sheet {
+        request: u64,
+        title: String,
+        message: String,
+        lines: Vec<String>,
+        buttons: Vec<SheetButton>,
+        keys: SheetKeys,
+        checkbox: Option<String>,
+    }
+
     struct NewTabSnapshot {
         /// The default search engine's name, for the field's placeholder.
         engine: String,

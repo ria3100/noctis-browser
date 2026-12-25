@@ -17,6 +17,7 @@ use super::WindowController;
 use super::command::{Command, set_control_command};
 use super::settings_window::{Pane, Row, Section};
 use crate::agent_prompts::{self, PromptDelivery, PromptTarget, QuickPrompt};
+use crate::sheet::{Confirmation, Kind};
 use crate::ui::button::{Kind as ButtonKind, button as ui_button};
 use crate::ui::icon_button::IconButton;
 use crate::ui::tokens::spacing;
@@ -265,16 +266,8 @@ impl WindowController {
 
     /// A warning sheet whose Delete button runs `delete`, with Cancel as the default.
     pub(super) fn confirm_delete(&self, title: &str, message: &str, delete: impl Fn() + 'static) {
-        let alert = NSAlert::new(self.mtm());
-        alert.setAlertStyle(NSAlertStyle::Warning);
-        alert.setMessageText(&NSString::from_str(title));
-        alert.setInformativeText(&NSString::from_str(message));
-        let confirm = alert.addButtonWithTitle(&NSString::from_str(&tr!("agent-prompts-delete")));
-        let cancel = alert.addButtonWithTitle(&NSString::from_str(&tr!("agent-cancel")));
-        let escape = crate::ui::cancel_by_default(&alert, &confirm, &cancel);
-        self.present_alert_sheet(&alert, move |response: NSModalResponse| {
-            let _ = &escape;
-            if response == NSAlertFirstButtonReturn {
+        self.confirm(&delete_confirmation(title, message), move |reply| {
+            if reply.confirmed {
                 delete();
             }
         });
@@ -436,9 +429,29 @@ pub(super) fn choice_popup(
     popup
 }
 
+/// Deleting a quick prompt or a recipe: cannot be undone.
+fn delete_confirmation(title: &str, message: &str) -> Confirmation {
+    Confirmation::new(
+        Kind::Destructive,
+        title.to_owned(),
+        tr!("agent-prompts-delete"),
+        tr!("agent-cancel"),
+    )
+    .message(message.to_owned())
+}
+
 #[cfg(test)]
 mod tests {
-    use super::truncate;
+    use super::{delete_confirmation, truncate};
+    use crate::sheet::Kind;
+
+    #[test]
+    fn deleting_prompts_and_recipes_is_irreversible() {
+        let c = delete_confirmation(&tr!("recipes-delete-title", name = "Daily news"), "m");
+        assert_eq!(c.kind, Kind::Destructive);
+        assert!(c.title.contains("Daily news"), "{}", c.title);
+        assert_eq!(c.message, "m");
+    }
 
     #[test]
     fn truncates_by_chars() {

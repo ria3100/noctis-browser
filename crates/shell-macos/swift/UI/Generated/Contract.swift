@@ -488,6 +488,48 @@ nonisolated public struct NewTabClosedTab: Codable, Hashable, Sendable {
     }
 }
 
+nonisolated public struct SheetButton: Codable, Hashable, Sendable {
+    public var title: String
+    public var destructive: Bool
+
+    public init(title: String, destructive: Bool) {
+        self.title = title
+        self.destructive = destructive
+    }
+}
+
+nonisolated public struct SheetKeys: Codable, Hashable, Sendable {
+    public var onReturn: UInt32?
+    public var onEscape: UInt32
+    public var focus: UInt32
+
+    public init(onReturn: UInt32?, onEscape: UInt32, focus: UInt32) {
+        self.onReturn = onReturn
+        self.onEscape = onEscape
+        self.focus = focus
+    }
+}
+
+nonisolated public struct Sheet: Codable, Hashable, Sendable {
+    public var request: UInt64
+    public var title: String
+    public var message: String
+    public var lines: [String]
+    public var buttons: [SheetButton]
+    public var keys: SheetKeys
+    public var checkbox: String?
+
+    public init(request: UInt64, title: String, message: String, lines: [String], buttons: [SheetButton], keys: SheetKeys, checkbox: String?) {
+        self.request = request
+        self.title = title
+        self.message = message
+        self.lines = lines
+        self.buttons = buttons
+        self.keys = keys
+        self.checkbox = checkbox
+    }
+}
+
 nonisolated public struct NewTabSnapshot: Codable, Hashable, Sendable {
     public var engine: String
     public var hasSpace: Bool

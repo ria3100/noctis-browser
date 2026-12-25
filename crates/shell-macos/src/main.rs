@@ -40,6 +40,7 @@ mod reader;
 mod scripts;
 mod security;
 mod session;
+mod sheet;
 mod sheet_gate;
 mod shortcuts;
 mod site_data;

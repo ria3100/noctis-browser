@@ -269,10 +269,10 @@ impl WindowController {
         let mtm = self.mtm();
         let sources = home().map_or_default(|h| import::detect(&h));
         if sources.is_empty() {
-            let alert = NSAlert::new(mtm);
-            alert.setMessageText(&NSString::from_str(&tr!("library-import-none")));
-            alert.setInformativeText(&NSString::from_str(&tr!("library-import-none-message")));
-            self.present_alert_sheet(&alert, |_| {});
+            self.notify(
+                &tr!("library-import-none"),
+                &tr!("library-import-none-message"),
+            );
             return;
         }
         let alert = NSAlert::new(mtm);

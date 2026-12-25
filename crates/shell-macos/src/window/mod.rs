@@ -489,7 +489,7 @@ pub(crate) struct Ivars {
     /// Private windows: sites the user chose to open over `http` (by `https_only::http_origin`).
     http_allowed: RefCell<Vec<String>>,
     /// Sheets currently shown (e.g. page dialogs), retained until closed.
-    sheets: RefCell<Vec<Retained<NSWindow>>>,
+    pub(crate) sheets: RefCell<Vec<Retained<NSWindow>>>,
     terminal_panel: OnceCell<Retained<NSView>>,
     /// Terminal currently in the bottom panel.
     terminal_view: RefCell<Option<Retained<terminal::TerminalView>>>,

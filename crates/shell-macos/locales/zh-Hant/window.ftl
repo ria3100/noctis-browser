@@ -125,3 +125,4 @@ screenshot-failed = 無法截圖
 screenshot-file-name = 截圖 { $date } { $time }
 window-search-field-clear = 清除
 window-row-label = { $title }，{ $detail }
+window-ok = 好

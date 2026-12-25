@@ -28,6 +28,7 @@ use objc2_foundation::{
 };
 use objc2_web_kit::{WKFrameInfo, WKOpenPanelParameters, WKSecurityOrigin, WKWebView};
 
+use crate::sheet::{Confirmation, Kind};
 use crate::ui::tokens::spacing;
 use crate::window::WindowController;
 
@@ -35,13 +36,6 @@ use crate::window::WindowController;
 const OFFER_STOP_FROM: u32 = 2;
 /// Most characters of the server's realm shown in the login sheet.
 const REALM_MAX_CHARS: usize = 60;
-
-/// Whether a sheet's first button grants something (see `alert_sheet_titled`).
-#[derive(Clone, Copy)]
-enum Grant {
-    Yes,
-    No,
-}
 
 fn ns(text: &str) -> Retained<NSString> {
     NSString::from_str(text)
@@ -595,7 +589,6 @@ impl WindowController {
             &message,
             &[tr!("privacy-login"), tr!("privacy-cancel")],
             Some((&fields, focus)),
-            Grant::No,
             None,
             move |ok| {
                 if ok {
@@ -626,23 +619,9 @@ impl WindowController {
         let origin = forwarding_target(origin, objc2::sel!(host));
         // SAFETY: `forwarding_target` returned the real WKSecurityOrigin that responds to `host`.
         let host = unsafe { origin.host() }.to_string();
-        let title = if host.is_empty() {
-            tr!("privacy-permission-request-page", what = what)
-        } else {
-            tr!("privacy-permission-request", host = host, what = what)
-        };
-        self.alert_sheet_titled(
-            &title,
-            &if remembered {
-                tr!("privacy-permission-request-remembered", what = what)
-            } else {
-                tr!("privacy-permission-request-message", what = what)
-            },
-            &[tr!("privacy-allow"), tr!("privacy-deny")],
-            None,
-            Grant::Yes,
-            None,
-            done,
+        self.confirm(
+            &permission_confirmation(&host, what, remembered),
+            move |reply| done(reply.confirmed),
         );
     }
 
@@ -655,15 +634,9 @@ impl WindowController {
         let origin = forwarding_target(origin, objc2::sel!(host));
         // SAFETY: `forwarding_target` returned the real WKSecurityOrigin that responds to `host`.
         let host = unsafe { origin.host() }.to_string();
-        self.alert_sheet_titled(
-            &tr!("privacy-notification-request", host = host),
-            &tr!("privacy-notification-request-message"),
-            &[tr!("privacy-allow"), tr!("privacy-deny")],
-            None,
-            Grant::Yes,
-            None,
-            done,
-        );
+        self.confirm(&notification_confirmation(&host), move |reply| {
+            done(reply.confirmed);
+        });
     }
 
     /// Shows a page dialog's NSAlert sheet, titled with the calling frame's `host`, and calls
@@ -682,27 +655,20 @@ impl WindowController {
             message,
             buttons,
             accessory.map(|view| (view, view)),
-            Grant::No,
             stop,
             on_close,
         )
     }
 
     /// Like `alert_sheet`, with a title; `accessory` is the accessory view and the view to focus.
-    /// With `Grant::Yes`, the first button grants something and Return does not press it. With
-    /// `stop`, a checkbox offers to stop the page's dialogs and `stop` runs when it is checked.
+    /// With `stop`, a checkbox offers to stop the page's dialogs and `stop` runs when it is checked.
     /// Returns the sheet.
-    #[expect(
-        clippy::too_many_arguments,
-        reason = "each sheet sets a different few of them"
-    )]
     fn alert_sheet_titled(
         &self,
         title: &str,
         message: &str,
         buttons: &[impl AsRef<str>],
         accessory: Option<(&NSView, &NSView)>,
-        grant: Grant,
         stop: Option<Box<dyn Fn()>>,
         on_close: impl Fn(bool) + 'static,
     ) -> Retained<NSWindow> {
@@ -730,15 +696,7 @@ impl WindowController {
             button.setTitle(&ns(&tr!("privacy-page-dialog-stop")));
             Some(button)
         });
-        let keys = match (grant, added.as_slice()) {
-            (Grant::Yes, [allow, deny, ..]) => {
-                Some(crate::ui::no_default_button(&alert, allow, deny, deny))
-            }
-            _ => None,
-        };
-
         self.present_alert_sheet(&alert, move |response| {
-            let _ = &keys;
             if let Some(stop) = &stop
                 && stop_box
                     .as_ref()
@@ -787,9 +745,76 @@ pub(crate) fn forwarding_target<T: objc2::Message>(
     }
 }
 
+/// Most characters of a host shown in a permission request.
+const HOST_MAX_CHARS: usize = 253;
+
+/// A page asking for `what` (camera, microphone, location); `remembered` when the answer is kept
+/// for the site.
+fn permission_confirmation(host: &str, what: &str, remembered: bool) -> Confirmation {
+    let host = crate::ui::untrusted_line(host, HOST_MAX_CHARS);
+    let title = if host.is_empty() {
+        tr!("privacy-permission-request-page", what = what)
+    } else {
+        tr!("privacy-permission-request", host = host, what = what)
+    };
+    let message = if remembered {
+        tr!("privacy-permission-request-remembered", what = what)
+    } else {
+        tr!("privacy-permission-request-message", what = what)
+    };
+    Confirmation::new(
+        Kind::Granting,
+        title,
+        tr!("privacy-allow"),
+        tr!("privacy-deny"),
+    )
+    .message(message)
+}
+
+fn notification_confirmation(host: &str) -> Confirmation {
+    Confirmation::new(
+        Kind::Granting,
+        tr!(
+            "privacy-notification-request",
+            host = crate::ui::untrusted_line(host, HOST_MAX_CHARS)
+        ),
+        tr!("privacy-allow"),
+        tr!("privacy-deny"),
+    )
+    .message(tr!("privacy-notification-request-message"))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn permission_requests_name_the_site_and_what_it_wants() {
+        let what = tr!("window-permission-location");
+        let c = permission_confirmation("maps.example.com", &what, false);
+        assert_eq!(c.kind, Kind::Granting);
+        assert!(c.title.contains("maps.example.com"), "{}", c.title);
+        assert!(c.title.contains(&what), "{}", c.title);
+        let page = permission_confirmation("", &what, true);
+        assert_eq!(
+            page.title,
+            tr!("privacy-permission-request-page", what = what.as_str())
+        );
+        assert_eq!(
+            page.message,
+            tr!(
+                "privacy-permission-request-remembered",
+                what = what.as_str()
+            )
+        );
+        let notify = notification_confirmation("news.example.com");
+        assert_eq!(notify.kind, Kind::Granting);
+        assert!(
+            notify.title.contains("news.example.com"),
+            "{}",
+            notify.title
+        );
+    }
 
     #[test]
     fn dialog_titles_name_the_host() {

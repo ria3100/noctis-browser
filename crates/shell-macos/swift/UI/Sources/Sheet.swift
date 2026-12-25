@@ -1,0 +1,176 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+import AppKit
+import DesignSystem
+import NoctisUIBridge
+import SwiftUI
+
+/// Added to the answer's choice while the checkbox is on (`sheet::CHECKED` in Rust).
+private let checkedFlag: UInt32 = 256
+
+enum SheetLayout {
+    static let width: CGFloat = 420
+    /// The list of what a sheet applies to scrolls beyond this height.
+    static let linesHeight: CGFloat = 220
+}
+
+/// The state of one confirmation sheet: answered at most once.
+@MainActor
+final class SheetModel: ObservableObject {
+    let sheet: Sheet
+    let rust: RustBridge
+    @Published var checked = false
+    private(set) var answered = false
+
+    init(sheet: Sheet, rust: RustBridge) {
+        self.sheet = sheet
+        self.rust = rust
+    }
+
+    func press(_ button: UInt32) {
+        guard !answered, Int(button) < sheet.buttons.count else { return }
+        answered = true
+        rust.send(.answer(request: sheet.request, choice: button + (checked ? checkedFlag : 0)))
+    }
+}
+
+/// The sheet's window. Return, Enter and Esc press the buttons Rust chose for them, whatever has
+/// focus, and keys pressed before the sheet appeared are dropped.
+final class SheetWindow: NSPanel {
+    private let model: SheetModel
+    private let shownAt = ProcessInfo.processInfo.systemUptime
+    private let host: SwiftScreenHost<SheetModel, AnyView>
+
+    init(model: SheetModel, host: SwiftScreenHost<SheetModel, AnyView>) {
+        self.model = model
+        self.host = host
+        super.init(contentRect: NSRect(x: 0, y: 0, width: SheetLayout.width, height: 160), styleMask: [.titled, .fullSizeContentView], backing: .buffered, defer: false)
+        titleVisibility = .hidden
+        titlebarAppearsTransparent = true
+        isReleasedWhenClosed = false
+        let content = NSView()
+        content.addSubview(host)
+        NSLayoutConstraint.activate([
+            host.leadingAnchor.constraint(equalTo: content.leadingAnchor),
+            host.trailingAnchor.constraint(equalTo: content.trailingAnchor),
+            host.topAnchor.constraint(equalTo: content.topAnchor),
+            host.bottomAnchor.constraint(equalTo: content.bottomAnchor),
+            host.widthAnchor.constraint(equalToConstant: SheetLayout.width),
+        ])
+        contentView = content
+    }
+
+    override var canBecomeKey: Bool { true }
+
+    override func sendEvent(_ event: NSEvent) {
+        if event.type == .keyDown {
+            if event.timestamp < shownAt { return }
+            switch event.keyCode {
+            case KeyCode.returnKey, KeyCode.enter:
+                if let button = model.sheet.keys.onReturn { model.press(button) }
+                return
+            case KeyCode.escape:
+                model.press(model.sheet.keys.onEscape)
+                return
+            default:
+                break
+            }
+        }
+        super.sendEvent(event)
+    }
+
+    override func cancelOperation(_ sender: Any?) {
+        model.press(model.sheet.keys.onEscape)
+    }
+}
+
+private enum KeyCode {
+    static let returnKey: UInt16 = 36
+    static let enter: UInt16 = 76
+    static let escape: UInt16 = 53
+}
+
+struct SheetScreen: View {
+    @ObservedObject var model: SheetModel
+    @FocusState private var focus: UInt32?
+
+    private var sheet: Sheet { model.sheet }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: Spacing.medium) {
+            Text(sheet.title)
+                .textRole(.heading, weight: .semibold)
+                .fixedSize(horizontal: false, vertical: true)
+                .accessibilityAddTraits(.isHeader)
+            if !sheet.message.isEmpty {
+                Text(sheet.message)
+                    .textRole(.body)
+                    .foregroundStyle(ColorRole.secondaryText)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            if !sheet.lines.isEmpty {
+                lines
+            }
+            if let checkbox = sheet.checkbox {
+                Toggle(checkbox, isOn: $model.checked)
+                    .toggleStyle(.checkbox)
+            }
+            HStack(spacing: Spacing.standard) {
+                Spacer(minLength: 0)
+                ForEach(Array(sheet.buttons.enumerated()), id: \.offset) { index, button in
+                    let index = UInt32(index)
+                    Button(button.title) { model.press(index) }
+                        .buttonStyle(style(index, button))
+                        .focused($focus, equals: index)
+                }
+            }
+            .padding(.top, Spacing.small)
+        }
+        .padding(Spacing.section)
+        .frame(width: SheetLayout.width, alignment: .leading)
+        .defaultFocus($focus, sheet.keys.focus)
+    }
+
+    /// Shown whole: the list scrolls with a visible scroll bar, and fades where more follows.
+    private var lines: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: Spacing.small) {
+                ForEach(Array(sheet.lines.enumerated()), id: \.offset) { _, line in
+                    Text(line)
+                        .textRole(.body)
+                        .textSelection(.enabled)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                }
+            }
+            .padding(Spacing.standard)
+        }
+        .scrollIndicators(.visible)
+        .fadingScrollEdges(length: Spacing.section)
+        .frame(maxHeight: SheetLayout.linesHeight)
+        .fixedSize(horizontal: false, vertical: true)
+        .surface(.field, in: .rounded(Radius.row))
+    }
+
+    /// The button Return presses looks like the default one; a destructive one never does.
+    private func style(_ index: UInt32, _ button: SheetButton) -> TextButtonStyle {
+        if button.destructive { return .destructive }
+        return sheet.keys.onReturn == index ? .primary : .normal
+    }
+}
+
+/// Makes the window of a confirmation sheet for view `view` from a JSON `Sheet`; returns a +1
+/// retained NSWindow, or null if the sheet cannot be read.
+@_cdecl("noctis_ui_sheet_window")
+public func noctisUISheetWindow(_ view: UInt64, _ json: UnsafePointer<UInt8>?, _ len: Int) -> UnsafeMutableRawPointer? {
+    guard let sheet = decode(Sheet.self, json, len) else { return nil }
+    let model = SheetModel(sheet: sheet, rust: RustBridge(view: view))
+    let host = SwiftScreenHost(viewID: view, model: model, rebuildsOnAppearance: false, apply: { _, _, _ in }, content: {
+        AnyView(SheetScreen(model: $0).accessibilityPreview(debugAccessibility))
+    })
+    let window = SheetWindow(model: model, host: host)
+    window.setContentSize(host.fittingSize)
+    return Unmanaged.passRetained(window as NSWindow).toOpaque()
+}

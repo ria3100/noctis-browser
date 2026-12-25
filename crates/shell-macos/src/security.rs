@@ -15,7 +15,7 @@ use objc2::encode::{Encoding, RefEncode};
 use objc2::rc::{Retained, Weak};
 use objc2::runtime::{AnyClass, AnyObject, Sel};
 use objc2::{MainThreadOnly, Message, msg_send};
-use objc2_app_kit::{NSAlert, NSAlertFirstButtonReturn, NSAlertSecondButtonReturn, NSAlertStyle};
+use objc2_app_kit::{NSAlert, NSAlertSecondButtonReturn, NSAlertStyle};
 use objc2_foundation::{
     NSArray, NSData, NSError, NSInteger, NSString, NSURL, NSURLAuthenticationChallenge,
     NSURLCredential, NSURLErrorServerCertificateHasBadDate,
@@ -428,25 +428,10 @@ impl WindowController {
         web_view: &WKWebView,
         request: ProceedRequest,
     ) {
-        let alert = NSAlert::new(self.mtm());
-        alert.setAlertStyle(NSAlertStyle::Warning);
-        alert.setMessageText(&NSString::from_str(&tr!(
-            "privacy-certificate-exception-title",
-            host = request.host.as_str()
-        )));
-        alert.setInformativeText(&NSString::from_str(&tr!(
-            "privacy-certificate-exception-message",
-            host = request.host.as_str()
-        )));
-        let confirm = alert.addButtonWithTitle(&NSString::from_str(&tr!(
-            "privacy-certificate-exception-confirm"
-        )));
-        let cancel = alert.addButtonWithTitle(&NSString::from_str(&tr!("privacy-cancel")));
-        let escape = crate::ui::cancel_by_default(&alert, &confirm, &cancel);
         let web_view = Weak::new(web_view);
-        self.present_alert_sheet(&alert, move |response| {
-            let _ = &escape;
-            if response == NSAlertFirstButtonReturn
+        let confirmation = exception_confirmation(&request.host);
+        self.confirm(&confirmation, move |reply| {
+            if reply.confirmed
                 && let Some(web_view) = web_view.load()
             {
                 proceed(&web_view, &request);
@@ -532,8 +517,26 @@ impl WindowController {
     }
 }
 
+/// Trusting a certificate the system rejected, for `host`.
+fn exception_confirmation(host: &str) -> crate::sheet::Confirmation {
+    crate::sheet::Confirmation::new(
+        crate::sheet::Kind::Destructive,
+        tr!("privacy-certificate-exception-title", host = host),
+        tr!("privacy-certificate-exception-confirm"),
+        tr!("privacy-cancel"),
+    )
+    .message(tr!("privacy-certificate-exception-message", host = host))
+}
+
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn certificate_exceptions_name_the_host_and_default_to_cancel() {
+        let c = super::exception_confirmation("bad.example.com");
+        assert_eq!(c.kind, crate::sheet::Kind::Destructive);
+        assert!(c.title.contains("bad.example.com"), "{}", c.title);
+    }
+
     use super::*;
 
     #[test]

@@ -860,20 +860,10 @@ impl LibraryWindow {
         let Some(window) = self.ivars().window.get() else {
             return;
         };
-        let alert = NSAlert::new(self.mtm());
-        alert.setAlertStyle(objc2_app_kit::NSAlertStyle::Warning);
-        alert.setMessageText(&NSString::from_str(&tr!(
-            "library-delete-site-title",
-            site = site.clone()
-        )));
-        alert.setInformativeText(&NSString::from_str(&tr!("library-delete-site-message")));
-        let delete = alert.addButtonWithTitle(&NSString::from_str(&tr!("library-delete-site")));
-        let cancel = alert.addButtonWithTitle(&NSString::from_str(&tr!("library-cancel")));
-        let escape = crate::ui::cancel_by_default(&alert, &delete, &cancel);
         let this = self.retain();
-        let handler = RcBlock::new(move |response: NSModalResponse| {
-            let _ = &escape;
-            if response != objc2_app_kit::NSAlertFirstButtonReturn {
+        let confirmation = delete_site_confirmation(&site);
+        crate::sheet::present(Some(window), &confirmation, move |reply| {
+            if !reply.confirmed {
                 return;
             }
             if let Some(Err(error)) =
@@ -883,7 +873,6 @@ impl LibraryWindow {
             }
             this.reload();
         });
-        alert.beginSheetModalForWindow_completionHandler(window, Some(&handler));
     }
 
     /// The clicked row, or all selected rows if the clicked row is selected.
@@ -1246,5 +1235,26 @@ pub(crate) fn index_set_to_vec(set: &NSIndexSet) -> Vec<usize> {
 fn autosave_frame(window: &NSWindow, name: &str) {
     if !crate::profile::is_temporary() {
         window.setFrameAutosaveName(&NSString::from_str(name));
+    }
+}
+
+/// Deleting every history entry of `site`.
+fn delete_site_confirmation(site: &str) -> crate::sheet::Confirmation {
+    crate::sheet::Confirmation::new(
+        crate::sheet::Kind::Destructive,
+        tr!("library-delete-site-title", site = site),
+        tr!("library-delete-site"),
+        tr!("library-cancel"),
+    )
+    .message(tr!("library-delete-site-message"))
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn deleting_a_sites_history_names_the_site() {
+        let c = super::delete_site_confirmation("example.org");
+        assert_eq!(c.kind, crate::sheet::Kind::Destructive);
+        assert!(c.title.contains("example.org"), "{}", c.title);
     }
 }

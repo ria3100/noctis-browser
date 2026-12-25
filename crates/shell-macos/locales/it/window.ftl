@@ -125,3 +125,4 @@ screenshot-failed = Impossibile scattare l’istantanea
 screenshot-file-name = Istantanea { $date } alle { $time }
 window-search-field-clear = Cancella
 window-row-label = { $title }{ ", " }{ $detail }
+window-ok = OK

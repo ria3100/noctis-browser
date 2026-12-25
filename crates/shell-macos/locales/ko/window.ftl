@@ -125,3 +125,4 @@ screenshot-failed = 스크린샷을 찍을 수 없습니다
 screenshot-file-name = 스크린샷 { $date } { $time }
 window-search-field-clear = 지우기
 window-row-label = { $title }{ ", " }{ $detail }
+window-ok = 확인

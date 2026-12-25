@@ -6,11 +6,12 @@
 //! shell runs in a terminal.
 
 use objc2::rc::Retained;
-use objc2::{DefinedClass, MainThreadMarker, MainThreadOnly, Message};
+use objc2::{DefinedClass, MainThreadMarker, Message};
 use objc2_app_kit::{NSAlert, NSAlertFirstButtonReturn, NSAlertStyle};
 use objc2_foundation::NSString;
 
 use super::WindowController;
+use crate::sheet::{Confirmation, Kind};
 use crate::terminal::TerminalView;
 
 #[derive(Clone, Copy)]
@@ -49,20 +50,12 @@ impl WindowController {
                 tr!("terminal-close-window"),
             ),
         };
-        let alert = NSAlert::new(self.mtm());
-        alert.setAlertStyle(NSAlertStyle::Warning);
-        alert.setMessageText(&NSString::from_str(&title));
-        alert.setInformativeText(&NSString::from_str(&tr!(
-            "terminal-close-running-message",
-            count = count
-        )));
-        let close = alert.addButtonWithTitle(&NSString::from_str(&confirm));
-        let cancel = alert.addButtonWithTitle(&NSString::from_str(&tr!("terminal-cancel")));
-        let escape = crate::ui::cancel_by_default(&alert, &close, &cancel);
+        let confirmation =
+            Confirmation::new(Kind::Destructive, title, confirm, tr!("terminal-cancel"))
+                .message(tr!("terminal-close-running-message", count = count));
         let this = self.retain();
-        self.present_alert_sheet(&alert, move |response| {
-            let _ = &escape;
-            if response == NSAlertFirstButtonReturn {
+        self.confirm(&confirmation, move |reply| {
+            if reply.confirmed {
                 on_confirm(&this);
             }
         });

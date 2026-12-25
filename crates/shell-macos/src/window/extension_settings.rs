@@ -15,7 +15,7 @@ use block2::RcBlock;
 use objc2::rc::Retained;
 use objc2::{MainThreadOnly, Message, sel};
 use objc2_app_kit::{
-    NSAlert, NSAlertFirstButtonReturn, NSAlertSecondButtonReturn, NSAlertStyle, NSButton, NSMenu,
+    NSAlert, NSAlertFirstButtonReturn, NSAlertSecondButtonReturn, NSButton, NSMenu,
     NSModalResponse, NSModalResponseOK, NSOpenPanel, NSPopUpButton, NSStackView, NSSwitch,
     NSTextField, NSUserInterfaceItemIdentification, NSView,
 };
@@ -419,10 +419,7 @@ impl WindowController {
     }
 
     fn show_settings_message(&self, title: &str, message: &str) {
-        let alert = NSAlert::new(self.mtm());
-        alert.setMessageText(&NSString::from_str(title));
-        alert.setInformativeText(&NSString::from_str(message));
-        self.present_alert_sheet(&alert, |_| {});
+        self.notify(title, message);
     }
 
     pub(crate) fn confirm_remove_extension(&self, id: &str) {
@@ -430,22 +427,10 @@ impl WindowController {
             .iter()
             .find(|e| e.id == id)
             .map_or_default(extension_heading);
-        let alert = NSAlert::new(self.mtm());
-        alert.setAlertStyle(NSAlertStyle::Warning);
-        alert.setMessageText(&NSString::from_str(&tr!(
-            "extensions-remove-title",
-            name = name
-        )));
-        alert.setInformativeText(&NSString::from_str(&tr!("extensions-remove-message")));
-        let remove =
-            alert.addButtonWithTitle(&NSString::from_str(&tr!("extensions-remove-confirm")));
-        let cancel = alert.addButtonWithTitle(&NSString::from_str(&tr!("extensions-cancel")));
-        let escape = crate::ui::cancel_by_default(&alert, &remove, &cancel);
         let id = id.to_owned();
         let mtm = self.mtm();
-        self.present_alert_sheet(&alert, move |response| {
-            let _ = &escape;
-            if response == NSAlertFirstButtonReturn {
+        self.confirm(&remove_confirmation(&name), move |reply| {
+            if reply.confirmed {
                 extensions::remove(mtm, &id);
             }
         });
@@ -876,8 +861,28 @@ fn join_list(items: &[String]) -> String {
     items.join(&tr!("extensions-list-separator"))
 }
 
+/// Removing the extension `name` (its name and version as listed).
+fn remove_confirmation(name: &str) -> crate::sheet::Confirmation {
+    let name =
+        crate::ui::untrusted_line(name, MANIFEST_NAME_MAX_CHARS + MANIFEST_VERSION_MAX_CHARS);
+    crate::sheet::Confirmation::new(
+        crate::sheet::Kind::Destructive,
+        tr!("extensions-remove-title", name = name),
+        tr!("extensions-remove-confirm"),
+        tr!("extensions-cancel"),
+    )
+    .message(tr!("extensions-remove-message"))
+}
+
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn removing_an_extension_names_it_on_one_line() {
+        let c = super::remove_confirmation("Reader\nHelper 1.2");
+        assert_eq!(c.kind, crate::sheet::Kind::Destructive);
+        assert!(c.title.contains("Reader Helper 1.2"), "{}", c.title);
+    }
+
     use super::{site_access_change, without_site};
 
     fn hosts(list: &[&str]) -> Vec<String> {

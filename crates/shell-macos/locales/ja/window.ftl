@@ -121,3 +121,4 @@ screenshot-failed = スクリーンショットを撮れませんでした
 screenshot-file-name = スクリーンショット { $date } { $time }
 window-search-field-clear = 消去
 window-row-label = { $title }、{ $detail }
+window-ok = OK

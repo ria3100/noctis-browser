@@ -21,7 +21,6 @@ use block2::RcBlock;
 use objc2::rc::Retained;
 use objc2::runtime::AnyObject;
 use objc2::{DefinedClass, MainThreadOnly, Message};
-use objc2_app_kit::{NSAlert, NSAlertStyle};
 use objc2_foundation::{NSError, NSString};
 use objc2_web_kit::{WKContentWorld, WKWebView};
 
@@ -504,11 +503,7 @@ impl WindowController {
     }
 
     fn show_translation_alert(&self, title: &str, message: &str) {
-        let alert = NSAlert::new(self.mtm());
-        alert.setAlertStyle(NSAlertStyle::Informational);
-        alert.setMessageText(&NSString::from_str(title));
-        alert.setInformativeText(&NSString::from_str(message));
-        self.present_alert_sheet(&alert, |_| {});
+        self.notify(title, message);
     }
 }
 

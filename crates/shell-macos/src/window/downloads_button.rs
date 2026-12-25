@@ -14,10 +14,10 @@ use objc2::rc::Retained;
 use objc2::runtime::AnyObject;
 use objc2::{DefinedClass, MainThreadMarker, MainThreadOnly, Message, define_class, msg_send, sel};
 use objc2_app_kit::{
-    NSAlert, NSAlertFirstButtonReturn, NSAlertStyle, NSBezierPath, NSBox, NSBoxType, NSButton,
-    NSFont, NSImageView, NSLayoutAttribute, NSLayoutConstraintOrientation, NSLineBreakMode,
-    NSPopover, NSPopoverBehavior, NSProgressIndicator, NSProgressIndicatorStyle, NSStackView,
-    NSStackViewDistribution, NSTextField, NSToolbarItem, NSUserInterfaceItemIdentification,
+    NSBezierPath, NSBox, NSBoxType, NSButton, NSFont, NSImageView, NSLayoutAttribute,
+    NSLayoutConstraintOrientation, NSLineBreakMode, NSPopover, NSPopoverBehavior,
+    NSProgressIndicator, NSProgressIndicatorStyle, NSStackView, NSStackViewDistribution,
+    NSTextField, NSToolbarItem, NSUserInterfaceItemIdentification,
     NSUserInterfaceLayoutOrientation, NSView, NSViewController, NSVisualEffectMaterial,
     NSVisualEffectState, NSVisualEffectView,
 };
@@ -481,20 +481,9 @@ impl WindowController {
         if count == 0 {
             return true;
         }
-        let alert = NSAlert::new(mtm);
-        alert.setAlertStyle(NSAlertStyle::Warning);
-        alert.setMessageText(&NSString::from_str(&tr!("downloads-close-private-title")));
-        alert.setInformativeText(&NSString::from_str(&tr!(
-            "downloads-quit-private",
-            count = count
-        )));
-        let close = alert.addButtonWithTitle(&NSString::from_str(&tr!("downloads-close-private")));
-        let cancel = alert.addButtonWithTitle(&NSString::from_str(&tr!("downloads-quit-cancel")));
-        let escape = crate::ui::cancel_by_default(&alert, &close, &cancel);
         let this = self.retain();
-        self.present_alert_sheet(&alert, move |response| {
-            let _ = &escape;
-            if response == NSAlertFirstButtonReturn {
+        self.confirm(&close_private_confirmation(count), move |reply| {
+            if reply.confirmed {
                 downloads::manager(this.mtm()).discard_private(|| {});
                 if let Some(window) = this.ivars().window.get() {
                     window.performClose(None);
@@ -515,4 +504,25 @@ pub(super) fn other_private_window_open(this: &WindowController) -> bool {
     super::registry::all_controllers()
         .iter()
         .any(|c| c.is_private() && !std::ptr::eq(&raw const **c, this))
+}
+
+/// Closing the last private window while its downloads are not finished.
+fn close_private_confirmation(count: usize) -> crate::sheet::Confirmation {
+    crate::sheet::Confirmation::new(
+        crate::sheet::Kind::Destructive,
+        tr!("downloads-close-private-title"),
+        tr!("downloads-close-private"),
+        tr!("downloads-quit-cancel"),
+    )
+    .message(tr!("downloads-quit-private", count = count))
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn closing_private_downloads_is_irreversible_and_counts_them() {
+        let c = super::close_private_confirmation(3);
+        assert_eq!(c.kind, crate::sheet::Kind::Destructive);
+        assert!(c.message.contains('3'), "{}", c.message);
+    }
 }

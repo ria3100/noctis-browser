@@ -417,18 +417,15 @@ impl WindowController {
         };
         refresh();
         if let Err(error) = result {
-            let alert = NSAlert::new(self.mtm());
-            alert.setAlertStyle(NSAlertStyle::Warning);
-            alert.setMessageText(&NSString::from_str(&tr!(
-                "agent-clients-change-failed",
-                client = client.title()
-            )));
+            let title = tr!("agent-clients-change-failed", client = client.title());
             let bridge = crate::agent::bridge_path().filter(|_| register);
             let Some(bridge) = bridge else {
-                alert.setInformativeText(&NSString::from_str(&error));
-                self.present_alert_sheet(&alert, |_| {});
+                self.notify(&title, &error);
                 return;
             };
+            let alert = NSAlert::new(self.mtm());
+            alert.setAlertStyle(NSAlertStyle::Warning);
+            alert.setMessageText(&NSString::from_str(&title));
             let manual = if client == Client::ClaudeCode {
                 tr!("agent-clients-manual-command", client = client.title())
             } else {
@@ -441,16 +438,10 @@ impl WindowController {
             alert.setInformativeText(&NSString::from_str(&format!("{error}\n\n{manual}")));
             self.present_snippet(&alert, client.snippet(&bridge));
         } else if register {
-            let alert = NSAlert::new(self.mtm());
-            alert.setMessageText(&NSString::from_str(&tr!(
-                "agent-clients-registered-title",
-                client = client.title()
-            )));
-            alert.setInformativeText(&NSString::from_str(&tr!(
-                "agent-clients-registered-message",
-                client = client.title()
-            )));
-            self.present_alert_sheet(&alert, |_| {});
+            self.notify(
+                &tr!("agent-clients-registered-title", client = client.title()),
+                &tr!("agent-clients-registered-message", client = client.title()),
+            );
         }
     }
 
@@ -462,18 +453,8 @@ impl WindowController {
         else {
             return;
         };
-        let alert = NSAlert::new(self.mtm());
-        alert.setMessageText(&NSString::from_str(&tr!(
-            "agent-clients-revoke-title",
-            name = approved.name.as_str()
-        )));
-        alert.setInformativeText(&NSString::from_str(&tr!("agent-clients-revoke-message")));
-        let revoke = alert.addButtonWithTitle(&NSString::from_str(&tr!("agent-clients-revoke")));
-        let cancel = alert.addButtonWithTitle(&NSString::from_str(&tr!("agent-cancel")));
-        let escape = crate::ui::cancel_by_default(&alert, &revoke, &cancel);
-        self.present_alert_sheet(&alert, move |response| {
-            let _ = &escape;
-            if response == NSAlertFirstButtonReturn {
+        self.confirm(&revoke_confirmation(&approved.name), move |reply| {
+            if reply.confirmed {
                 clients::revoke(&approved.key, &approved.space);
                 refresh();
             }
@@ -505,4 +486,25 @@ fn snippet_view(controller: &WindowController, text: &str) -> Retained<NSView> {
         NSSize::new(SNIPPET_WIDTH, height),
     ));
     Retained::into_super(Retained::into_super(field))
+}
+
+/// Taking back an external agent's approval.
+fn revoke_confirmation(name: &str) -> crate::sheet::Confirmation {
+    crate::sheet::Confirmation::new(
+        crate::sheet::Kind::Destructive,
+        tr!("agent-clients-revoke-title", name = name),
+        tr!("agent-clients-revoke"),
+        tr!("agent-cancel"),
+    )
+    .message(tr!("agent-clients-revoke-message"))
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn revoking_an_agent_names_the_program() {
+        let c = super::revoke_confirmation("node");
+        assert_eq!(c.kind, crate::sheet::Kind::Destructive);
+        assert!(c.title.contains("node"), "{}", c.title);
+    }
 }

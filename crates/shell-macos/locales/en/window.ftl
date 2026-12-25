@@ -127,3 +127,5 @@ screenshot-file-name = Screenshot { $date } at { $time }
 window-search-field-clear = Clear
 # What VoiceOver reads for a row with a detail: the title, then the detail.
 window-row-label = { $title }{ ", " }{ $detail }
+# The only button of a notice sheet.
+window-ok = OK

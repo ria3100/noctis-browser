@@ -125,3 +125,4 @@ screenshot-failed = No se ha podido hacer la captura
 screenshot-file-name = Captura de pantalla { $date } a las { $time }
 window-search-field-clear = Borrar
 window-row-label = { $title }{ ", " }{ $detail }
+window-ok = Aceptar

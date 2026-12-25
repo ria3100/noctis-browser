@@ -14,9 +14,9 @@ use std::time::{Duration, Instant};
 
 use block2::RcBlock;
 use objc2::rc::Retained;
-use objc2::{DefinedClass, MainThreadMarker, MainThreadOnly};
+use objc2::{DefinedClass, MainThreadMarker};
 use objc2_app_kit::{NSApplication, NSMenu, NSMenuItem};
-use objc2_foundation::{NSString, NSTimer};
+use objc2_foundation::NSTimer;
 
 use super::{WindowController, all_controllers};
 use crate::agent::{self, SessionId};
@@ -230,10 +230,10 @@ impl WindowController {
         if let Some(session) = start_recipe(recipe, prompt) {
             open_agent_session(session);
         } else {
-            let alert = objc2_app_kit::NSAlert::new(self.mtm());
-            alert.setMessageText(&NSString::from_str(&tr!("recipes-run-failed")));
-            alert.setInformativeText(&NSString::from_str(&tr!("recipes-run-failed-message")));
-            self.present_alert_sheet(&alert, |_| {});
+            self.notify(
+                &tr!("recipes-run-failed"),
+                &tr!("recipes-run-failed-message"),
+            );
         }
     }
 }

@@ -122,10 +122,6 @@ pub(crate) fn register_view(owner: CommandOwner, handler: impl Fn(Action) + 'sta
     id
 }
 
-#[cfg_attr(
-    not(test),
-    expect(dead_code, reason = "used once a Swift screen asks for a confirmation")
-)]
 /// Asks the user through `view`; `answer` gets the chosen button's index, or `None` when the
 /// view went away first. Returns the request's id, to send to Swift with the question.
 pub(crate) fn ask(view: ViewId, answer: impl FnOnce(Option<u32>) + 'static) -> u64 {
@@ -158,10 +154,6 @@ fn answer(request: u64, from: Option<ViewId>, choice: Option<u32>) {
     }
 }
 
-#[cfg_attr(
-    not(test),
-    expect(dead_code, reason = "used once a Swift screen asks for a confirmation")
-)]
 /// Withdraws a request (its page or tab went away); it is denied on a later turn.
 pub(crate) fn cancel(request: u64) {
     enqueue(Queued::Cancelled(request));
@@ -288,6 +280,8 @@ mod ffi {
         -> *mut c_void;
         pub(super) fn noctis_ui_new_tab_view(view: u64, json: *const u8, len: usize)
         -> *mut c_void;
+        pub(super) fn noctis_ui_sheet_window(view: u64, json: *const u8, len: usize)
+        -> *mut c_void;
         pub(super) fn noctis_ui_update(host: *mut c_void, json: *const u8, len: usize);
         #[cfg(test)]
         pub(super) fn noctis_ui_ping(view: u64, json: *const u8, len: usize);
@@ -356,6 +350,19 @@ pub(crate) fn make_new_tab_view(
 ) -> Option<SwiftView> {
     let id = register_view(CommandOwner::nowhere(), handler);
     make_view(id, snapshot, ffi::noctis_ui_new_tab_view)
+}
+
+/// Makes the window of a confirmation sheet, which answers `sheet.request` through `view`.
+pub(crate) fn make_sheet_window(
+    view: ViewId,
+    sheet: &contract::Sheet,
+) -> Option<Retained<objc2_app_kit::NSWindow>> {
+    let json = serde_json::to_vec(sheet).ok()?;
+    // SAFETY: Swift returns a +1 retained NSWindow, or null.
+    unsafe {
+        let raw = ffi::noctis_ui_sheet_window(view.0, json.as_ptr(), json.len());
+        Retained::from_raw(raw.cast::<objc2_app_kit::NSWindow>())
+    }
 }
 
 fn make_view(
