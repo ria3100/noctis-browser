@@ -5,6 +5,10 @@
 //! The downloads button's ring and popover drawn in Swift (`NOCTIS_SWIFT_UI=1`). The button, the
 //! popover and what may be done to a download stay in Rust.
 
+use std::cell::RefCell;
+use std::collections::HashMap;
+use std::path::{Path, PathBuf};
+
 use objc2::rc::Weak;
 use objc2::{DefinedClass, MainThreadOnly, Message};
 use objc2_foundation::NSSize;
@@ -22,6 +26,34 @@ use crate::window::WindowController;
 
 /// The file icon is shown 32 points wide, on a screen of up to twice the density.
 const ICON_PIXELS: f64 = 64.0;
+
+/// The icons already encoded, by download ID, each with the saved file it was made for: the open
+/// popover is redrawn as downloads progress, and making an icon is the costly part.
+#[derive(Default)]
+struct Icons(HashMap<u64, (Option<PathBuf>, Option<String>)>);
+
+impl Icons {
+    fn get(
+        &mut self,
+        id: u64,
+        file: Option<&Path>,
+        make: impl FnOnce() -> Option<String>,
+    ) -> Option<String> {
+        match self.0.get(&id) {
+            Some((made_for, icon)) if made_for.as_deref() == file => icon.clone(),
+            _ => {
+                let icon = make();
+                self.0
+                    .insert(id, (file.map(Path::to_path_buf), icon.clone()));
+                icon
+            }
+        }
+    }
+}
+
+thread_local! {
+    static ICONS: RefCell<Icons> = RefCell::default();
+}
 
 pub(super) fn make_ring() -> Option<SwiftView> {
     if !crate::swift_ui::enabled() {
@@ -96,8 +128,12 @@ fn row(entry: &Entry) -> DownloadRow {
         id: entry.id,
         name: entry.name.clone(),
         status: entry.status_text(),
-        icon: crate::cocoa::png_data(&entry.icon(), ICON_PIXELS)
-            .map(|png| crate::swift_ui::base64(&png)),
+        icon: ICONS.with_borrow_mut(|icons| {
+            icons.get(entry.id, entry.existing_file(), || {
+                crate::cocoa::png_data(&entry.icon(), ICON_PIXELS)
+                    .map(|png| crate::swift_ui::base64(&png))
+            })
+        }),
         dimmed: unavailable && !entry.is_running() && !entry.is_paused(),
         can_open: !unavailable,
         running: entry.is_running(),
@@ -133,5 +169,24 @@ fn identifier(control: &DownloadControl) -> &'static str {
         DownloadControl::Pause => ROW_PAUSE,
         DownloadControl::Resume => ROW_RESUME,
         DownloadControl::Retry => ROW_RETRY,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::path::Path;
+
+    use super::Icons;
+
+    #[test]
+    fn an_icon_is_made_again_only_for_another_download_or_file() {
+        let mut icons = Icons::default();
+        let file = Path::new("/tmp/a.zip");
+        let made = |name: &str| Some(name.to_owned());
+        assert_eq!(icons.get(1, None, || made("type")), made("type"));
+        assert_eq!(icons.get(1, None, || made("again")), made("type"));
+        assert_eq!(icons.get(1, Some(file), || made("file")), made("file"));
+        assert_eq!(icons.get(1, Some(file), || made("again")), made("file"));
+        assert_eq!(icons.get(2, Some(file), || made("other")), made("other"));
     }
 }
