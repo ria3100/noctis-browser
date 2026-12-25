@@ -261,16 +261,14 @@ impl WindowController {
             return;
         };
         if sender.indexOfSelectedItem() == 0 {
-            for profile in crate::space::profiles() {
-                extensions::set_enabled(id, &DataScope::Profile(profile), true);
-            }
+            set_enabled_everywhere(id, true);
         } else {
             self.choose_extension_spaces(id);
         }
     }
 
     /// A sheet with a checkbox per profile.
-    fn choose_extension_spaces(&self, id: &str) {
+    pub(crate) fn choose_extension_spaces(&self, id: &str) {
         let Some(entry) = extensions::installed().into_iter().find(|e| e.id == id) else {
             return;
         };
@@ -372,14 +370,7 @@ impl WindowController {
     pub(crate) fn extension_site_access_changed(sender: &objc2_app_kit::NSPopUpButton) {
         let identifier = sender.identifier().map_or_default(|i| i.to_string());
         if let Some((KIND_ACCESS, id)) = identifier.split_once(':') {
-            let limited = sender.indexOfSelectedItem() == 1;
-            let current = extensions::installed()
-                .into_iter()
-                .find(|e| e.id == id)
-                .and_then(|e| e.allowed_sites);
-            if limited != current.is_some() {
-                extensions::set_allowed_sites(id, limited.then(|| current.unwrap_or_default()));
-            }
+            set_site_access(id, sender.indexOfSelectedItem() == 1);
         }
     }
 
@@ -407,11 +398,7 @@ impl WindowController {
         match parts.as_slice() {
             [KIND_PRIVATE, id] => extensions::set_enabled(id, &DataScope::Private, on),
             [KIND_PINNED, id] => extensions::set_pinned(id, on),
-            [KIND_ENABLED, id] => {
-                for profile in crate::space::profiles() {
-                    extensions::set_enabled(id, &DataScope::Profile(profile), on);
-                }
-            }
+            [KIND_ENABLED, id] => set_enabled_everywhere(id, on),
             _ => {}
         }
     }
@@ -424,14 +411,7 @@ impl WindowController {
             Some((KIND_UPDATE, id)) => self.confirm_update(id),
             Some((KIND_SITE, rest)) => {
                 if let Some((id, host)) = rest.split_once(':') {
-                    let hosts = extensions::installed()
-                        .into_iter()
-                        .find(|e| e.id == id)
-                        .and_then(|e| e.allowed_sites)
-                        .map(|hosts| hosts.into_iter().filter(|h| h != host).collect());
-                    if hosts.is_some() {
-                        extensions::set_allowed_sites(id, hosts);
-                    }
+                    remove_allowed_site(id, host);
                 }
             }
             _ => {}
@@ -445,7 +425,7 @@ impl WindowController {
         self.present_alert_sheet(&alert, |_| {});
     }
 
-    fn confirm_remove_extension(&self, id: &str) {
+    pub(crate) fn confirm_remove_extension(&self, id: &str) {
         let name = extensions::installed()
             .iter()
             .find(|e| e.id == id)
@@ -472,7 +452,7 @@ impl WindowController {
     }
 
     /// Asks whether to install an update that needs more access.
-    fn confirm_update(&self, id: &str) {
+    pub(crate) fn confirm_update(&self, id: &str) {
         let Some((version, sites, permissions, in_place)) = extensions::held_update(id) else {
             return;
         };
@@ -530,7 +510,7 @@ impl WindowController {
     }
 
     /// Opens the extension's options page in a tab of the front window's current space.
-    fn open_extension_options(&self, id: &str) {
+    pub(crate) fn open_extension_options(&self, id: &str) {
         let Some(front) = super::front_controller() else {
             return;
         };
@@ -701,6 +681,47 @@ impl WindowController {
     }
 }
 
+/// Turns extension `id` on or off in every profile.
+pub(crate) fn set_enabled_everywhere(id: &str, on: bool) {
+    for profile in crate::space::profiles() {
+        extensions::set_enabled(id, &DataScope::Profile(profile), on);
+    }
+}
+
+/// Lets extension `id` reach every site it requests, or only the allowed ones.
+pub(crate) fn set_site_access(id: &str, limited: bool) {
+    let current = allowed_sites(id);
+    if let Some(change) = site_access_change(limited, current) {
+        extensions::set_allowed_sites(id, change);
+    }
+}
+
+/// Takes `host` off extension `id`'s allowed sites.
+pub(crate) fn remove_allowed_site(id: &str, host: &str) {
+    if let Some(hosts) = without_site(allowed_sites(id), host) {
+        extensions::set_allowed_sites(id, Some(hosts));
+    }
+}
+
+fn allowed_sites(id: &str) -> Option<Vec<String>> {
+    extensions::installed()
+        .into_iter()
+        .find(|e| e.id == id)
+        .and_then(|e| e.allowed_sites)
+}
+
+/// The allowed sites after choosing every site (`None`) or only allowed ones, which starts from
+/// those already allowed; None when nothing changes.
+fn site_access_change(limited: bool, current: Option<Vec<String>>) -> Option<Option<Vec<String>>> {
+    (limited != current.is_some()).then(|| limited.then(|| current.unwrap_or_default()))
+}
+
+/// The allowed sites without `host`; None when the extension reaches every site, which removing
+/// one site must not turn into a list.
+fn without_site(current: Option<Vec<String>>, host: &str) -> Option<Vec<String>> {
+    current.map(|hosts| hosts.into_iter().filter(|h| h != host).collect())
+}
+
 fn extension_name(entry: &Installed) -> String {
     // SAFETY: Reads properties of a loaded extension.
     extensions::extension(&entry.id)
@@ -754,4 +775,38 @@ fn manifest_items(items: &[String]) -> Vec<String> {
 /// Joins names into one line with the UI language's separator.
 fn join_list(items: &[String]) -> String {
     items.join(&tr!("extensions-list-separator"))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{site_access_change, without_site};
+
+    fn hosts(list: &[&str]) -> Vec<String> {
+        list.iter().map(|h| (*h).to_owned()).collect()
+    }
+
+    #[test]
+    fn removing_a_site_removes_only_that_host() {
+        let left = without_site(
+            Some(hosts(&["a.example", "b.example", "a.example.org"])),
+            "a.example",
+        );
+        assert_eq!(left, Some(hosts(&["b.example", "a.example.org"])));
+    }
+
+    #[test]
+    fn removing_a_site_never_limits_an_extension_that_reaches_every_site() {
+        assert_eq!(without_site(None, "a.example"), None);
+    }
+
+    #[test]
+    fn limiting_keeps_the_allowed_sites_and_choosing_all_clears_them() {
+        assert_eq!(site_access_change(true, None), Some(Some(Vec::new())));
+        assert_eq!(
+            site_access_change(false, Some(hosts(&["a.example"]))),
+            Some(None)
+        );
+        assert_eq!(site_access_change(true, Some(hosts(&["a.example"]))), None);
+        assert_eq!(site_access_change(false, None), None);
+    }
 }
