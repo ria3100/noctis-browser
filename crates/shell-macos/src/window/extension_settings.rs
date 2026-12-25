@@ -510,12 +510,16 @@ impl WindowController {
         let mut lines = vec![message];
         lines.extend(access_lines(&sites, &permissions));
         alert.setInformativeText(&NSString::from_str(&lines.join("\n\n")));
-        alert.addButtonWithTitle(&NSString::from_str(&allow));
-        alert.addButtonWithTitle(&NSString::from_str(&keep));
-        crate::ui::add_cancel_button(&alert, &tr!("extensions-cancel"));
+        let allow = alert.addButtonWithTitle(&NSString::from_str(&allow));
+        let keep = alert.addButtonWithTitle(&NSString::from_str(&keep));
+        let cancel = alert.addButtonWithTitle(&NSString::from_str(&tr!("extensions-cancel")));
+        // Granting the added access takes a deliberate click; Esc keeps the current version.
+        let keys = crate::ui::no_default_button(&alert, &allow, &keep, &keep);
+        cancel.setKeyEquivalent(&NSString::from_str(""));
         let id = id.to_owned();
         let mtm = self.mtm();
         self.present_alert_sheet(&alert, move |response| {
+            let _ = &keys;
             if response == NSAlertFirstButtonReturn {
                 extensions::accept_update(mtm, &id);
             } else if response == NSAlertSecondButtonReturn {
