@@ -140,6 +140,7 @@ impl Pane {
                 | Self::Terminal
                 | Self::Privacy
                 | Self::Agent
+                | Self::Extensions
         )
     }
 
