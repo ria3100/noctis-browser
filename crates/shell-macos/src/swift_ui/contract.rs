@@ -723,6 +723,22 @@ contract! {
         busy: bool,
     }
 
+    /// A terminal of the space, in the strip above the bottom terminal.
+    struct TerminalStripItem {
+        id: u64,
+        title: String,
+        tooltip: String,
+        selected: bool,
+        working: bool,
+        attention: bool,
+    }
+
+    struct TerminalStripSnapshot {
+        items: Vec<TerminalStripItem>,
+        /// Whether there is a space to add a terminal to.
+        can_add: bool,
+    }
+
     struct LinkStatusSnapshot {
         /// The link's URL, already cut to fit.
         text: String,
@@ -818,6 +834,12 @@ contract! {
     enum ExplainAction {
         ContinueInChat,
         Resized { height: f64 },
+    }
+
+    enum TerminalStripAction {
+        Select { id: u64 },
+        Close { id: u64 },
+        New,
     }
 
     enum NoticeTone {
@@ -1120,6 +1142,8 @@ contract! {
         Peek { action: PeekAction },
         /// An action of the explanation popover.
         Explain { action: ExplainAction },
+        /// An action of the terminal strip.
+        TerminalStrip { action: TerminalStripAction },
         /// An action of the command palette.
         Palette { action: PaletteAction },
         Run { command: Command },

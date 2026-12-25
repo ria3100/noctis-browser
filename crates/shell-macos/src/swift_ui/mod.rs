@@ -340,6 +340,11 @@ mod ffi {
         ) -> *mut c_void;
         pub(super) fn noctis_ui_explain_view(view: u64, json: *const u8, len: usize)
         -> *mut c_void;
+        pub(super) fn noctis_ui_terminal_strip_view(
+            view: u64,
+            json: *const u8,
+            len: usize,
+        ) -> *mut c_void;
         pub(super) fn noctis_ui_palette_view(view: u64, json: *const u8, len: usize)
         -> *mut c_void;
         pub(super) fn noctis_ui_switcher_view(
@@ -518,6 +523,15 @@ pub(crate) fn make_explain_view(
 ) -> Option<SwiftView> {
     let id = register_view(CommandOwner::nowhere(), handler);
     make_view(id, snapshot, ffi::noctis_ui_explain_view).inspect(SwiftView::placed_by_frame)
+}
+
+/// The strip above the bottom terminal; its actions go to `handler`.
+pub(crate) fn make_terminal_strip_view(
+    snapshot: &contract::TerminalStripSnapshot,
+    handler: impl Fn(Action) + 'static,
+) -> Option<SwiftView> {
+    let id = register_view(CommandOwner::nowhere(), handler);
+    make_view(id, snapshot, ffi::noctis_ui_terminal_strip_view)
 }
 
 /// The editable text field under `view`, such as the field of a Swift screen once laid out.

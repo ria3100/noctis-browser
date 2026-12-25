@@ -810,6 +810,34 @@ nonisolated public struct ExplainSnapshot: Codable, Hashable, Sendable {
     }
 }
 
+nonisolated public struct TerminalStripItem: Codable, Hashable, Sendable {
+    public var id: UInt64
+    public var title: String
+    public var tooltip: String
+    public var selected: Bool
+    public var working: Bool
+    public var attention: Bool
+
+    public init(id: UInt64, title: String, tooltip: String, selected: Bool, working: Bool, attention: Bool) {
+        self.id = id
+        self.title = title
+        self.tooltip = tooltip
+        self.selected = selected
+        self.working = working
+        self.attention = attention
+    }
+}
+
+nonisolated public struct TerminalStripSnapshot: Codable, Hashable, Sendable {
+    public var items: [TerminalStripItem]
+    public var canAdd: Bool
+
+    public init(items: [TerminalStripItem], canAdd: Bool) {
+        self.items = items
+        self.canAdd = canAdd
+    }
+}
+
 nonisolated public struct LinkStatusSnapshot: Codable, Hashable, Sendable {
     public var text: String
 
@@ -1218,6 +1246,44 @@ nonisolated public enum ExplainAction: Codable, Hashable, Sendable {
         case let .resized(height):
             try container.encode("resized", forKey: .type)
             try container.encode(height, forKey: .height)
+        }
+    }
+}
+
+nonisolated public enum TerminalStripAction: Codable, Hashable, Sendable {
+    case select(id: UInt64)
+    case close(id: UInt64)
+    case new
+
+    private enum CodingKeys: String, CodingKey {
+        case type, id
+    }
+
+    public init(from decoder: any Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        switch try container.decode(String.self, forKey: .type) {
+        case "select":
+            self = .select(id: try container.decode(UInt64.self, forKey: .id))
+        case "close":
+            self = .close(id: try container.decode(UInt64.self, forKey: .id))
+        case "new":
+            self = .new
+        case let other:
+            throw DecodingError.dataCorruptedError(forKey: .type, in: container, debugDescription: "unknown \(other)")
+        }
+    }
+
+    public func encode(to encoder: any Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        switch self {
+        case let .select(id):
+            try container.encode("select", forKey: .type)
+            try container.encode(id, forKey: .id)
+        case let .close(id):
+            try container.encode("close", forKey: .type)
+            try container.encode(id, forKey: .id)
+        case .new:
+            try container.encode("new", forKey: .type)
         }
     }
 }
@@ -2427,6 +2493,7 @@ nonisolated public enum Action: Codable, Hashable, Sendable {
     case approval(action: ApprovalAction)
     case peek(action: PeekAction)
     case explain(action: ExplainAction)
+    case terminalStrip(action: TerminalStripAction)
     case palette(action: PaletteAction)
     case run(command: Command)
     case answer(request: UInt64, choice: UInt32, values: [String])
@@ -2581,6 +2648,8 @@ nonisolated public enum Action: Codable, Hashable, Sendable {
             self = .peek(action: try container.decode(PeekAction.self, forKey: .action))
         case "explain":
             self = .explain(action: try container.decode(ExplainAction.self, forKey: .action))
+        case "terminalStrip":
+            self = .terminalStrip(action: try container.decode(TerminalStripAction.self, forKey: .action))
         case "palette":
             self = .palette(action: try container.decode(PaletteAction.self, forKey: .action))
         case "run":
@@ -2805,6 +2874,9 @@ nonisolated public enum Action: Codable, Hashable, Sendable {
             try container.encode(action, forKey: .action)
         case let .explain(action):
             try container.encode("explain", forKey: .type)
+            try container.encode(action, forKey: .action)
+        case let .terminalStrip(action):
+            try container.encode("terminalStrip", forKey: .type)
             try container.encode(action, forKey: .action)
         case let .palette(action):
             try container.encode("palette", forKey: .type)

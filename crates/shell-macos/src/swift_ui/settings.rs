@@ -280,6 +280,7 @@ pub(crate) fn make(controller: &WindowController, slow: &mut SlowValues) -> Opti
     )
 }
 
+#[expect(clippy::too_many_lines, reason = "one arm for every action")]
 fn perform(mtm: MainThreadMarker, controller: &WindowController, action: Action) {
     match action {
         Action::SelectSettingsPane { pane } => controller.show_settings_pane(window_pane(&pane)),
@@ -374,6 +375,7 @@ fn perform(mtm: MainThreadMarker, controller: &WindowController, action: Action)
         | Action::Approval { .. }
         | Action::Peek { .. }
         | Action::Explain { .. }
+        | Action::TerminalStrip { .. }
         | Action::Run { .. }
         | Action::Answer { .. }
         | Action::Ping { .. }

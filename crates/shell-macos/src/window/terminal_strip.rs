@@ -24,6 +24,8 @@ use super::sidebar::FAVICON_SIZE;
 use crate::ui::tokens::{color, fill, radius, spacing, text};
 use crate::ui::{secondary_symbol_button, symbol_image};
 
+mod swift;
+
 pub(crate) const STRIP_HEIGHT: f64 = 24.0;
 
 const TERMINAL_SYMBOL: &str = "terminal";
@@ -159,6 +161,7 @@ impl WindowController {
         strip.setOrientation(NSUserInterfaceLayoutOrientation::Horizontal);
         strip.setSpacing(STRIP_SPACING);
         panel.addSubview(&strip);
+        self.add_swift_terminal_strip(&strip);
         let _ = self.ivars().terminal_strip.set(strip);
         self.refresh_terminal_strip();
     }
@@ -219,6 +222,9 @@ impl WindowController {
         let Some(strip) = self.ivars().terminal_strip.get() else {
             return;
         };
+        if self.update_swift_terminal_strip() {
+            return;
+        }
         for view in strip.arrangedSubviews() {
             strip.removeArrangedSubview(&view);
             view.removeFromSuperview();
@@ -249,6 +255,9 @@ impl WindowController {
         let Some(strip) = self.ivars().terminal_strip.get() else {
             return;
         };
+        if self.update_swift_terminal_strip() {
+            return;
+        }
         let items = self.strip_items();
         for view in strip.arrangedSubviews() {
             let Ok(item) = view.downcast::<StripItem>() else {
