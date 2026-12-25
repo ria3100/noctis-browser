@@ -5,8 +5,6 @@
 //! The site permissions pane's values and changes for the Swift screen. Every change names the
 //! space and origin of the row it was drawn for.
 
-use std::cell::RefCell;
-
 use super::WindowController;
 use crate::site_permissions::{self, Permission};
 use crate::space::{self, ProfileId, SpaceId};
@@ -15,17 +13,9 @@ use crate::swift_ui::contract::{
     SitePermissionsSnapshot, SpaceChoice,
 };
 
-thread_local! {
-    /// The space chosen on the pane; the window's space until one is chosen.
-    static CHOSEN: RefCell<Option<SpaceId>> = const { RefCell::new(None) };
-}
-
 pub(crate) fn snapshot(controller: &WindowController) -> SitePermissionsSnapshot {
     let spaces = space::all();
-    let chosen = CHOSEN
-        .with_borrow(Clone::clone)
-        .filter(|id| spaces.iter().any(|s| s.id == *id))
-        .unwrap_or_else(|| controller.library_space());
+    let chosen = controller.permissions_space();
     let profile = space::profile_of(&chosen);
     let mut origins = profile.as_ref().map_or_default(site_permissions::origins);
     origins.extend(site_permissions::agent_origins(&chosen));
@@ -89,9 +79,10 @@ pub(crate) fn set_default(permission: &PermissionKind, deny: bool) {
     }
 }
 
-pub(crate) fn show_space(space: &str) {
-    if let Some(found) = space::all().into_iter().find(|s| s.id.as_str() == space) {
-        CHOSEN.set(Some(found.id));
+/// Shows `space` on `controller`'s pane only, as each window chooses its own.
+pub(crate) fn show_space(controller: &WindowController, space: &str) {
+    if let Some(space) = known_space(space) {
+        controller.show_permissions_of_space(space);
     }
 }
 

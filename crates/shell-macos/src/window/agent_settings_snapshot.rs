@@ -18,7 +18,7 @@ use crate::swift_ui::contract::{
     RecipeSchedule, SpaceChoice,
 };
 
-pub(crate) fn snapshot() -> AgentSettingsSnapshot {
+pub(crate) fn snapshot(clients: Vec<AgentClientRow>) -> AgentSettingsSnapshot {
     let spaces = crate::space::all();
     let default_space = clients::default_space();
     let (targets, lines) = crate::space::read_registry(|r| {
@@ -34,7 +34,6 @@ pub(crate) fn snapshot() -> AgentSettingsSnapshot {
         .iter()
         .position(|t| *t == ConnectTarget::Space(default_space.clone()))
         .unwrap_or(0);
-    let bridge = crate::agent::bridge_path();
     AgentSettingsSnapshot {
         confirms_risky_only: super::settings::agent_confirms_risky_only(),
         connections_allowed: super::settings::agent_connections_allowed(),
@@ -64,19 +63,7 @@ pub(crate) fn snapshot() -> AgentSettingsSnapshot {
             .collect(),
         connect_target: u32::try_from(connect_target).unwrap_or(0),
         test_build: crate::profile::is_test_build(),
-        clients: Client::ALL
-            .iter()
-            .map(|&client| AgentClientRow {
-                key: client_key(client),
-                title: client.title().to_owned(),
-                location: client.location(),
-                state: match client_config::registered(client) {
-                    Some(path) if Some(&path) == bridge.as_ref() => AgentClientState::Registered,
-                    Some(_) => AgentClientState::RegisteredElsewhere,
-                    None => AgentClientState::NotRegistered,
-                },
-            })
-            .collect(),
+        clients,
         approved: clients::approved()
             .into_iter()
             .map(|approved| ApprovedClientRow {
@@ -138,6 +125,24 @@ fn recipe_rows() -> Vec<RecipeRow> {
             id: recipe.id,
             name: recipe.name,
             prompt: recipe.prompt,
+        })
+        .collect()
+}
+
+/// Whether each external agent's settings file registers Noctis; reads every file.
+pub(crate) fn client_rows() -> Vec<AgentClientRow> {
+    let bridge = crate::agent::bridge_path();
+    Client::ALL
+        .iter()
+        .map(|&client| AgentClientRow {
+            key: client_key(client),
+            title: client.title().to_owned(),
+            location: client.location(),
+            state: match client_config::registered(client) {
+                Some(path) if Some(&path) == bridge.as_ref() => AgentClientState::Registered,
+                Some(_) => AgentClientState::RegisteredElsewhere,
+                None => AgentClientState::NotRegistered,
+            },
         })
         .collect()
 }

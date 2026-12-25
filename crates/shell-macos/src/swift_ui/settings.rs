@@ -13,17 +13,17 @@ use objc2::MainThreadMarker;
 use objc2::rc::Weak;
 
 use super::contract::{
-    Action, AppearanceSnapshot, BrowsingSnapshot, FilterListStatus, GeneralSnapshot,
-    LanguageChoice, ModelChoice, PrivacySnapshot, SearchEngineChoice, SettingsPane, SettingsReveal,
-    SettingsSnapshot, SiteZoom, TabsSnapshot, TerminalSnapshot, TerminalThemeChoice, ThemeChoice,
-    TranslationEngineChoice, UnblockedSite,
+    Action, AgentClientRow, AppearanceSnapshot, BrowsingSnapshot, ExtensionsSnapshot,
+    FilterListStatus, GeneralSnapshot, LanguageChoice, ModelChoice, PrivacySnapshot,
+    SearchEngineChoice, SettingsPane, SettingsReveal, SettingsSnapshot, SiteZoom, TabsSnapshot,
+    TerminalSnapshot, TerminalThemeChoice, ThemeChoice, TranslationEngineChoice, UnblockedSite,
 };
 #[cfg(test)]
 use super::contract::{
-    AgentClientRow, AgentClientState, AgentSettingsSnapshot, ApprovedClientRow, ConnectTargetKind,
-    ConnectTargetRow, ExtensionProfiles, ExtensionRow, ExtensionSource, ExtensionsSnapshot,
-    PermissionChoice, PermissionKind, QuickPromptDelivery, QuickPromptRow, QuickPromptTarget,
-    RecipeRow, RecipeSchedule, SitePermissionRow, SitePermissionsSnapshot, SpaceChoice,
+    AgentClientState, AgentSettingsSnapshot, ApprovedClientRow, ConnectTargetKind,
+    ConnectTargetRow, ExtensionProfiles, ExtensionRow, ExtensionSource, PermissionChoice,
+    PermissionKind, QuickPromptDelivery, QuickPromptRow, QuickPromptTarget, RecipeRow,
+    RecipeSchedule, SitePermissionRow, SitePermissionsSnapshot, SpaceChoice,
 };
 use super::{CommandOwner, SwiftView, ffi, make_view, register_view};
 use crate::terminal_settings::{self, FONT_SIZES, SCROLLBACK_SIZES};
@@ -39,9 +39,48 @@ thread_local! {
     static NEXT_REVEAL: Cell<u64> = const { Cell::new(1) };
 }
 
+/// Values that read many files or draw images: the external agents' registrations, the
+/// extensions with their icons and the Safari extensions found. Read when settings open, when
+/// their pane is shown and when it reports a change; other updates reuse them.
+#[derive(Default)]
+pub(crate) struct SlowValues {
+    agent_clients: Option<Vec<AgentClientRow>>,
+    extensions: Option<ExtensionsSnapshot>,
+}
+
+/// Which slow values an update reads again.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Reread {
+    /// None; those not read since settings opened are read.
+    Nothing,
+    /// Those `Pane` shows.
+    Pane(Pane),
+}
+
+impl SlowValues {
+    fn agent_clients(&mut self, reread: Reread) -> Vec<AgentClientRow> {
+        if reread == Reread::Pane(Pane::Agent) || self.agent_clients.is_none() {
+            self.agent_clients = Some(crate::window::agent_settings_snapshot::client_rows());
+        }
+        self.agent_clients.clone().unwrap_or_default()
+    }
+
+    fn extensions(&mut self, reread: Reread) -> ExtensionsSnapshot {
+        if reread == Reread::Pane(Pane::Extensions) || self.extensions.is_none() {
+            self.extensions = Some(crate::window::extension_settings::swift_snapshot());
+        }
+        self.extensions.clone().unwrap_or(ExtensionsSnapshot {
+            extensions: Vec::new(),
+            safari: Vec::new(),
+        })
+    }
+}
+
 pub(crate) fn snapshot(
     controller: &WindowController,
     reveal_section: Option<&str>,
+    slow: &mut SlowValues,
+    reread: Reread,
 ) -> SettingsSnapshot {
     SettingsSnapshot {
         pane: contract_pane(controller.settings_pane()),
@@ -62,8 +101,8 @@ pub(crate) fn snapshot(
         browsing: browsing(),
         terminal: terminal(),
         privacy: privacy(),
-        agent: crate::window::agent_settings_snapshot::snapshot(),
-        extensions: crate::window::extension_settings::swift_snapshot(),
+        agent: crate::window::agent_settings_snapshot::snapshot(slow.agent_clients(reread)),
+        extensions: slow.extensions(reread),
         site_permissions: crate::window::site_permissions_settings::snapshot(controller),
     }
 }
@@ -236,7 +275,7 @@ fn window_pane(pane: &SettingsPane) -> Pane {
 
 /// Makes the screen for `controller`'s window. Its actions run after the current event, never
 /// inside a Rust borrow, and do nothing once the window is gone.
-pub(crate) fn make(controller: &WindowController) -> Option<SwiftView> {
+pub(crate) fn make(controller: &WindowController, slow: &mut SlowValues) -> Option<SwiftView> {
     let mtm = MainThreadMarker::from(controller);
     let window = Weak::from(controller);
     let id = register_view(CommandOwner::window(controller), move |action| {
@@ -246,7 +285,7 @@ pub(crate) fn make(controller: &WindowController) -> Option<SwiftView> {
     });
     make_view(
         id,
-        &snapshot(controller, None),
+        &snapshot(controller, None, slow, Reread::Nothing),
         ffi::noctis_ui_settings_view,
     )
 }
@@ -338,7 +377,7 @@ fn perform(mtm: MainThreadMarker, controller: &WindowController, action: Action)
         Action::SetPermissionDefault { .. }
         | Action::ShowPermissionsOfSpace { .. }
         | Action::SetSitePermission { .. }
-        | Action::ForgetSitePermissions { .. } => perform_permissions(action),
+        | Action::ForgetSitePermissions { .. } => perform_permissions(controller, action),
         // The bridge runs commands in the view's window and answers requests itself.
         Action::Run { .. } | Action::Answer { .. } | Action::Ping { .. } => {}
     }
@@ -446,16 +485,13 @@ fn perform_terminal(mtm: MainThreadMarker, action: Action) {
     }
 }
 
-fn perform_permissions(action: Action) {
+fn perform_permissions(controller: &WindowController, action: Action) {
     match action {
         Action::SetPermissionDefault { permission, deny } => {
             permissions::set_default(&permission, deny);
             refresh_all();
         }
-        Action::ShowPermissionsOfSpace { space } => {
-            permissions::show_space(&space);
-            refresh_all();
-        }
+        Action::ShowPermissionsOfSpace { space } => permissions::show_space(controller, &space),
         Action::SetSitePermission {
             space,
             origin,

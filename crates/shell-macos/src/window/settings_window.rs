@@ -5,6 +5,7 @@
 //! Settings, shown as an overlay below the toolbar: the pane list where the sidebar is and the selected
 //! pane where the page is. While open the address bar shows `noctis://settings/<pane>`, which also opens it.
 
+use crate::swift_ui::settings::Reread;
 use std::cell::{Cell, RefCell};
 
 use block2::RcBlock;
@@ -263,6 +264,11 @@ pub(crate) struct SettingsUi {
     /// With `NOCTIS_SWIFT_UI=1`, the SwiftUI screen over the whole overlay: the category column
     /// and the panes built in Swift. The others are shown in `plate_box` above it.
     swift_screen: RefCell<Option<crate::swift_ui::SwiftView>>,
+    /// Slow values the Swift screen was last sent; dropped when settings close.
+    swift_slow: RefCell<crate::swift_ui::settings::SlowValues>,
+    /// The space the Swift site permissions pane shows; the window's space until one is chosen
+    /// there, and again each time the pane is shown.
+    permissions_space: RefCell<Option<crate::space::SpaceId>>,
     plate_box: Retained<NSBox>,
     nav_column: Retained<NSView>,
 }
@@ -439,6 +445,8 @@ impl WindowController {
             lines: RefCell::new(Vec::new()),
             filter_list_details: Cell::new(false),
             swift_screen: RefCell::new(None),
+            swift_slow: RefCell::default(),
+            permissions_space: RefCell::new(None),
             plate_box,
             nav_column,
         }
@@ -654,6 +662,7 @@ impl WindowController {
             focus_was_in = self.focus_is_in(&ui.overlay);
             ui.overlay.removeFromSuperview();
             Self::clear_settings_search(ui);
+            ui.swift_slow.take();
         }
         self.layout_content();
         self.refresh_active_tab_info(super::tabs::AddressText::Replace);
@@ -726,7 +735,8 @@ impl WindowController {
         if !crate::swift_ui::enabled() || ui.swift_screen.borrow().is_some() {
             return;
         }
-        let Some(swift) = crate::swift_ui::settings::make(self) else {
+        let Some(swift) = crate::swift_ui::settings::make(self, &mut ui.swift_slow.borrow_mut())
+        else {
             return;
         };
         ui.overlay.addSubview_positioned_relativeTo(
@@ -747,12 +757,13 @@ impl WindowController {
             .map_or(SIDEBAR_WIDTH, |ui| ui.nav_width.constant())
     }
 
-    /// Sends the SwiftUI settings screen, if any, the current values.
+    /// Sends the SwiftUI settings screen, if shown, the current values.
     pub(crate) fn refresh_swift_settings(&self) {
-        self.update_swift_settings(None);
+        self.update_swift_settings(None, Reread::Nothing);
     }
 
-    fn update_swift_settings(&self, reveal: Option<&str>) -> bool {
+    /// Nothing is built while settings are closed; opening them sends the current values.
+    fn update_swift_settings(&self, reveal: Option<&str>, reread: Reread) -> bool {
         let Some(ui) = self.ivars().settings_ui.get() else {
             return false;
         };
@@ -760,8 +771,38 @@ impl WindowController {
         let Some(swift) = screen.as_ref() else {
             return false;
         };
-        swift.update(&crate::swift_ui::settings::snapshot(self, reveal));
+        if !self.settings_visible() {
+            return true;
+        }
+        let snapshot = crate::swift_ui::settings::snapshot(
+            self,
+            reveal,
+            &mut ui.swift_slow.borrow_mut(),
+            reread,
+        );
+        swift.update(&snapshot);
         true
+    }
+
+    /// The space the site permissions pane shows; the first space once a chosen one is removed.
+    pub(crate) fn permissions_space(&self) -> crate::space::SpaceId {
+        let chosen = self
+            .ivars()
+            .settings_ui
+            .get()
+            .and_then(|ui| ui.permissions_space.borrow().clone());
+        match chosen {
+            Some(id) if crate::space::get(&id).is_some() => id,
+            Some(_) => crate::space::first_id(),
+            None => self.library_space(),
+        }
+    }
+
+    pub(crate) fn show_permissions_of_space(&self, space: crate::space::SpaceId) {
+        if let Some(ui) = self.ivars().settings_ui.get() {
+            ui.permissions_space.replace(Some(space));
+        }
+        self.refresh_swift_settings();
     }
 
     /// Rebuilds `pane` if it is shown, keeping the scroll position.
@@ -769,7 +810,7 @@ impl WindowController {
         let Some(ui) = self.ivars().settings_ui.get() else {
             return;
         };
-        if pane.in_swift() && self.update_swift_settings(None) {
+        if pane.in_swift() && self.update_swift_settings(None, Reread::Pane(pane)) {
             return;
         }
         if !self.settings_visible() || ui.pane.get() != pane || ui.search_state.is_active() {
@@ -805,7 +846,10 @@ impl WindowController {
         self.show_settings_address();
         self.highlight_settings_nav(Some(pane));
         Self::forget_settings_views(ui);
-        if self.update_swift_settings(None) {
+        if pane == Pane::SitePermissions {
+            ui.permissions_space.replace(None);
+        }
+        if self.update_swift_settings(None, Reread::Pane(pane)) {
             ui.plate_box.setHidden(pane.in_swift());
             if pane.in_swift() {
                 return;
@@ -1105,7 +1149,7 @@ impl WindowController {
         let Some(ui) = self.ivars().settings_ui.get() else {
             return;
         };
-        if ui.pane.get().in_swift() && self.update_swift_settings(Some(section)) {
+        if ui.pane.get().in_swift() && self.update_swift_settings(Some(section), Reread::Nothing) {
             return;
         }
         let line = row.and_then(|title| {
