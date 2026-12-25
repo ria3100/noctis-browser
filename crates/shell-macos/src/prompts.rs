@@ -17,8 +17,8 @@ use objc2::runtime::Bool;
 use objc2::{DefinedClass, MainThreadOnly};
 use objc2_app_kit::{
     NSAlert, NSAlertFirstButtonReturn, NSAlertStyle, NSControlStateValueOn, NSModalResponse,
-    NSModalResponseAbort, NSModalResponseOK, NSOpenPanel, NSSecureTextField, NSStackView,
-    NSTextField, NSUserInterfaceLayoutOrientation, NSView, NSWindow,
+    NSModalResponseOK, NSOpenPanel, NSSecureTextField, NSStackView, NSTextField,
+    NSUserInterfaceLayoutOrientation, NSView, NSWindow,
 };
 use objc2_foundation::{
     NSArray, NSPoint, NSRect, NSSize, NSString, NSURL, NSURLAuthenticationChallenge,
@@ -95,7 +95,7 @@ pub(crate) struct OpenDialog {
     web_view: Weak<WKWebView>,
     dialog: RefCell<Option<PageDialog>>,
     /// The sheet showing the dialog, once presented.
-    sheet: RefCell<Option<Retained<NSWindow>>>,
+    sheet: RefCell<Option<Rc<crate::sheet::Shown>>>,
 }
 
 /// The dialogs a page has shown since it was committed.
@@ -202,9 +202,8 @@ impl OpenDialog {
         }
         if sheet_action == SheetAction::Close
             && let Some(sheet) = sheet
-            && let Some(parent) = sheet.sheetParent()
         {
-            parent.endSheet_returnCode(&sheet, NSModalResponseAbort);
+            sheet.withdraw();
         }
     }
 
@@ -405,43 +404,26 @@ impl WindowController {
 
     fn present_page_dialog(&self, open: &Rc<OpenDialog>) {
         let info = &open.info;
-        let field = (info.kind == DialogKind::Prompt).then(|| {
-            let field = NSTextField::textFieldWithString(
-                &ns(info.default_text.as_deref().unwrap_or_default()),
-                self.mtm(),
-            );
-            field.setFrame(NSRect::new(
-                NSPoint::new(0.0, 0.0),
-                NSSize::new(260.0, 24.0),
-            ));
-            field
-        });
-        let buttons = if info.kind == DialogKind::Alert {
-            vec![tr!("privacy-ok")]
-        } else {
-            vec![tr!("privacy-ok"), tr!("privacy-cancel")]
-        };
-        let answered = open.clone();
-        let field_for_handler = field.clone();
         let stop = open.web_view.load().and_then(|web_view| {
             let key = page_key(&web_view);
-            count_page_dialog(key)
-                .then(|| Box::new(move || stop_page_dialogs(key)) as Box<dyn Fn()>)
+            count_page_dialog(key).then_some(key)
         });
-        let sheet = self.alert_sheet(
-            &info.host,
-            &info.message,
-            &buttons,
-            field.as_deref().map(|f| &***f),
-            stop,
-            move |ok| {
-                let text = field_for_handler.as_ref().map(|f| f.stringValue());
-                answered.answer(ok, text, SheetAction::Leave);
-            },
-        );
+        let confirmation = page_dialog_confirmation(info, stop.is_some());
+        let answered = open.clone();
+        let sheet = self.confirm(&confirmation, move |reply| {
+            if reply.checked
+                && let Some(key) = stop
+            {
+                stop_page_dialogs(key);
+            }
+            // An alert has only OK, which answers it like a confirmed dialog.
+            let ok = reply.confirmed || answered.info.kind == DialogKind::Alert;
+            let text = reply.text.map(|t| ns(&t));
+            answered.answer(ok, text, SheetAction::Leave);
+        });
         // Closed already when there is no window to show it on.
         if !open.is_answered() {
-            *open.sheet.borrow_mut() = Some(sheet);
+            *open.sheet.borrow_mut() = sheet;
         }
     }
 
@@ -639,28 +621,8 @@ impl WindowController {
         });
     }
 
-    /// Shows a page dialog's NSAlert sheet, titled with the calling frame's `host`, and calls
-    /// `on_close(first button pressed)` when it closes.
-    fn alert_sheet(
-        &self,
-        host: &str,
-        message: &str,
-        buttons: &[impl AsRef<str>],
-        accessory: Option<&NSView>,
-        stop: Option<Box<dyn Fn()>>,
-        on_close: impl Fn(bool) + 'static,
-    ) -> Retained<NSWindow> {
-        self.alert_sheet_titled(
-            &page_dialog_title(host),
-            message,
-            buttons,
-            accessory.map(|view| (view, view)),
-            stop,
-            on_close,
-        )
-    }
-
-    /// Like `alert_sheet`, with a title; `accessory` is the accessory view and the view to focus.
+    /// Shows an NSAlert sheet titled `title`; `accessory` is the accessory view and the view to
+    /// focus.
     /// With `stop`, a checkbox offers to stop the page's dialogs and `stop` runs when it is checked.
     /// Returns the sheet.
     fn alert_sheet_titled(
@@ -745,6 +707,25 @@ pub(crate) fn forwarding_target<T: objc2::Message>(
     }
 }
 
+/// A page's alert, confirm or prompt: titled with the calling frame's host, with OK (and Cancel),
+/// and, from the page's second dialog (`offer_stop`), a checkbox to stop its dialogs.
+fn page_dialog_confirmation(info: &DialogInfo, offer_stop: bool) -> Confirmation {
+    let title = page_dialog_title(&crate::ui::untrusted_line(&info.host, HOST_MAX_CHARS));
+    let mut confirmation = if info.kind == DialogKind::Alert {
+        Confirmation::notice(title, tr!("privacy-ok"))
+    } else {
+        Confirmation::new(Kind::Plain, title, tr!("privacy-ok"), tr!("privacy-cancel"))
+    }
+    .message(info.message.clone());
+    if info.kind == DialogKind::Prompt {
+        confirmation = confirmation.field(info.default_text.clone().unwrap_or_default());
+    }
+    if offer_stop {
+        confirmation = confirmation.checkbox(tr!("privacy-page-dialog-stop"));
+    }
+    confirmation
+}
+
 /// Most characters of a host shown in a permission request.
 const HOST_MAX_CHARS: usize = 253;
 
@@ -787,6 +768,27 @@ fn notification_confirmation(host: &str) -> Confirmation {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn page_dialogs_name_the_frame_and_offer_to_stop_from_the_second() {
+        let info = |kind| DialogInfo {
+            id: 1,
+            kind,
+            message: "Leave?\nChanges are lost.".into(),
+            default_text: Some("draft".into()),
+            host: "forms.example.com".into(),
+        };
+        let alert = page_dialog_confirmation(&info(DialogKind::Alert), false);
+        assert_eq!(alert.kind, Kind::Notice);
+        assert!(alert.title.contains("forms.example.com"), "{}", alert.title);
+        assert_eq!(alert.message, "Leave?\nChanges are lost.");
+        assert!(alert.checkbox.is_none() && alert.field.is_none());
+        let confirm = page_dialog_confirmation(&info(DialogKind::Confirm), true);
+        assert_eq!(confirm.kind, Kind::Plain);
+        assert_eq!(confirm.checkbox, Some(tr!("privacy-page-dialog-stop")));
+        let prompt = page_dialog_confirmation(&info(DialogKind::Prompt), false);
+        assert_eq!(prompt.field.as_deref(), Some("draft"));
+    }
 
     #[test]
     fn permission_requests_name_the_site_and_what_it_wants() {

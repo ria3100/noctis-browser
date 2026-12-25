@@ -62,7 +62,14 @@ enum Queued {
 
 struct Pending {
     view: ViewId,
-    answer: Box<dyn FnOnce(Option<u32>)>,
+    answer: Box<dyn FnOnce(Option<Answered>)>,
+}
+
+/// How a request was answered: the chosen button, and the text of the field if it had one.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct Answered {
+    pub(crate) choice: u32,
+    pub(crate) text: Option<String>,
 }
 
 type Handler = Rc<dyn Fn(Action)>;
@@ -122,9 +129,9 @@ pub(crate) fn register_view(owner: CommandOwner, handler: impl Fn(Action) + 'sta
     id
 }
 
-/// Asks the user through `view`; `answer` gets the chosen button's index, or `None` when the
-/// view went away first. Returns the request's id, to send to Swift with the question.
-pub(crate) fn ask(view: ViewId, answer: impl FnOnce(Option<u32>) + 'static) -> u64 {
+/// Asks the user through `view`; `answer` gets the answer, or `None` when the view went away or
+/// the request was withdrawn first. Returns the request's id, to send to Swift with the question.
+pub(crate) fn ask(view: ViewId, answer: impl FnOnce(Option<Answered>) + 'static) -> u64 {
     let id = next_id();
     REQUESTS.with_borrow_mut(|requests| {
         requests.insert(
@@ -140,7 +147,7 @@ pub(crate) fn ask(view: ViewId, answer: impl FnOnce(Option<u32>) + 'static) -> u
 
 /// Answers a request once; later answers to the same id are ignored, and so are answers from a
 /// view other than the one it was asked through (`None` is Rust's own denial).
-fn answer(request: u64, from: Option<ViewId>, choice: Option<u32>) {
+fn answer(request: u64, from: Option<ViewId>, choice: Option<Answered>) {
     let pending = REQUESTS.with_borrow_mut(|requests| {
         let asked_through = requests.get(&request)?.view;
         if from.is_some_and(|view| view != asked_through) {
@@ -217,8 +224,15 @@ fn drain() {
 
 fn handle(item: Queued) {
     match item {
-        Queued::Action(view, Action::Answer { request, choice }) => {
-            answer(request, Some(view), Some(choice));
+        Queued::Action(
+            view,
+            Action::Answer {
+                request,
+                choice,
+                text,
+            },
+        ) => {
+            answer(request, Some(view), Some(Answered { choice, text }));
         }
         Queued::Action(_, Action::Ping { .. }) => PINGS.set(PINGS.get() + 1),
         Queued::Action(view, Action::Run { command }) => {
@@ -585,9 +599,25 @@ mod tests {
         let view = register_view(test_owner(), |_| {});
         let answers = Rc::new(RefCell::new(Vec::new()));
         let log = answers.clone();
-        let request = ask(view, move |choice| log.borrow_mut().push(choice));
-        queue_from_swift(view, &Action::Answer { request, choice: 1 });
-        queue_from_swift(view, &Action::Answer { request, choice: 0 });
+        let request = ask(view, move |answer| {
+            log.borrow_mut().push(answer.map(|a| a.choice));
+        });
+        queue_from_swift(
+            view,
+            &Action::Answer {
+                request,
+                choice: 1,
+                text: None,
+            },
+        );
+        queue_from_swift(
+            view,
+            &Action::Answer {
+                request,
+                choice: 0,
+                text: None,
+            },
+        );
         noctis_ui_view_closed(view.0);
         drain();
         assert_eq!(*answers.borrow(), vec![Some(1)]);
@@ -599,10 +629,12 @@ mod tests {
         let other = register_view(test_owner(), |_| {});
         let answers = Rc::new(RefCell::new(Vec::new()));
         let log = answers.clone();
-        ask(view, move |choice| log.borrow_mut().push(("view", choice)));
+        ask(view, move |answer| {
+            log.borrow_mut().push(("view", answer.map(|a| a.choice)));
+        });
         let log = answers.clone();
-        let kept = ask(other, move |choice| {
-            log.borrow_mut().push(("other", choice));
+        let kept = ask(other, move |answer| {
+            log.borrow_mut().push(("other", answer.map(|a| a.choice)));
         });
         noctis_ui_view_closed(view.0);
         drain();
@@ -612,6 +644,7 @@ mod tests {
             &Action::Answer {
                 request: kept,
                 choice: 0,
+                text: None,
             },
         );
         drain();
@@ -624,11 +657,27 @@ mod tests {
         let other = register_view(test_owner(), |_| {});
         let answers = Rc::new(RefCell::new(Vec::new()));
         let log = answers.clone();
-        let request = ask(view, move |choice| log.borrow_mut().push(choice));
-        queue_from_swift(other, &Action::Answer { request, choice: 0 });
+        let request = ask(view, move |answer| {
+            log.borrow_mut().push(answer.map(|a| a.choice));
+        });
+        queue_from_swift(
+            other,
+            &Action::Answer {
+                request,
+                choice: 0,
+                text: None,
+            },
+        );
         drain();
         assert!(answers.borrow().is_empty(), "another view answered");
-        queue_from_swift(view, &Action::Answer { request, choice: 1 });
+        queue_from_swift(
+            view,
+            &Action::Answer {
+                request,
+                choice: 1,
+                text: None,
+            },
+        );
         drain();
         assert_eq!(*answers.borrow(), vec![Some(1)]);
     }
@@ -642,11 +691,14 @@ mod tests {
         let view = register_view(test_owner(), move |_| count.set(count.get() + 1));
         let answers = Rc::new(RefCell::new(Vec::new()));
         let log = answers.clone();
-        let withdrawn = ask(view, move |choice| {
-            log.borrow_mut().push(("withdrawn", choice));
+        let withdrawn = ask(view, move |answer| {
+            log.borrow_mut()
+                .push(("withdrawn", answer.map(|a| a.choice)));
         });
         let log = answers.clone();
-        let open = ask(view, move |choice| log.borrow_mut().push(("open", choice)));
+        let open = ask(view, move |answer| {
+            log.borrow_mut().push(("open", answer.map(|a| a.choice)));
+        });
         cancel(withdrawn);
         drain();
         assert_eq!(*answers.borrow(), vec![("withdrawn", None)]);
@@ -655,6 +707,7 @@ mod tests {
             &Action::Answer {
                 request: withdrawn,
                 choice: 0,
+                text: None,
             },
         );
         close_view(view);
@@ -664,6 +717,7 @@ mod tests {
             &Action::Answer {
                 request: open,
                 choice: 0,
+                text: None,
             },
         );
         drain();

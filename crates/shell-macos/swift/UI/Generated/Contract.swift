@@ -518,8 +518,9 @@ nonisolated public struct Sheet: Codable, Hashable, Sendable {
     public var buttons: [SheetButton]
     public var keys: SheetKeys
     public var checkbox: String?
+    public var field: String?
 
-    public init(request: UInt64, title: String, message: String, lines: [String], buttons: [SheetButton], keys: SheetKeys, checkbox: String?) {
+    public init(request: UInt64, title: String, message: String, lines: [String], buttons: [SheetButton], keys: SheetKeys, checkbox: String?, field: String?) {
         self.request = request
         self.title = title
         self.message = message
@@ -527,6 +528,7 @@ nonisolated public struct Sheet: Codable, Hashable, Sendable {
         self.buttons = buttons
         self.keys = keys
         self.checkbox = checkbox
+        self.field = field
     }
 }
 
@@ -1716,11 +1718,11 @@ nonisolated public enum Action: Codable, Hashable, Sendable {
     case library(action: LibraryAction)
     case newTab(action: NewTabAction)
     case run(command: Command)
-    case answer(request: UInt64, choice: UInt32)
+    case answer(request: UInt64, choice: UInt32, text: String?)
     case ping(sequence: UInt64)
 
     private enum CodingKeys: String, CodingKey {
-        case type, action, choice, client, code, command, deny, domain, engine, family, host, id, key, limited, megabytes, minutes, name, on, origin, pane, path, permission, points, profile, request, sequence, source, space, theme, zoom
+        case type, action, choice, client, code, command, deny, domain, engine, family, host, id, key, limited, megabytes, minutes, name, on, origin, pane, path, permission, points, profile, request, sequence, source, space, text, theme, zoom
     }
 
     public init(from decoder: any Decoder) throws {
@@ -1859,7 +1861,7 @@ nonisolated public enum Action: Codable, Hashable, Sendable {
         case "run":
             self = .run(command: try container.decode(Command.self, forKey: .command))
         case "answer":
-            self = .answer(request: try container.decode(UInt64.self, forKey: .request), choice: try container.decode(UInt32.self, forKey: .choice))
+            self = .answer(request: try container.decode(UInt64.self, forKey: .request), choice: try container.decode(UInt32.self, forKey: .choice), text: try container.decodeIfPresent(String.self, forKey: .text))
         case "ping":
             self = .ping(sequence: try container.decode(UInt64.self, forKey: .sequence))
         case let other:
@@ -2064,10 +2066,11 @@ nonisolated public enum Action: Codable, Hashable, Sendable {
         case let .run(command):
             try container.encode("run", forKey: .type)
             try container.encode(command, forKey: .command)
-        case let .answer(request, choice):
+        case let .answer(request, choice, text):
             try container.encode("answer", forKey: .type)
             try container.encode(request, forKey: .request)
             try container.encode(choice, forKey: .choice)
+            try container.encodeIfPresent(text, forKey: .text)
         case let .ping(sequence):
             try container.encode("ping", forKey: .type)
             try container.encode(sequence, forKey: .sequence)

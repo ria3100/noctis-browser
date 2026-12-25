@@ -22,22 +22,25 @@ final class SheetModel: ObservableObject {
     let sheet: Sheet
     let rust: RustBridge
     @Published var checked = false
+    @Published var text: String
     private(set) var answered = false
 
     init(sheet: Sheet, rust: RustBridge) {
         self.sheet = sheet
         self.rust = rust
+        text = sheet.field ?? ""
     }
 
     func press(_ button: UInt32) {
         guard !answered, Int(button) < sheet.buttons.count else { return }
         answered = true
-        rust.send(.answer(request: sheet.request, choice: button + (checked ? checkedFlag : 0)))
+        rust.send(.answer(request: sheet.request, choice: button + (checked ? checkedFlag : 0), text: sheet.field == nil ? nil : text))
     }
 }
 
 /// The sheet's window. Return, Enter and Esc press the buttons Rust chose for them, whatever has
-/// focus, and keys pressed before the sheet appeared are dropped.
+/// focus (except while an input method is composing text in the field), and keys pressed before
+/// the sheet appeared are dropped.
 final class SheetWindow: NSPanel {
     private let model: SheetModel
     private let shownAt = ProcessInfo.processInfo.systemUptime
@@ -67,6 +70,10 @@ final class SheetWindow: NSPanel {
     override func sendEvent(_ event: NSEvent) {
         if event.type == .keyDown {
             if event.timestamp < shownAt { return }
+            if (firstResponder as? NSTextView)?.hasMarkedText() == true {
+                super.sendEvent(event)
+                return
+            }
             switch event.keyCode {
             case KeyCode.returnKey, KeyCode.enter:
                 if let button = model.sheet.keys.onReturn { model.press(button) }
@@ -83,6 +90,20 @@ final class SheetWindow: NSPanel {
 
     override func cancelOperation(_ sender: Any?) {
         model.press(model.sheet.keys.onEscape)
+    }
+
+    /// Focus starts in the field, if the sheet has one.
+    func focusField() {
+        guard model.sheet.field != nil, let field = Self.firstField(in: host) else { return }
+        initialFirstResponder = field
+    }
+
+    private static func firstField(in view: NSView) -> NSTextField? {
+        if let field = view as? NSTextField, field.isEditable { return field }
+        for child in view.subviews {
+            if let found = firstField(in: child) { return found }
+        }
+        return nil
     }
 }
 
@@ -113,6 +134,9 @@ struct SheetScreen: View {
             if !sheet.lines.isEmpty {
                 lines
             }
+            if sheet.field != nil {
+                InputField(sheet.title, text: $model.text)
+            }
             if let checkbox = sheet.checkbox {
                 Toggle(checkbox, isOn: $model.checked)
                     .toggleStyle(.checkbox)
@@ -130,7 +154,7 @@ struct SheetScreen: View {
         }
         .padding(Spacing.section)
         .frame(width: SheetLayout.width, alignment: .leading)
-        .defaultFocus($focus, sheet.keys.focus)
+        .defaultFocus($focus, sheet.field == nil ? sheet.keys.focus : nil)
     }
 
     /// Shown whole: the list scrolls with a visible scroll bar, and fades where more follows.
@@ -172,5 +196,7 @@ public func noctisUISheetWindow(_ view: UInt64, _ json: UnsafePointer<UInt8>?, _
     })
     let window = SheetWindow(model: model, host: host)
     window.setContentSize(host.fittingSize)
+    window.layoutIfNeeded()
+    window.focusField()
     return Unmanaged.passRetained(window as NSWindow).toOpaque()
 }

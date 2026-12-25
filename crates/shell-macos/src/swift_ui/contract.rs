@@ -536,7 +536,7 @@ contract! {
     /// A confirmation shown as a sheet on a browser window, answered once through `request`.
     /// The answer's `choice` is the button's index, plus `SHEET_CHECKED` while `checkbox` is on.
     /// `lines` are shown whole, one per line; text from pages or programs is already cut to one
-    /// line.
+    /// line. With `field` (its initial text), the sheet has a text field, which focus starts in.
     struct Sheet {
         request: u64,
         title: String,
@@ -545,6 +545,7 @@ contract! {
         buttons: Vec<SheetButton>,
         keys: SheetKeys,
         checkbox: Option<String>,
+        field: Option<String>,
     }
 
     struct NewTabSnapshot {
@@ -882,8 +883,9 @@ contract! {
         /// An action of a new tab page.
         NewTab { action: NewTabAction },
         Run { command: Command },
-        /// The answer to a request: the index of the chosen button.
-        Answer { request: u64, choice: u32 },
+        /// The answer to a request: the index of the chosen button, and the text of its field if
+        /// it has one.
+        Answer { request: u64, choice: u32, text: Option<String> },
         /// Measures a round trip; does nothing.
         Ping { sequence: u64 },
     }

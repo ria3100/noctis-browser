@@ -24,12 +24,16 @@ use objc2::{DefinedClass, MainThreadOnly};
 use objc2_app_kit::{NSAlert, NSAlertFirstButtonReturn, NSAlertStyle, NSButton, NSWindow};
 use objc2_foundation::NSString;
 
+use crate::swift_ui::Answered;
 use crate::swift_ui::contract::{Sheet, SheetButton, SheetKeys};
 use crate::window::WindowController;
 
 /// Added to the answer's choice while the sheet's checkbox is on (see `Sheet`).
 pub(crate) const CHECKED: u32 = 256;
 const CANCEL: u32 = 0;
+/// The size of the alert's text field without the Swift UI.
+const FIELD_WIDTH: f64 = 260.0;
+const FIELD_HEIGHT: f64 = 24.0;
 const CONFIRM: u32 = 1;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -39,10 +43,6 @@ pub(crate) enum Kind {
     /// Grants a site, an extension or a program something.
     Granting,
     /// Confirms an action that can be undone or changes nothing yet.
-    #[cfg_attr(
-        not(test),
-        expect(dead_code, reason = "used once the page dialogs are moved")
-    )]
     Plain,
     /// Tells something; its only button is `confirm`.
     Notice,
@@ -61,26 +61,52 @@ pub(crate) struct Confirmation {
     /// "Cancel", or the denying button of a granting sheet ("Don't Allow").
     pub(crate) cancel: String,
     pub(crate) checkbox: Option<String>,
+    /// A text field and its initial text (a page's prompt).
+    pub(crate) field: Option<String>,
 }
 
 /// How a confirmation was answered.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
+#[derive(Clone, Debug, PartialEq, Eq, Default)]
 pub(crate) struct Reply {
     pub(crate) confirmed: bool,
     pub(crate) checked: bool,
+    /// The field's text, when the sheet has a field and was confirmed.
+    pub(crate) text: Option<String>,
 }
 
 impl Reply {
     const CANCELLED: Self = Self {
         confirmed: false,
         checked: false,
+        text: None,
     };
 
-    fn from_choice(choice: Option<u32>) -> Self {
-        choice.map_or(Self::CANCELLED, |choice| Self {
-            confirmed: choice & !CHECKED == CONFIRM,
-            checked: choice & CHECKED != 0,
+    fn from_answer(answer: Option<Answered>) -> Self {
+        answer.map_or(Self::CANCELLED, |answer| {
+            let confirmed = answer.choice & !CHECKED == CONFIRM;
+            Self {
+                confirmed,
+                checked: answer.choice & CHECKED != 0,
+                text: answer.text.filter(|_| confirmed),
+            }
         })
+    }
+}
+
+/// A sheet on screen, which Rust can withdraw when what it asks about goes away or is answered
+/// elsewhere; the reply is then a cancel.
+pub(crate) struct Shown {
+    window: Retained<NSWindow>,
+    request: Option<u64>,
+}
+
+impl Shown {
+    pub(crate) fn withdraw(&self) {
+        if let Some(request) = self.request {
+            crate::swift_ui::cancel(request);
+        } else if let Some(parent) = self.window.sheetParent() {
+            parent.endSheet_returnCode(&self.window, objc2_app_kit::NSModalResponseAbort);
+        }
     }
 }
 
@@ -94,6 +120,7 @@ impl Confirmation {
             confirm,
             cancel,
             checkbox: None,
+            field: None,
         }
     }
 
@@ -112,7 +139,11 @@ impl Confirmation {
         self
     }
 
-    #[expect(dead_code, reason = "used once the page dialogs are moved")]
+    pub(crate) fn field(mut self, text: String) -> Self {
+        self.field = Some(text);
+        self
+    }
+
     pub(crate) fn checkbox(mut self, checkbox: String) -> Self {
         self.checkbox = Some(checkbox);
         self
@@ -170,6 +201,7 @@ impl Confirmation {
             },
             keys: self.keys(),
             checkbox: self.checkbox.clone(),
+            field: self.field.clone(),
         }
     }
 }
@@ -181,7 +213,7 @@ impl WindowController {
         &self,
         confirmation: &Confirmation,
         on_reply: impl FnOnce(Reply) + 'static,
-    ) {
+    ) -> Option<Rc<Shown>> {
         let this = objc2::rc::Weak::from(self);
         let shown: Rc<RefCell<Option<Retained<NSWindow>>>> = Rc::default();
         let forget = shown.clone();
@@ -194,10 +226,10 @@ impl WindowController {
             }
             on_reply(reply);
         });
-        if let Some(sheet) = sheet {
-            self.ivars().sheets.borrow_mut().push(sheet.clone());
-            shown.replace(Some(sheet));
-        }
+        let sheet = sheet?;
+        self.ivars().sheets.borrow_mut().push(sheet.window.clone());
+        shown.replace(Some(sheet.window.clone()));
+        Some(sheet)
     }
 }
 
@@ -211,12 +243,12 @@ impl WindowController {
 }
 
 /// Shows `confirmation` as a sheet on `parent`; `on_reply` runs once with the answer, at once
-/// (cancelled) without a parent. Returns the sheet's window.
+/// (cancelled) without a parent.
 pub(crate) fn present(
     parent: Option<&NSWindow>,
     confirmation: &Confirmation,
     on_reply: impl FnOnce(Reply) + 'static,
-) -> Option<Retained<NSWindow>> {
+) -> Option<Rc<Shown>> {
     let Some(parent) = parent else {
         on_reply(Reply::CANCELLED);
         return None;
@@ -224,7 +256,10 @@ pub(crate) fn present(
     if crate::swift_ui::enabled() {
         present_in_swift(parent, confirmation, on_reply)
     } else {
-        Some(present_alert(parent, confirmation, on_reply))
+        Some(Rc::new(Shown {
+            window: present_alert(parent, confirmation, on_reply),
+            request: None,
+        }))
     }
 }
 
@@ -232,19 +267,19 @@ fn present_in_swift(
     parent: &NSWindow,
     confirmation: &Confirmation,
     on_reply: impl FnOnce(Reply) + 'static,
-) -> Option<Retained<NSWindow>> {
+) -> Option<Rc<Shown>> {
     let shown: Rc<RefCell<Option<Retained<NSWindow>>>> = Rc::default();
     let view = crate::swift_ui::register_view(crate::swift_ui::CommandOwner::nowhere(), |_| {});
     let request = {
         let shown = shown.clone();
-        crate::swift_ui::ask(view, move |choice| {
+        crate::swift_ui::ask(view, move |answer| {
             if let Some(sheet) = shown.borrow_mut().take()
                 && let Some(parent) = sheet.sheetParent()
             {
                 parent.endSheet(&sheet);
             }
             crate::swift_ui::close_view(view);
-            on_reply(Reply::from_choice(choice));
+            on_reply(Reply::from_answer(answer));
         })
     };
     let Some(sheet) = crate::swift_ui::make_sheet_window(view, &confirmation.sheet(request)) else {
@@ -253,7 +288,10 @@ fn present_in_swift(
     };
     shown.replace(Some(sheet.clone()));
     parent.beginSheet_completionHandler(&sheet, None);
-    Some(sheet)
+    Some(Rc::new(Shown {
+        window: sheet,
+        request: Some(request),
+    }))
 }
 
 fn present_alert(
@@ -286,17 +324,36 @@ fn present_alert(
             button.setTitle(&NSString::from_str(checkbox));
         }
     }
+    let field = confirmation.field.as_ref().map(|text| {
+        let field = objc2_app_kit::NSTextField::textFieldWithString(
+            &NSString::from_str(text),
+            parent.mtm(),
+        );
+        field.setFrame(objc2_foundation::NSRect::new(
+            objc2_foundation::NSPoint::new(0.0, 0.0),
+            objc2_foundation::NSSize::new(FIELD_WIDTH, FIELD_HEIGHT),
+        ));
+        alert.setAccessoryView(Some(&field));
+        alert.layout();
+        alert.window().setInitialFirstResponder(Some(&field));
+        field
+    });
     let kind = confirmation.kind;
     let monitor = alert_keys(&alert, kind, &confirm, &cancel);
     let on_reply = Cell::new(Some(on_reply));
     let suppression = alert.suppressionButton();
     let handler = block2::RcBlock::new(move |response: objc2_app_kit::NSModalResponse| {
         let _ = &monitor;
+        let confirmed = response == NSAlertFirstButtonReturn && kind != Kind::Notice;
         let reply = Reply {
-            confirmed: response == NSAlertFirstButtonReturn && kind != Kind::Notice,
+            confirmed,
             checked: suppression
                 .as_ref()
                 .is_some_and(|b| b.state() == objc2_app_kit::NSControlStateValueOn),
+            text: field
+                .as_ref()
+                .filter(|_| confirmed)
+                .map(|f| f.stringValue().to_string()),
         };
         if let Some(on_reply) = on_reply.take() {
             on_reply(reply);
@@ -335,6 +392,7 @@ mod tests {
             confirm: "c".into(),
             cancel: "x".into(),
             checkbox: None,
+            field: None,
         }
     }
 
@@ -379,17 +437,34 @@ mod tests {
         assert_eq!(keys.on_escape, CANCEL);
     }
 
+    fn answer(choice: u32) -> crate::swift_ui::Answered {
+        crate::swift_ui::Answered { choice, text: None }
+    }
+
+    #[test]
+    fn only_a_confirmed_answer_carries_the_fields_text() {
+        let text = |choice| crate::swift_ui::Answered {
+            choice,
+            text: Some("typed".into()),
+        };
+        assert_eq!(
+            Reply::from_answer(Some(text(CONFIRM))).text.as_deref(),
+            Some("typed")
+        );
+        assert_eq!(Reply::from_answer(Some(text(CANCEL))).text, None);
+    }
+
     #[test]
     fn answers_carry_the_button_and_the_checkbox() {
-        assert_eq!(Reply::from_choice(None), Reply::default());
-        assert!(Reply::from_choice(Some(CONFIRM)).confirmed);
-        assert!(!Reply::from_choice(Some(CANCEL)).confirmed);
-        let checked = Reply::from_choice(Some(CANCEL + CHECKED));
+        assert_eq!(Reply::from_answer(None), Reply::default());
+        assert!(Reply::from_answer(Some(answer(CONFIRM))).confirmed);
+        assert!(!Reply::from_answer(Some(answer(CANCEL))).confirmed);
+        let checked = Reply::from_answer(Some(answer(CANCEL + CHECKED)));
         assert!(!checked.confirmed && checked.checked);
-        let both = Reply::from_choice(Some(CONFIRM + CHECKED));
+        let both = Reply::from_answer(Some(answer(CONFIRM + CHECKED)));
         assert!(both.confirmed && both.checked);
         assert!(
-            !Reply::from_choice(Some(7)).confirmed,
+            !Reply::from_answer(Some(answer(7))).confirmed,
             "an unknown button confirmed"
         );
     }
