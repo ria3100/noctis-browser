@@ -482,15 +482,17 @@ private struct AgentsPage: View {
                     ForEach(snapshot.clients, id: \.key) { client in
                         SettingsRow(
                             client.title,
-                            description: client.registered
+                            description: snapshot.testBuild
+                                ? L10n.agentClientsTestBuild
+                                : client.registered
                                 ? L10n.tourAgentRegisteredDescription(file: client.location)
                                 : L10n.tourAgentRegisterDescription(file: client.location)
                         ) {
-                            Button(client.registered ? L10n.tourAgentRegistered : L10n.tourAgentRegister) {
+                            Button(client.registered && !snapshot.testBuild ? L10n.tourAgentRegistered : L10n.tourAgentRegister) {
                                 model.rust.send(.tourRegisterClient(client: client.key))
                             }
                             .buttonStyle(.normal)
-                            .disabled(client.registered)
+                            .disabled(client.registered || snapshot.testBuild)
                         }
                     }
                 }

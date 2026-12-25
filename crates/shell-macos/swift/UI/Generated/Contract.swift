@@ -400,9 +400,10 @@ nonisolated public struct TourSnapshot: Codable, Hashable, Sendable {
     public var cookieConsent: Bool
     public var chatAgents: [TourChatAgent]
     public var clients: [TourClient]
+    public var testBuild: Bool
     public var terminalEnabled: Bool
 
-    public init(first: Bool, step: UInt32, steps: UInt32, sources: [TourImportSource], profiles: [String], importStatus: TourImportStatus?, theme: ThemeChoice, engines: [SearchEngineChoice], engine: String, contentBlocking: Bool, cookieConsent: Bool, chatAgents: [TourChatAgent], clients: [TourClient], terminalEnabled: Bool) {
+    public init(first: Bool, step: UInt32, steps: UInt32, sources: [TourImportSource], profiles: [String], importStatus: TourImportStatus?, theme: ThemeChoice, engines: [SearchEngineChoice], engine: String, contentBlocking: Bool, cookieConsent: Bool, chatAgents: [TourChatAgent], clients: [TourClient], testBuild: Bool, terminalEnabled: Bool) {
         self.first = first
         self.step = step
         self.steps = steps
@@ -416,6 +417,7 @@ nonisolated public struct TourSnapshot: Codable, Hashable, Sendable {
         self.cookieConsent = cookieConsent
         self.chatAgents = chatAgents
         self.clients = clients
+        self.testBuild = testBuild
         self.terminalEnabled = terminalEnabled
     }
 }

@@ -462,6 +462,8 @@ contract! {
         cookie_consent: bool,
         chat_agents: Vec<TourChatAgent>,
         clients: Vec<TourClient>,
+        /// A test build cannot register clients.
+        test_build: bool,
         terminal_enabled: bool,
     }
 

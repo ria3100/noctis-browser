@@ -738,7 +738,10 @@ impl TourController {
             let registered = client_config::registered(row.client)
                 .is_some_and(|path| Some(&path) == bridge.as_ref());
             let location = row.client.location();
-            let (description, title) = if registered {
+            let test_build = crate::profile::is_test_build();
+            let (description, title) = if test_build {
+                (tr!("agent-clients-test-build"), tr!("tour-agent-register"))
+            } else if registered {
                 (
                     tr!("tour-agent-registered-description", file = location),
                     tr!("tour-agent-registered"),
@@ -752,7 +755,7 @@ impl TourController {
             row.description
                 .setStringValue(&NSString::from_str(&description));
             row.button.setTitle(&NSString::from_str(&title));
-            row.button.setEnabled(!registered);
+            row.button.setEnabled(!registered && !test_build);
         }
     }
 

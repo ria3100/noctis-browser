@@ -101,6 +101,7 @@ impl TourController {
                         .is_some_and(|path| Some(&path) == bridge.as_ref()),
                 })
                 .collect(),
+            test_build: crate::profile::is_test_build(),
             terminal_enabled: crate::window::settings::terminal_enabled(),
         }
     }

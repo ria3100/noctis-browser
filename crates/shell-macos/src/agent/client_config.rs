@@ -177,7 +177,30 @@ pub(crate) fn registered(client: Client) -> Option<String> {
         .map(str::to_owned)
 }
 
+/// Registers Noctis with `client`. A test build changes nothing and fails, whichever screen
+/// asked.
 pub(crate) fn register(client: Client) -> Result<(), String> {
+    unless_test_build(crate::profile::is_test_build(), || register_now(client))
+}
+
+/// Removes Noctis from `client`; a test build changes nothing and fails.
+pub(crate) fn unregister(client: Client) -> Result<(), String> {
+    unless_test_build(crate::profile::is_test_build(), || unregister_now(client))
+}
+
+/// Runs `change` unless this is a test build, which fails before touching any file or running
+/// `claude`.
+fn unless_test_build(
+    test_build: bool,
+    change: impl FnOnce() -> Result<(), String>,
+) -> Result<(), String> {
+    if test_build {
+        return Err(tr!("agent-clients-test-build"));
+    }
+    change()
+}
+
+fn register_now(client: Client) -> Result<(), String> {
     let bridge = super::process::bridge_path().ok_or_else(|| tr!("agent-client-bridge-missing"))?;
     match client {
         Client::ClaudeCode => {
@@ -192,7 +215,7 @@ pub(crate) fn register(client: Client) -> Result<(), String> {
     }
 }
 
-pub(crate) fn unregister(client: Client) -> Result<(), String> {
+fn unregister_now(client: Client) -> Result<(), String> {
     match client {
         Client::ClaudeCode => claude(&["mcp", "remove", "--scope", "user", SERVER_NAME]),
         Client::Codex => edit_text(client, |text| Some(codex_with(text, None))),
@@ -335,6 +358,21 @@ fn codex_with(text: &str, bridge: Option<&str>) -> String {
 
 #[cfg(test)]
 mod tests {
+
+    #[test]
+    fn a_test_build_neither_registers_nor_unregisters() {
+        let mut ran = false;
+        assert!(
+            unless_test_build(true, || {
+                ran = true;
+                Ok(())
+            })
+            .is_err()
+        );
+        assert!(!ran);
+        assert_eq!(unless_test_build(false, || Ok(())), Ok(()));
+    }
+
     use super::*;
 
     fn scratch(name: &str) -> std::path::PathBuf {
