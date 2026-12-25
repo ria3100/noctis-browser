@@ -977,21 +977,7 @@ private struct PressModifier: ViewModifier {
     }
 }
 
-/// Blends text and symbols with the sidebar's backdrop as AppKit's vibrant labels and images do,
-/// so they are as dark (in the light theme) or as light (in the dark theme) as theirs.
-private struct SidebarInk: ViewModifier {
-    @Environment(\.colorScheme) private var scheme
-
-    func body(content: Content) -> some View {
-        content.blendMode(scheme == .dark ? .plusLighter : .plusDarker)
-    }
-}
-
 private extension View {
-    func sidebarInk() -> some View {
-        modifier(SidebarInk())
-    }
-
     func onPress(_ action: @escaping () -> Void) -> some View {
         modifier(PressModifier(action: action))
     }
@@ -1031,7 +1017,7 @@ private struct TabRow: View {
                             content.muted ? SidebarText.unmute : SidebarText.mute,
                             symbol: content.muted ? "speaker.slash.fill" : "speaker.wave.2.fill"
                         ) { model.rust.sidebar(.toggleMute(id: content.id)) }
-                        .sidebarInk()
+                        .materialInk()
                     }
                     ZStack {
                         if busy {
@@ -1044,7 +1030,7 @@ private struct TabRow: View {
                             ) {
                                 model.rust.sidebar(content.pinned ? .unpinTab(id: content.id) : .closeTab(id: content.id))
                             }
-                            .sidebarInk()
+                            .materialInk()
                         }
                     }
                     .frame(width: Sizing.iconButton)
@@ -1088,7 +1074,7 @@ private struct TabRow: View {
             } else {
                 Image(systemName: "globe")
                     .foregroundStyle(ColorRole.secondaryText)
-                    .sidebarInk()
+                    .materialInk()
                     .accessibilityLabel(SidebarText.webPage)
             }
         }
@@ -1122,7 +1108,7 @@ private struct FadingText: View {
                     Color.clear.frame(width: clearInset)
                 }
             }
-            .sidebarInk()
+            .materialInk()
     }
 }
 
@@ -1159,7 +1145,7 @@ private struct StatusDot: View {
             Circle()
                 .strokeBorder(ColorRole.secondaryText, lineWidth: SidebarLayout.unreadRingWidth)
                 .frame(width: SidebarLayout.dotSize, height: SidebarLayout.dotSize)
-                .sidebarInk()
+                .materialInk()
         case .none: Color.clear.frame(width: SidebarLayout.dotSize, height: SidebarLayout.dotSize)
         }
     }
@@ -1195,7 +1181,7 @@ private struct Chevron: View {
         Image(systemName: "chevron.right")
             .font(size.map { .system(size: $0, weight: weight) } ?? TextRole.body.font(weight))
             .foregroundStyle(color)
-            .sidebarInk()
+            .materialInk()
             .rotationEffect(.degrees(collapsed ? 0 : 90))
     }
 }
@@ -1223,7 +1209,7 @@ private struct SpaceHeaderRow: View {
                 Text(initial)
                     .textRole(.body, weight: .semibold)
                     .foregroundStyle(color)
-                    .sidebarInk()
+                    .materialInk()
                     .frame(width: Sizing.icon)
                     .overlay(alignment: .topTrailing) {
                         if mark != .none {
@@ -1236,7 +1222,7 @@ private struct SpaceHeaderRow: View {
                     Text(name)
                         .textRole(.body)
                         .foregroundStyle(color)
-                        .sidebarInk()
+                        .materialInk()
                         .lineLimit(1)
                         .truncationMode(.tail)
                     if collapsible {
@@ -1285,7 +1271,7 @@ private struct FolderHeaderRow: View {
         HeaderRowLayout(model: model, key: .folder(space, folder), collapsed: collapsed) {
             Image(systemName: "folder")
                 .foregroundStyle(ColorRole.secondaryText)
-                .sidebarInk()
+                .materialInk()
                 .frame(width: Sizing.icon)
                 .accessibilityLabel(SidebarText.folder)
         } title: {
@@ -1316,7 +1302,7 @@ private struct GroupHeaderRow: View {
                 if let image = model.icon(icon) {
                     image.resizable().scaledToFit()
                 } else {
-                    Image(systemName: "globe").foregroundStyle(ColorRole.secondaryText).sidebarInk()
+                    Image(systemName: "globe").foregroundStyle(ColorRole.secondaryText).materialInk()
                 }
             }
             .frame(width: Sizing.icon, height: Sizing.icon)
@@ -1326,7 +1312,7 @@ private struct GroupHeaderRow: View {
             Text(String(count))
                 .textRole(.body)
                 .foregroundStyle(ColorRole.tertiaryText)
-                .sidebarInk()
+                .materialInk()
         } toggle: {
             model.toggle(.toggleGroup(space: space, host: host))
         }
@@ -1357,7 +1343,7 @@ private struct HeaderRowLayout<Icon: View, Title: View, Detail: View>: View {
                     title
                         .textRole(.listRow)
                         .foregroundStyle(ColorRole.secondaryText)
-                        .sidebarInk()
+                        .materialInk()
                         .lineLimit(1)
                         .truncationMode(.tail)
                     detail
@@ -1405,7 +1391,7 @@ private struct NewTabRow: View {
                 Spacer(minLength: 0)
             }
             .foregroundStyle(color)
-            .sidebarInk()
+            .materialInk()
             .padding(.leading, SidebarLayout.iconLeading)
             .padding(.trailing, Spacing.standard)
             .frame(height: SidebarLayout.newTabRowHeight)
