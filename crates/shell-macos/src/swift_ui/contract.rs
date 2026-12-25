@@ -524,6 +524,14 @@ contract! {
         destructive: bool,
     }
 
+    /// A text field of a sheet: `label` is what VoiceOver reads, `secure` hides the text.
+    struct SheetField {
+        label: String,
+        text: String,
+        placeholder: String,
+        secure: bool,
+    }
+
     /// Which button (by its choice) the keys answer. Rust decides them for each kind of sheet;
     /// Swift only follows them.
     struct SheetKeys {
@@ -538,8 +546,8 @@ contract! {
     /// A confirmation shown as a sheet on a browser window, answered once through `request`.
     /// The answer's `choice` is the button's, plus `SHEET_CHECKED` while `checkbox` is on.
     /// `lines` are shown whole, one per line; text from pages or programs is already cut to one
-    /// line, and in a fixed-width font with `code`. With `field` (its initial text), the sheet has
-    /// a text field, which focus starts in.
+    /// line, and in a fixed-width font with `code`. Focus starts in `fields[focus_field]` when
+    /// there are fields.
     struct Sheet {
         request: u64,
         title: String,
@@ -549,7 +557,8 @@ contract! {
         buttons: Vec<SheetButton>,
         keys: SheetKeys,
         checkbox: Option<String>,
-        field: Option<String>,
+        fields: Vec<SheetField>,
+        focus_field: u32,
         /// Shown beside the title (an extension's icon), as base64 PNG.
         icon: Option<String>,
     }
@@ -889,9 +898,8 @@ contract! {
         /// An action of a new tab page.
         NewTab { action: NewTabAction },
         Run { command: Command },
-        /// The answer to a request: the index of the chosen button, and the text of its field if
-        /// it has one.
-        Answer { request: u64, choice: u32, text: Option<String> },
+        /// The answer to a request: the chosen button, and the text of each of its fields.
+        Answer { request: u64, choice: u32, texts: Vec<String> },
         /// Measures a round trip; does nothing.
         Ping { sequence: u64 },
     }

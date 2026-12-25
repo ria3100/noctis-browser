@@ -27,7 +27,7 @@ use objc2_app_kit::{
 use objc2_foundation::NSString;
 
 use crate::swift_ui::Answered;
-use crate::swift_ui::contract::{Sheet, SheetButton, SheetKeys};
+use crate::swift_ui::contract::{Sheet, SheetButton, SheetField, SheetKeys};
 use crate::window::WindowController;
 
 /// Added to the answer's choice while the sheet's checkbox is on (see `Sheet`).
@@ -72,10 +72,23 @@ pub(crate) struct Confirmation {
     /// A third button that neither confirms nor cancels.
     pub(crate) alternate: Option<String>,
     pub(crate) checkbox: Option<String>,
-    /// A text field and its initial text (a page's prompt).
-    pub(crate) field: Option<String>,
+    /// Text fields, in order.
+    pub(crate) fields: Vec<Field>,
+    /// The field focus starts in.
+    pub(crate) focus_field: usize,
     /// Shown beside the title (an extension's icon).
     pub(crate) icon: Option<Retained<objc2_app_kit::NSImage>>,
+}
+
+/// A text field of a sheet.
+#[derive(Clone, Debug)]
+pub(crate) struct Field {
+    /// What VoiceOver reads.
+    pub(crate) label: String,
+    pub(crate) text: String,
+    pub(crate) placeholder: String,
+    /// Hides the text (passwords).
+    pub(crate) secure: bool,
 }
 
 /// How a confirmation was answered.
@@ -85,8 +98,15 @@ pub(crate) struct Reply {
     /// The third button was pressed.
     pub(crate) alternate: bool,
     pub(crate) checked: bool,
-    /// The field's text, when the sheet has a field and was confirmed.
-    pub(crate) text: Option<String>,
+    /// The text of each field, when the sheet was confirmed (empty otherwise).
+    pub(crate) texts: Vec<String>,
+}
+
+impl Reply {
+    /// The text of the first field, when confirmed.
+    pub(crate) fn text(&self) -> Option<&str> {
+        self.texts.first().map(String::as_str)
+    }
 }
 
 impl Reply {
@@ -94,7 +114,7 @@ impl Reply {
         confirmed: false,
         alternate: false,
         checked: false,
-        text: None,
+        texts: Vec::new(),
     };
 
     fn from_answer(answer: Option<Answered>) -> Self {
@@ -104,7 +124,7 @@ impl Reply {
                 confirmed,
                 alternate: answer.choice & !CHECKED == ALTERNATE,
                 checked: answer.choice & CHECKED != 0,
-                text: answer.text.filter(|_| confirmed),
+                texts: if confirmed { answer.texts } else { Vec::new() },
             }
         })
     }
@@ -139,7 +159,8 @@ impl Confirmation {
             cancel,
             alternate: None,
             checkbox: None,
-            field: None,
+            fields: Vec::new(),
+            focus_field: 0,
             icon: None,
         }
     }
@@ -175,8 +196,31 @@ impl Confirmation {
         self
     }
 
-    pub(crate) fn field(mut self, text: String) -> Self {
-        self.field = Some(text);
+    /// A text field with its initial text; VoiceOver reads `label`.
+    pub(crate) fn field(mut self, label: String, text: String, placeholder: String) -> Self {
+        self.fields.push(Field {
+            label,
+            text,
+            placeholder,
+            secure: false,
+        });
+        self
+    }
+
+    /// A field whose text is hidden (a password).
+    pub(crate) fn secure_field(mut self, label: String, placeholder: String) -> Self {
+        self.fields.push(Field {
+            label,
+            text: String::new(),
+            placeholder,
+            secure: true,
+        });
+        self
+    }
+
+    /// Focus starts in field `index` instead of the first.
+    pub(crate) fn focus_field(mut self, index: usize) -> Self {
+        self.focus_field = index;
         self
     }
 
@@ -250,7 +294,17 @@ impl Confirmation {
             buttons: self.buttons(),
             keys: self.keys(),
             checkbox: self.checkbox.clone(),
-            field: self.field.clone(),
+            fields: self
+                .fields
+                .iter()
+                .map(|f| SheetField {
+                    label: f.label.clone(),
+                    text: f.text.clone(),
+                    placeholder: f.placeholder.clone(),
+                    secure: f.secure,
+                })
+                .collect(),
+            focus_field: u32::try_from(self.focus_field).unwrap_or_default(),
             icon: self
                 .icon
                 .as_ref()
@@ -416,17 +470,30 @@ fn build_alert(
             button.setTitle(&NSString::from_str(checkbox));
         }
     }
-    let field = confirmation.field.as_ref().map(|text| {
-        let field = objc2_app_kit::NSTextField::textFieldWithString(&NSString::from_str(text), mtm);
-        field.setFrame(objc2_foundation::NSRect::new(
+    let fields = alert_fields(mtm, &confirmation.fields);
+    if !fields.is_empty() {
+        let stack = objc2_app_kit::NSStackView::new(mtm);
+        stack.setOrientation(objc2_app_kit::NSUserInterfaceLayoutOrientation::Vertical);
+        stack.setSpacing(crate::ui::tokens::spacing::STANDARD);
+        for field in &fields {
+            stack.addArrangedSubview(field);
+        }
+        #[expect(clippy::cast_precision_loss, reason = "a few fields")]
+        let count = fields.len() as f64;
+        stack.setFrame(objc2_foundation::NSRect::new(
             objc2_foundation::NSPoint::new(0.0, 0.0),
-            objc2_foundation::NSSize::new(FIELD_WIDTH, FIELD_HEIGHT),
+            objc2_foundation::NSSize::new(
+                FIELD_WIDTH,
+                count * FIELD_HEIGHT + (count - 1.0) * crate::ui::tokens::spacing::STANDARD,
+            ),
         ));
-        alert.setAccessoryView(Some(&field));
+        alert.setAccessoryView(Some(&stack));
         alert.layout();
-        alert.window().setInitialFirstResponder(Some(&field));
-        field
-    });
+        let focus = fields.get(confirmation.focus_field).or(fields.first());
+        alert
+            .window()
+            .setInitialFirstResponder(focus.map(|f| &**f as &objc2_app_kit::NSView));
+    }
     let kind = confirmation.kind;
     let monitor = alert_keys(&alert, kind, &confirm, &cancel);
     let suppression = alert.suppressionButton();
@@ -439,13 +506,42 @@ fn build_alert(
             checked: suppression
                 .as_ref()
                 .is_some_and(|b| b.state() == objc2_app_kit::NSControlStateValueOn),
-            text: field
-                .as_ref()
-                .filter(|_| confirmed)
-                .map(|f| f.stringValue().to_string()),
+            texts: if confirmed {
+                fields.iter().map(|f| f.stringValue().to_string()).collect()
+            } else {
+                Vec::new()
+            },
         }
     };
     (alert, read)
+}
+
+/// Text fields for an alert's accessory.
+fn alert_fields(
+    mtm: MainThreadMarker,
+    fields: &[Field],
+) -> Vec<Retained<objc2_app_kit::NSTextField>> {
+    fields
+        .iter()
+        .map(|f| {
+            let field: Retained<objc2_app_kit::NSTextField> = if f.secure {
+                Retained::into_super(objc2_app_kit::NSSecureTextField::new(mtm))
+            } else {
+                objc2_app_kit::NSTextField::new(mtm)
+            };
+            field.setStringValue(&NSString::from_str(&f.text));
+            field.setPlaceholderString(Some(&NSString::from_str(&f.placeholder)));
+            objc2_app_kit::NSAccessibility::setAccessibilityLabel(
+                &*field,
+                Some(&NSString::from_str(&f.label)),
+            );
+            field
+                .widthAnchor()
+                .constraintEqualToConstant(FIELD_WIDTH)
+                .setActive(true);
+            field
+        })
+        .collect()
 }
 
 /// Selectable fixed-width text for an alert's accessory.
@@ -526,7 +622,8 @@ mod tests {
             cancel: "x".into(),
             alternate: None,
             checkbox: None,
-            field: None,
+            fields: Vec::new(),
+            focus_field: 0,
             icon: None,
         }
     }
@@ -597,20 +694,23 @@ mod tests {
     }
 
     fn answer(choice: u32) -> crate::swift_ui::Answered {
-        crate::swift_ui::Answered { choice, text: None }
+        crate::swift_ui::Answered {
+            choice,
+            texts: Vec::new(),
+        }
     }
 
     #[test]
     fn only_a_confirmed_answer_carries_the_fields_text() {
         let text = |choice| crate::swift_ui::Answered {
             choice,
-            text: Some("typed".into()),
+            texts: vec!["typed".into()],
         };
         assert_eq!(
-            Reply::from_answer(Some(text(CONFIRM))).text.as_deref(),
+            Reply::from_answer(Some(text(CONFIRM))).text(),
             Some("typed")
         );
-        assert_eq!(Reply::from_answer(Some(text(CANCEL))).text, None);
+        assert_eq!(Reply::from_answer(Some(text(CANCEL))).text(), None);
     }
 
     #[test]

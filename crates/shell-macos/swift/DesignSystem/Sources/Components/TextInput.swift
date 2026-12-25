@@ -13,6 +13,7 @@ public struct TextInput: NSViewRepresentable {
     let label: String
     let placeholder: String
     let role: TextRole
+    let secure: Bool
     let onCommand: (Selector) -> Bool
     let onFocusChange: (Bool) -> Void
     let onMake: (NSTextField) -> Void
@@ -21,6 +22,7 @@ public struct TextInput: NSViewRepresentable {
 
     /// - Parameters:
     ///   - label: What VoiceOver reads for the field.
+    ///   - secure: Hides the text (passwords).
     ///   - onCommand: Gets key commands (`insertNewline:`, `cancelOperation:`, `moveUp:`…);
     ///     returns whether it handled them.
     ///   - onMake: Gets the AppKit field once made (to focus it from AppKit).
@@ -29,6 +31,7 @@ public struct TextInput: NSViewRepresentable {
         label: String,
         placeholder: String = "",
         role: TextRole = .body,
+        secure: Bool = false,
         onCommand: @escaping (Selector) -> Bool = { _ in false },
         onFocusChange: @escaping (Bool) -> Void = { _ in },
         onMake: @escaping (NSTextField) -> Void = { _ in }
@@ -37,13 +40,14 @@ public struct TextInput: NSViewRepresentable {
         self.label = label
         self.placeholder = placeholder
         self.role = role
+        self.secure = secure
         self.onCommand = onCommand
         self.onFocusChange = onFocusChange
         self.onMake = onMake
     }
 
     public func makeNSView(context: Context) -> NSTextField {
-        let field = FocusReportingField()
+        let field: NSTextField & FocusReporting = secure ? FocusReportingSecureField() : FocusReportingField()
         field.isBordered = false
         field.drawsBackground = false
         field.focusRingType = .none
@@ -133,8 +137,23 @@ public struct TextInput: NSViewRepresentable {
     }
 }
 
+protocol FocusReporting: AnyObject {
+    var onFocus: () -> Void { get set }
+}
+
 /// Reports when it takes the keyboard focus (the field editor takes over right after).
-final class FocusReportingField: NSTextField {
+final class FocusReportingField: NSTextField, FocusReporting {
+    var onFocus: () -> Void = {}
+
+    override func becomeFirstResponder() -> Bool {
+        let became = super.becomeFirstResponder()
+        if became { onFocus() }
+        return became
+    }
+}
+
+/// A `FocusReportingField` that hides its text.
+final class FocusReportingSecureField: NSSecureTextField, FocusReporting {
     var onFocus: () -> Void = {}
 
     override func becomeFirstResponder() -> Bool {

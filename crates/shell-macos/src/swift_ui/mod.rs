@@ -65,11 +65,11 @@ struct Pending {
     answer: Box<dyn FnOnce(Option<Answered>)>,
 }
 
-/// How a request was answered: the chosen button, and the text of the field if it had one.
+/// How a request was answered: the chosen button, and the text of each field.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct Answered {
     pub(crate) choice: u32,
-    pub(crate) text: Option<String>,
+    pub(crate) texts: Vec<String>,
 }
 
 type Handler = Rc<dyn Fn(Action)>;
@@ -229,10 +229,10 @@ fn handle(item: Queued) {
             Action::Answer {
                 request,
                 choice,
-                text,
+                texts,
             },
         ) => {
-            answer(request, Some(view), Some(Answered { choice, text }));
+            answer(request, Some(view), Some(Answered { choice, texts }));
         }
         Queued::Action(_, Action::Ping { .. }) => PINGS.set(PINGS.get() + 1),
         Queued::Action(view, Action::Run { command }) => {
@@ -607,7 +607,7 @@ mod tests {
             &Action::Answer {
                 request,
                 choice: 1,
-                text: None,
+                texts: Vec::new(),
             },
         );
         queue_from_swift(
@@ -615,7 +615,7 @@ mod tests {
             &Action::Answer {
                 request,
                 choice: 0,
-                text: None,
+                texts: Vec::new(),
             },
         );
         noctis_ui_view_closed(view.0);
@@ -644,7 +644,7 @@ mod tests {
             &Action::Answer {
                 request: kept,
                 choice: 0,
-                text: None,
+                texts: Vec::new(),
             },
         );
         drain();
@@ -665,7 +665,7 @@ mod tests {
             &Action::Answer {
                 request,
                 choice: 0,
-                text: None,
+                texts: Vec::new(),
             },
         );
         drain();
@@ -675,7 +675,7 @@ mod tests {
             &Action::Answer {
                 request,
                 choice: 1,
-                text: None,
+                texts: Vec::new(),
             },
         );
         drain();
@@ -707,7 +707,7 @@ mod tests {
             &Action::Answer {
                 request: withdrawn,
                 choice: 0,
-                text: None,
+                texts: Vec::new(),
             },
         );
         close_view(view);
@@ -717,7 +717,7 @@ mod tests {
             &Action::Answer {
                 request: open,
                 choice: 0,
-                text: None,
+                texts: Vec::new(),
             },
         );
         drain();

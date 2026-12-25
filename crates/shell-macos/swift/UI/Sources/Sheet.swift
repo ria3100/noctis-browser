@@ -23,14 +23,14 @@ final class SheetModel: ObservableObject {
     let sheet: Sheet
     let rust: RustBridge
     @Published var checked = false
-    @Published var text: String
+    @Published var texts: [String]
     let icon: NSImage?
     private(set) var answered = false
 
     init(sheet: Sheet, rust: RustBridge) {
         self.sheet = sheet
         self.rust = rust
-        text = sheet.field ?? ""
+        texts = sheet.fields.map(\.text)
         icon = sheet.icon.flatMap { Data(base64Encoded: $0) }.flatMap { NSImage(data: $0) }
     }
 
@@ -38,7 +38,7 @@ final class SheetModel: ObservableObject {
     func press(_ choice: UInt32) {
         guard !answered, sheet.buttons.contains(where: { $0.choice == choice }) else { return }
         answered = true
-        rust.send(.answer(request: sheet.request, choice: choice + (checked ? checkedFlag : 0), text: sheet.field == nil ? nil : text))
+        rust.send(.answer(request: sheet.request, choice: choice + (checked ? checkedFlag : 0), texts: texts))
     }
 }
 
@@ -96,18 +96,24 @@ final class SheetWindow: NSPanel {
         model.press(model.sheet.keys.onEscape)
     }
 
-    /// Focus starts in the field, if the sheet has one.
+    /// Focus starts in the field Rust chose, if the sheet has fields.
     func focusField() {
-        guard model.sheet.field != nil, let field = Self.firstField(in: host) else { return }
-        initialFirstResponder = field
+        var fields: [NSTextField] = []
+        Self.collectFields(in: host, into: &fields)
+        let index = Int(model.sheet.focusField)
+        guard !model.sheet.fields.isEmpty, index < fields.count else { return }
+        initialFirstResponder = fields[index]
     }
 
-    private static func firstField(in view: NSView) -> NSTextField? {
-        if let field = view as? NSTextField, field.isEditable { return field }
-        for child in view.subviews {
-            if let found = firstField(in: child) { return found }
+    /// Editable fields in view order (top to bottom, as the sheet lays them out).
+    private static func collectFields(in view: NSView, into fields: inout [NSTextField]) {
+        if let field = view as? NSTextField, field.isEditable {
+            fields.append(field)
+            return
         }
-        return nil
+        for child in view.subviews {
+            collectFields(in: child, into: &fields)
+        }
     }
 }
 
@@ -147,8 +153,8 @@ struct SheetScreen: View {
             if !sheet.lines.isEmpty {
                 lines
             }
-            if sheet.field != nil {
-                InputField(sheet.title, text: $model.text)
+            ForEach(Array(sheet.fields.enumerated()), id: \.offset) { index, field in
+                InputField(field.label, text: $model.texts[index], placeholder: field.placeholder, secure: field.secure)
             }
             if let checkbox = sheet.checkbox {
                 Toggle(checkbox, isOn: $model.checked)
@@ -166,7 +172,7 @@ struct SheetScreen: View {
         }
         .padding(Spacing.section)
         .frame(width: SheetLayout.width, alignment: .leading)
-        .defaultFocus($focus, sheet.field == nil ? sheet.keys.focus : nil)
+        .defaultFocus($focus, sheet.fields.isEmpty ? sheet.keys.focus : nil)
     }
 
     /// Shown whole: the list scrolls with a visible scroll bar, and fades where more follows.

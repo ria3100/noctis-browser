@@ -19,10 +19,9 @@ use objc2::{
     AllocAnyThread, DefinedClass, MainThreadMarker, MainThreadOnly, define_class, msg_send, sel,
 };
 use objc2_app_kit::{
-    NSAlert, NSAlertFirstButtonReturn, NSBezierPath, NSButton, NSCellImagePosition, NSColor,
-    NSControl, NSEvent, NSFont, NSImage, NSImageScaling, NSLineBreakMode, NSMenu, NSResponder,
-    NSScrollView, NSSearchField, NSTextField, NSTrackingArea, NSTrackingAreaOptions, NSView,
-    NSVisualEffectView,
+    NSBezierPath, NSButton, NSCellImagePosition, NSColor, NSControl, NSEvent, NSFont, NSImage,
+    NSImageScaling, NSLineBreakMode, NSMenu, NSResponder, NSScrollView, NSSearchField, NSTextField,
+    NSTrackingArea, NSTrackingAreaOptions, NSView, NSVisualEffectView,
 };
 use objc2_foundation::{
     NSCalendar, NSDate, NSDateFormatter, NSDateFormatterStyle, NSObject, NSObjectProtocol, NSPoint,
@@ -529,55 +528,17 @@ impl NewTabPage {
         let Some(controller) = controller_for_view(self.view()) else {
             return;
         };
-        let mtm = self.mtm();
         let current = index.and_then(|i| shortcuts::list(&space).into_iter().nth(i));
-        let alert = NSAlert::new(mtm);
-        alert.setMessageText(&NSString::from_str(&if current.is_some() {
-            tr!("window-new-tab-page-edit-shortcut")
-        } else {
-            tr!("window-new-tab-page-add-shortcut")
-        }));
-        alert.addButtonWithTitle(&NSString::from_str(&tr!("window-new-tab-page-done")));
-        crate::ui::add_cancel_button(&alert, &tr!("window-new-tab-page-cancel"));
-        let accessory = flipped_view(mtm);
-        accessory.setFrame(NSRect::new(
-            NSPoint::new(0.0, 0.0),
-            NSSize::new(280.0, 58.0),
-        ));
-        let name = crate::ui::field::text_field(mtm, "");
-        name.setPlaceholderString(Some(&NSString::from_str(&tr!("window-new-tab-page-name"))));
-        name.setFrame(NSRect::new(
-            NSPoint::new(0.0, 0.0),
-            NSSize::new(280.0, 24.0),
-        ));
-        let address = crate::ui::field::text_field(mtm, "");
-        address.setPlaceholderString(Some(&NSString::from_str(&tr!("window-new-tab-page-url"))));
-        address.setFrame(NSRect::new(
-            NSPoint::new(0.0, 32.0),
-            NSSize::new(280.0, 24.0),
-        ));
-        if let Some(current) = &current {
-            name.setStringValue(&NSString::from_str(&current.title));
-            address.setStringValue(&NSString::from_str(&current.url));
-        }
-        accessory.addSubview(&name);
-        accessory.addSubview(&address);
-        alert.setAccessoryView(Some(&accessory));
-        alert
-            .window()
-            .setInitialFirstResponder(Some(if current.is_some() { &name } else { &address }));
-        controller.present_alert_sheet(&alert, move |response| {
-            if response != NSAlertFirstButtonReturn {
-                return;
-            }
-            let Some(url) = noctis_core::resolve_location(
-                &address.stringValue().to_string(),
-                crate::window::search_engine(),
-            )
-            .filter(|u| matches!(u.scheme(), "http" | "https")) else {
+        let confirmation = shortcut_confirmation(current.as_ref().map(|c| (&*c.title, &*c.url)));
+        controller.confirm(&confirmation, move |reply| {
+            let [title, address] = reply.texts.as_slice() else {
                 return;
             };
-            let title = name.stringValue().to_string();
+            let Some(url) = noctis_core::resolve_location(address, crate::window::search_engine())
+                .filter(|u| matches!(u.scheme(), "http" | "https"))
+            else {
+                return;
+            };
             let title = match title.trim() {
                 "" => url
                     .host_str()
@@ -941,5 +902,45 @@ impl WindowController {
 pub(crate) fn shortcuts_changed() {
     for controller in all_controllers() {
         controller.refresh_new_tab_page();
+    }
+}
+
+/// Adding a shortcut, or editing `current` (its title and address). Focus starts in the name
+/// when editing and in the address when adding.
+fn shortcut_confirmation(current: Option<(&str, &str)>) -> crate::sheet::Confirmation {
+    let (title, url) = current.unwrap_or_default();
+    crate::sheet::Confirmation::new(
+        crate::sheet::Kind::Plain,
+        if current.is_some() {
+            tr!("window-new-tab-page-edit-shortcut")
+        } else {
+            tr!("window-new-tab-page-add-shortcut")
+        },
+        tr!("window-new-tab-page-done"),
+        tr!("window-new-tab-page-cancel"),
+    )
+    .field(
+        tr!("window-new-tab-page-name"),
+        title.to_owned(),
+        tr!("window-new-tab-page-name"),
+    )
+    .field(
+        tr!("window-new-tab-page-url"),
+        url.to_owned(),
+        tr!("window-new-tab-page-url"),
+    )
+    .focus_field(usize::from(current.is_none()))
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn shortcuts_start_in_the_address_when_added_and_the_name_when_edited() {
+        let added = super::shortcut_confirmation(None);
+        assert_eq!(added.fields.len(), 2);
+        assert_eq!(added.focus_field, 1);
+        let edited = super::shortcut_confirmation(Some(("Docs", "https://docs.example.com/")));
+        assert_eq!(edited.fields[1].text, "https://docs.example.com/");
+        assert_eq!(edited.focus_field, 0);
     }
 }

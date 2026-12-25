@@ -10,6 +10,7 @@ public struct InputField: View {
     let label: String
     @Binding var text: String
     let placeholder: String
+    let secure: Bool
     let error: String?
     let onSubmit: () -> Void
     let onEndEditing: () -> Void
@@ -20,13 +21,15 @@ public struct InputField: View {
     /// - Parameters:
     ///   - label: What VoiceOver reads; the visible label is the form row's.
     ///   - placeholder: Describes the content, not an instruction.
+    ///   - secure: Hides the text (passwords).
     ///   - error: What to change, shown below the field.
     /// - Parameter onEndEditing: Called when the field loses focus, for fields that save then
     ///   (form fields) as well as on Return.
-    public init(_ label: String, text: Binding<String>, placeholder: String = "", error: String? = nil, onSubmit: @escaping () -> Void = {}, onEndEditing: @escaping () -> Void = {}) {
+    public init(_ label: String, text: Binding<String>, placeholder: String = "", secure: Bool = false, error: String? = nil, onSubmit: @escaping () -> Void = {}, onEndEditing: @escaping () -> Void = {}) {
         self.label = label
         _text = text
         self.placeholder = placeholder
+        self.secure = secure
         self.error = error
         self.onSubmit = onSubmit
         self.onEndEditing = onEndEditing
@@ -40,6 +43,7 @@ public struct InputField: View {
                 text: $text,
                 label: label,
                 placeholder: placeholder,
+                secure: secure,
                 onCommand: { selector in
                     guard selector == #selector(NSResponder.insertNewline(_:)) else { return false }
                     onSubmit()

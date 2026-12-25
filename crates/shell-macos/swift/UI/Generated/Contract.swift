@@ -500,6 +500,20 @@ nonisolated public struct SheetButton: Codable, Hashable, Sendable {
     }
 }
 
+nonisolated public struct SheetField: Codable, Hashable, Sendable {
+    public var label: String
+    public var text: String
+    public var placeholder: String
+    public var secure: Bool
+
+    public init(label: String, text: String, placeholder: String, secure: Bool) {
+        self.label = label
+        self.text = text
+        self.placeholder = placeholder
+        self.secure = secure
+    }
+}
+
 nonisolated public struct SheetKeys: Codable, Hashable, Sendable {
     public var onReturn: UInt32?
     public var onEscape: UInt32
@@ -521,10 +535,11 @@ nonisolated public struct Sheet: Codable, Hashable, Sendable {
     public var buttons: [SheetButton]
     public var keys: SheetKeys
     public var checkbox: String?
-    public var field: String?
+    public var fields: [SheetField]
+    public var focusField: UInt32
     public var icon: String?
 
-    public init(request: UInt64, title: String, message: String, lines: [String], code: Bool, buttons: [SheetButton], keys: SheetKeys, checkbox: String?, field: String?, icon: String?) {
+    public init(request: UInt64, title: String, message: String, lines: [String], code: Bool, buttons: [SheetButton], keys: SheetKeys, checkbox: String?, fields: [SheetField], focusField: UInt32, icon: String?) {
         self.request = request
         self.title = title
         self.message = message
@@ -533,7 +548,8 @@ nonisolated public struct Sheet: Codable, Hashable, Sendable {
         self.buttons = buttons
         self.keys = keys
         self.checkbox = checkbox
-        self.field = field
+        self.fields = fields
+        self.focusField = focusField
         self.icon = icon
     }
 }
@@ -1724,11 +1740,11 @@ nonisolated public enum Action: Codable, Hashable, Sendable {
     case library(action: LibraryAction)
     case newTab(action: NewTabAction)
     case run(command: Command)
-    case answer(request: UInt64, choice: UInt32, text: String?)
+    case answer(request: UInt64, choice: UInt32, texts: [String])
     case ping(sequence: UInt64)
 
     private enum CodingKeys: String, CodingKey {
-        case type, action, choice, client, code, command, deny, domain, engine, family, host, id, key, limited, megabytes, minutes, name, on, origin, pane, path, permission, points, profile, request, sequence, source, space, text, theme, zoom
+        case type, action, choice, client, code, command, deny, domain, engine, family, host, id, key, limited, megabytes, minutes, name, on, origin, pane, path, permission, points, profile, request, sequence, source, space, texts, theme, zoom
     }
 
     public init(from decoder: any Decoder) throws {
@@ -1867,7 +1883,7 @@ nonisolated public enum Action: Codable, Hashable, Sendable {
         case "run":
             self = .run(command: try container.decode(Command.self, forKey: .command))
         case "answer":
-            self = .answer(request: try container.decode(UInt64.self, forKey: .request), choice: try container.decode(UInt32.self, forKey: .choice), text: try container.decodeIfPresent(String.self, forKey: .text))
+            self = .answer(request: try container.decode(UInt64.self, forKey: .request), choice: try container.decode(UInt32.self, forKey: .choice), texts: try container.decode([String].self, forKey: .texts))
         case "ping":
             self = .ping(sequence: try container.decode(UInt64.self, forKey: .sequence))
         case let other:
@@ -2072,11 +2088,11 @@ nonisolated public enum Action: Codable, Hashable, Sendable {
         case let .run(command):
             try container.encode("run", forKey: .type)
             try container.encode(command, forKey: .command)
-        case let .answer(request, choice, text):
+        case let .answer(request, choice, texts):
             try container.encode("answer", forKey: .type)
             try container.encode(request, forKey: .request)
             try container.encode(choice, forKey: .choice)
-            try container.encodeIfPresent(text, forKey: .text)
+            try container.encode(texts, forKey: .texts)
         case let .ping(sequence):
             try container.encode("ping", forKey: .type)
             try container.encode(sequence, forKey: .sequence)

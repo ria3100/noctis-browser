@@ -15,21 +15,16 @@ use block2::RcBlock;
 use objc2::rc::{Retained, Weak};
 use objc2::runtime::Bool;
 use objc2::{DefinedClass, MainThreadOnly};
-use objc2_app_kit::{
-    NSAlert, NSAlertFirstButtonReturn, NSAlertStyle, NSControlStateValueOn, NSModalResponse,
-    NSModalResponseOK, NSOpenPanel, NSSecureTextField, NSStackView, NSTextField,
-    NSUserInterfaceLayoutOrientation, NSView, NSWindow,
-};
+use objc2_app_kit::{NSModalResponse, NSModalResponseOK, NSOpenPanel};
 use objc2_foundation::{
-    NSArray, NSPoint, NSRect, NSSize, NSString, NSURL, NSURLAuthenticationChallenge,
-    NSURLAuthenticationMethodDefault, NSURLAuthenticationMethodHTTPBasic,
-    NSURLAuthenticationMethodHTTPDigest, NSURLAuthenticationMethodNTLM, NSURLCredential,
-    NSURLCredentialPersistence, NSURLSessionAuthChallengeDisposition,
+    NSArray, NSString, NSURL, NSURLAuthenticationChallenge, NSURLAuthenticationMethodDefault,
+    NSURLAuthenticationMethodHTTPBasic, NSURLAuthenticationMethodHTTPDigest,
+    NSURLAuthenticationMethodNTLM, NSURLCredential, NSURLCredentialPersistence,
+    NSURLSessionAuthChallengeDisposition,
 };
 use objc2_web_kit::{WKFrameInfo, WKOpenPanelParameters, WKSecurityOrigin, WKWebView};
 
 use crate::sheet::{Confirmation, Kind};
-use crate::ui::tokens::spacing;
 use crate::window::WindowController;
 
 /// From this dialog of a page on, its sheet offers to stop the page's dialogs.
@@ -39,6 +34,29 @@ const REALM_MAX_CHARS: usize = 60;
 
 fn ns(text: &str) -> Retained<NSString> {
     NSString::from_str(text)
+}
+
+/// Signing in to `host` (shown on one line), with the user name `user` filled in when known, in
+/// which case focus starts in the password field.
+fn login_confirmation(host: &str, message: String, user: String) -> Confirmation {
+    let has_user = !user.is_empty();
+    Confirmation::new(
+        Kind::Plain,
+        tr!(
+            "privacy-login-title",
+            host = crate::ui::untrusted_line(host, HOST_MAX_CHARS)
+        ),
+        tr!("privacy-login"),
+        tr!("privacy-cancel"),
+    )
+    .message(message)
+    .field(
+        tr!("privacy-login-user-name"),
+        user,
+        tr!("privacy-login-user-name"),
+    )
+    .secure_field(tr!("privacy-login-password"), tr!("privacy-login-password"))
+    .focus_field(usize::from(has_user))
 }
 
 /// A page's alert, confirm or prompt, with WebKit's completion handler.
@@ -418,7 +436,7 @@ impl WindowController {
             }
             // An alert has only OK, which answers it like a confirmed dialog.
             let ok = reply.confirmed || answered.info.kind == DialogKind::Alert;
-            let text = reply.text.map(|t| ns(&t));
+            let text = reply.text().map(ns);
             answered.answer(ok, text, SheetAction::Leave);
         });
         // Closed already when there is no window to show it on.
@@ -508,37 +526,10 @@ impl WindowController {
             return;
         }
 
-        let mtm = self.mtm();
-        let user = NSTextField::textFieldWithString(
-            &challenge
-                .proposedCredential()
-                .and_then(|c| c.user())
-                .unwrap_or_else(|| ns("")),
-            mtm,
-        );
-        user.setPlaceholderString(Some(&ns(&tr!("privacy-login-user-name"))));
-        let password: Retained<NSSecureTextField> = NSSecureTextField::new(mtm);
-        password.setPlaceholderString(Some(&ns(&tr!("privacy-login-password"))));
-        for field in [&*user, &**password] {
-            field
-                .widthAnchor()
-                .constraintEqualToConstant(260.0)
-                .setActive(true);
-        }
-        let fields = NSStackView::stackViewWithViews(
-            &NSArray::from_retained_slice(&[
-                Retained::into_super(Retained::into_super(user.clone())),
-                Retained::into_super(Retained::into_super(Retained::into_super(password.clone()))),
-            ]),
-            mtm,
-        );
-        fields.setOrientation(NSUserInterfaceLayoutOrientation::Vertical);
-        fields.setSpacing(spacing::STANDARD);
-        fields.setFrame(NSRect::new(
-            NSPoint::new(0.0, 0.0),
-            NSSize::new(260.0, 56.0),
-        ));
-
+        let user = challenge
+            .proposedCredential()
+            .and_then(|c| c.user())
+            .map_or_else(String::new, |u| u.to_string());
         let host = space.host().to_string();
         let mut message = tr!("privacy-login-required");
         if challenge.previousFailureCount() > 0 {
@@ -558,36 +549,21 @@ impl WindowController {
             message.push_str("\n\n");
             message.push_str(&tr!("privacy-login-server-text", text = realm));
         }
-        // The password field when a user name is filled in.
-        let focus: &NSView = if user.stringValue().length() == 0 {
-            &user
-        } else {
-            &password
-        };
-        let user_for_handler = user.clone();
-        let password_for_handler = password.clone();
-        self.alert_sheet_titled(
-            &tr!("privacy-login-title", host = host),
-            &message,
-            &[tr!("privacy-login"), tr!("privacy-cancel")],
-            Some((&fields, focus)),
-            None,
-            move |ok| {
-                if ok {
-                    let credential = NSURLCredential::credentialWithUser_password_persistence(
-                        &user_for_handler.stringValue(),
-                        &password_for_handler.stringValue(),
-                        NSURLCredentialPersistence::ForSession,
-                    );
-                    done.call((
-                        NSURLSessionAuthChallengeDisposition::UseCredential,
-                        Retained::as_ptr(&credential).cast_mut(),
-                    ));
-                } else {
-                    login_cancelled(&done);
-                }
-            },
-        );
+        self.confirm(&login_confirmation(&host, message, user), move |reply| {
+            if let [user, password] = reply.texts.as_slice() {
+                let credential = NSURLCredential::credentialWithUser_password_persistence(
+                    &ns(user),
+                    &ns(password),
+                    NSURLCredentialPersistence::ForSession,
+                );
+                done.call((
+                    NSURLSessionAuthChallengeDisposition::UseCredential,
+                    Retained::as_ptr(&credential).cast_mut(),
+                ));
+            } else {
+                login_cancelled(&done);
+            }
+        });
     }
 
     /// Asks permission for camera, microphone, location, etc. Always calls `done(granted)` once.
@@ -619,56 +595,6 @@ impl WindowController {
         self.confirm(&notification_confirmation(&host), move |reply| {
             done(reply.confirmed);
         });
-    }
-
-    /// Shows an NSAlert sheet titled `title`; `accessory` is the accessory view and the view to
-    /// focus.
-    /// With `stop`, a checkbox offers to stop the page's dialogs and `stop` runs when it is checked.
-    /// Returns the sheet.
-    fn alert_sheet_titled(
-        &self,
-        title: &str,
-        message: &str,
-        buttons: &[impl AsRef<str>],
-        accessory: Option<(&NSView, &NSView)>,
-        stop: Option<Box<dyn Fn()>>,
-        on_close: impl Fn(bool) + 'static,
-    ) -> Retained<NSWindow> {
-        let alert = NSAlert::new(self.mtm());
-        alert.setAlertStyle(NSAlertStyle::Informational);
-        alert.setMessageText(&ns(title));
-        alert.setInformativeText(&ns(message));
-        let mut added = Vec::new();
-        for (index, title) in buttons.iter().enumerate() {
-            let button = alert.addButtonWithTitle(&ns(title.as_ref()));
-            // Esc for the second button (Cancel / Deny); AppKit only assigns it for English "Cancel".
-            if index == 1 {
-                button.setKeyEquivalent(&ns("\u{1b}"));
-            }
-            added.push(button);
-        }
-        if let Some((accessory, focus)) = accessory {
-            alert.setAccessoryView(Some(accessory));
-            alert.layout();
-            alert.window().setInitialFirstResponder(Some(focus));
-        }
-        let stop_box = stop.as_ref().and_then(|_| {
-            alert.setShowsSuppressionButton(true);
-            let button = alert.suppressionButton()?;
-            button.setTitle(&ns(&tr!("privacy-page-dialog-stop")));
-            Some(button)
-        });
-        self.present_alert_sheet(&alert, move |response| {
-            if let Some(stop) = &stop
-                && stop_box
-                    .as_ref()
-                    .is_some_and(|b| b.state() == NSControlStateValueOn)
-            {
-                stop();
-            }
-            on_close(response == NSAlertFirstButtonReturn);
-        });
-        alert.window()
     }
 }
 
@@ -718,7 +644,11 @@ fn page_dialog_confirmation(info: &DialogInfo, offer_stop: bool) -> Confirmation
     }
     .message(info.message.clone());
     if info.kind == DialogKind::Prompt {
-        confirmation = confirmation.field(info.default_text.clone().unwrap_or_default());
+        confirmation = confirmation.field(
+            info.message.clone(),
+            info.default_text.clone().unwrap_or_default(),
+            String::new(),
+        );
     }
     if offer_stop {
         confirmation = confirmation.checkbox(tr!("privacy-page-dialog-stop"));
@@ -770,6 +700,23 @@ mod tests {
     use super::*;
 
     #[test]
+    fn sign_in_hides_the_password_and_starts_where_typing_is_needed() {
+        let empty = login_confirmation("intranet.example.com", String::new(), String::new());
+        assert!(
+            empty.title.contains("intranet.example.com"),
+            "{}",
+            empty.title
+        );
+        assert_eq!(empty.kind, Kind::Plain);
+        assert_eq!(empty.fields.len(), 2);
+        assert!(!empty.fields[0].secure && empty.fields[1].secure);
+        assert_eq!(empty.focus_field, 0);
+        let known = login_confirmation("intranet.example.com", String::new(), "ria".into());
+        assert_eq!(known.fields[0].text, "ria");
+        assert_eq!(known.focus_field, 1);
+    }
+
+    #[test]
     fn page_dialogs_name_the_frame_and_offer_to_stop_from_the_second() {
         let info = |kind| DialogInfo {
             id: 1,
@@ -782,12 +729,12 @@ mod tests {
         assert_eq!(alert.kind, Kind::Notice);
         assert!(alert.title.contains("forms.example.com"), "{}", alert.title);
         assert_eq!(alert.message, "Leave?\nChanges are lost.");
-        assert!(alert.checkbox.is_none() && alert.field.is_none());
+        assert!(alert.checkbox.is_none() && alert.fields.is_empty());
         let confirm = page_dialog_confirmation(&info(DialogKind::Confirm), true);
         assert_eq!(confirm.kind, Kind::Plain);
         assert_eq!(confirm.checkbox, Some(tr!("privacy-page-dialog-stop")));
         let prompt = page_dialog_confirmation(&info(DialogKind::Prompt), false);
-        assert_eq!(prompt.field.as_deref(), Some("draft"));
+        assert_eq!(prompt.fields[0].text, "draft");
     }
 
     #[test]

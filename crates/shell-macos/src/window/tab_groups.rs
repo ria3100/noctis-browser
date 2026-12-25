@@ -12,9 +12,8 @@ use std::collections::HashMap;
 use objc2::rc::Retained;
 use objc2::{DefinedClass, MainThreadOnly, Message, define_class, msg_send, sel};
 use objc2_app_kit::{
-    NSAlert, NSBox, NSBoxType, NSColor, NSEvent, NSImageView, NSLineBreakMode, NSMenu, NSMenuItem,
-    NSModalResponse, NSModalResponseOK, NSResponder, NSStackView, NSTextField, NSTitlePosition,
-    NSView,
+    NSBox, NSBoxType, NSColor, NSEvent, NSImageView, NSLineBreakMode, NSMenu, NSMenuItem,
+    NSResponder, NSStackView, NSTextField, NSTitlePosition, NSView,
 };
 use objc2_foundation::{NSObject, NSPoint, NSSize, NSString};
 
@@ -31,8 +30,6 @@ const FOLDERS_VERSION: u32 = 1;
 /// Folder header height, also used as the indent of tabs in a folder.
 pub(crate) const FOLDER_HEADER_HEIGHT: f64 = 28.0;
 pub(crate) const FOLDER_INDENT: f64 = spacing::LARGE;
-
-const NAME_FIELD_WIDTH: f64 = 260.0;
 
 #[derive(Clone)]
 pub(crate) struct Folder {
@@ -243,22 +240,15 @@ impl WindowController {
     }
 
     fn ask_folder_name(&self, message: &str, initial: &str, on_name: impl Fn(String) + 'static) {
-        let mtm = self.mtm();
-        let alert = NSAlert::new(mtm);
-        alert.setMessageText(&NSString::from_str(message));
-        let field = crate::ui::field::text_field(mtm, initial);
-        field.setFrameSize(NSSize::new(NAME_FIELD_WIDTH, 22.0));
-        alert.setAccessoryView(Some(&field));
-        alert.addButtonWithTitle(&NSString::from_str(&tr!("sidebar-ok")));
-        crate::ui::add_cancel_button(&alert, &tr!("sidebar-cancel"));
-        alert.window().setInitialFirstResponder(Some(&field));
-        self.present_alert_sheet(&alert, move |response: NSModalResponse| {
-            // The first button (OK) returns NSAlertFirstButtonReturn (1000).
-            if response != 1000 && response != NSModalResponseOK {
-                return;
-            }
-            let name = field.stringValue().to_string();
-            let name = name.trim();
+        let confirmation = crate::sheet::Confirmation::new(
+            crate::sheet::Kind::Plain,
+            message.to_owned(),
+            tr!("sidebar-ok"),
+            tr!("sidebar-cancel"),
+        )
+        .field(message.to_owned(), initial.to_owned(), String::new());
+        self.confirm(&confirmation, move |reply| {
+            let name = reply.text().map_or("", str::trim);
             if !name.is_empty() {
                 on_name(name.to_owned());
             }

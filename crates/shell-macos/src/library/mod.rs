@@ -15,19 +15,17 @@ use crate::ui::tokens::{color, spacing};
 use std::cell::{Cell, OnceCell, RefCell};
 use std::collections::HashMap;
 
-use block2::RcBlock;
 use noctis_storage::Storage;
 use objc2::rc::Retained;
 use objc2::runtime::{AnyObject, ProtocolObject, Sel};
 use objc2::{DefinedClass, MainThreadMarker, MainThreadOnly, Message, define_class, msg_send, sel};
 use objc2_app_kit::{
-    NSAlert, NSAutoresizingMaskOptions, NSBezelStyle, NSButton, NSControlStateValueOn,
-    NSControlTextEditingDelegate, NSFont, NSLineBreakMode, NSMenu, NSMenuItem, NSModalResponse,
-    NSPasteboard, NSPasteboardTypeString, NSPopUpButton, NSScrollView, NSSearchField,
-    NSTableColumn, NSTableView, NSTableViewDataSource, NSTableViewDelegate, NSTableViewStyle,
-    NSTextField, NSUserInterfaceItemIdentification, NSView, NSViewBoundsDidChangeNotification,
-    NSWindow, NSWindowDidChangeOcclusionStateNotification, NSWindowOcclusionState,
-    NSWindowStyleMask,
+    NSAutoresizingMaskOptions, NSBezelStyle, NSButton, NSControlStateValueOn,
+    NSControlTextEditingDelegate, NSFont, NSLineBreakMode, NSMenu, NSMenuItem, NSPasteboard,
+    NSPasteboardTypeString, NSPopUpButton, NSScrollView, NSSearchField, NSTableColumn, NSTableView,
+    NSTableViewDataSource, NSTableViewDelegate, NSTableViewStyle, NSTextField,
+    NSUserInterfaceItemIdentification, NSView, NSViewBoundsDidChangeNotification, NSWindow,
+    NSWindowDidChangeOcclusionStateNotification, NSWindowOcclusionState, NSWindowStyleMask,
 };
 use objc2_foundation::{
     NSCalendar, NSDate, NSDateFormatter, NSDateFormatterStyle, NSIndexSet, NSInteger, NSLocale,
@@ -557,25 +555,21 @@ impl LibraryWindow {
             return;
         };
         let url = url.to_owned();
-        let mtm = self.mtm();
-        let alert = NSAlert::new(mtm);
-        alert.setMessageText(&NSString::from_str(&tr!("library-rename-bookmark")));
-        let field = NSTextField::textFieldWithString(&NSString::from_str(&title), mtm);
-        field.setFrameSize(NSSize::new(280.0, 22.0));
-        alert.setAccessoryView(Some(&field));
-        alert.addButtonWithTitle(&NSString::from_str(&tr!("library-rename")));
-        crate::ui::add_cancel_button(&alert, &tr!("library-cancel"));
-        alert.window().setInitialFirstResponder(Some(&field));
+        let confirmation = crate::sheet::Confirmation::new(
+            crate::sheet::Kind::Plain,
+            tr!("library-rename-bookmark"),
+            tr!("library-rename"),
+            tr!("library-cancel"),
+        )
+        .field(tr!("library-rename-bookmark"), title, String::new());
         let this = self.retain();
-        let handler = RcBlock::new(move |response: NSModalResponse| {
-            if response != 1000 {
+        crate::sheet::present(Some(window), &confirmation, move |reply| {
+            let Some(title) = reply.text() else {
                 return;
-            }
-            let title = field.stringValue().to_string();
+            };
             this.with_library(|s| s.add_bookmark(&url, title.trim(), now()));
             bookmarks_changed();
         });
-        alert.beginSheetModalForWindow_completionHandler(window, Some(&handler));
     }
 
     /// Opens Clear Browsing Data with History checked.
