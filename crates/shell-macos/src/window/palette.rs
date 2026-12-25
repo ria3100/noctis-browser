@@ -89,6 +89,11 @@ impl Scope {
         }
     }
 
+    /// The scope that applies: `>` is plain text where no terminal can be opened.
+    fn available(scope: Option<Self>, terminal: bool) -> Option<Self> {
+        scope.filter(|s| *s != Self::Terminal || terminal)
+    }
+
     fn symbol(self) -> &'static str {
         match self {
             Self::Commands => "command",
@@ -340,7 +345,7 @@ impl Palette {
         let query = query.trim();
         let (scope, _) = Scope::parse(query);
         let terminal = self.owner().is_some_and(|o| o.can_open_terminal());
-        let scope = scope.filter(|s| *s != Scope::Terminal || terminal);
+        let scope = Scope::available(scope, terminal);
         if let Some(icon) = self.ivars().icon.get() {
             let symbol = scope.map_or("magnifyingglass", Scope::symbol);
             icon.setImage(symbol_image(symbol, &tr!("window-search")).as_deref());
@@ -404,7 +409,7 @@ impl Palette {
         }
         if let Some(owner) = owner
             .as_ref()
-            .filter(|o| !o.is_private() && o.active_web_view().is_some())
+            .filter(|o| offers_ask(o.is_private(), o.active_web_view().is_some()))
         {
             let (known, agent) = owner.page_agent();
             trailing.push(Entry {
@@ -419,9 +424,7 @@ impl Palette {
                 action: Action::Ask(query.to_owned()),
             });
         }
-        entries.truncate(MAX_ROWS.saturating_sub(trailing.len()));
-        entries.extend(trailing);
-        entries
+        with_trailing(entries, trailing, MAX_ROWS)
     }
 
     /// Results after a scope character; `query` is the text after it.
@@ -697,6 +700,32 @@ impl Palette {
     }
 }
 
+/// Asking AI sends the page's content to an agent, which private windows never do.
+#[expect(
+    clippy::fn_params_excessive_bools,
+    reason = "two facts about the windows"
+)]
+fn offers_ask(private: bool, has_page: bool) -> bool {
+    !private && has_page
+}
+
+/// Whether a window lists the tabs of another: private tabs only from a private window, and the
+/// reverse.
+#[expect(
+    clippy::fn_params_excessive_bools,
+    reason = "two facts about the windows"
+)]
+fn lists_tabs_of(private: bool, other_private: bool) -> bool {
+    private == other_private
+}
+
+/// `entries` cut so that `trailing` stays within the `limit` rows shown.
+fn with_trailing<T>(mut entries: Vec<T>, trailing: Vec<T>, limit: usize) -> Vec<T> {
+    entries.truncate(limit.saturating_sub(trailing.len()));
+    entries.extend(trailing);
+    entries
+}
+
 /// Opens a page by the modifiers held: none for a new tab, ⇧ for the current tab, ⌥ for Split
 /// View, ⌘ for a preview.
 fn open_page(owner: &WindowController, url: &url::Url) {
@@ -730,7 +759,7 @@ fn tab_entries(query: &str, limit: usize, private: bool) -> Vec<Entry> {
     let spaces = crate::space::all();
     let mut entries = Vec::new();
     for controller in all_controllers() {
-        if controller.is_private() != private {
+        if !lists_tabs_of(private, controller.is_private()) {
             continue;
         }
         for (id, title, url, space) in controller.tab_summaries() {
@@ -836,7 +865,43 @@ impl WindowController {
 
 #[cfg(test)]
 mod tests {
-    use super::Scope;
+    use super::{Scope, lists_tabs_of, offers_ask, with_trailing};
+
+    #[test]
+    fn private_windows_never_offer_to_ask_ai() {
+        assert!(offers_ask(false, true));
+        assert!(!offers_ask(true, true));
+        assert!(!offers_ask(false, false), "no page to ask about");
+    }
+
+    #[test]
+    fn tabs_are_listed_only_between_windows_of_one_kind() {
+        assert!(lists_tabs_of(false, false));
+        assert!(lists_tabs_of(true, true));
+        assert!(
+            !lists_tabs_of(false, true),
+            "a private tab in a normal window"
+        );
+        assert!(
+            !lists_tabs_of(true, false),
+            "a normal tab in a private window"
+        );
+    }
+
+    #[test]
+    fn the_terminal_scope_needs_a_terminal() {
+        let terminal = Some(Scope::Terminal);
+        assert_eq!(Scope::available(terminal, true), terminal);
+        assert_eq!(Scope::available(terminal, false), None);
+        let tabs = Some(Scope::Tabs);
+        assert_eq!(Scope::available(tabs, false), tabs);
+    }
+
+    #[test]
+    fn trailing_rows_stay_in_the_rows_shown() {
+        assert_eq!(with_trailing(vec![1, 2, 3, 4], vec![8, 9], 4), [1, 2, 8, 9]);
+        assert_eq!(with_trailing(vec![1], vec![8, 9], 4), [1, 8, 9]);
+    }
 
     #[test]
     fn parses_scope_characters() {

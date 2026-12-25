@@ -69,6 +69,39 @@ pub(crate) fn install() {
     MONITOR.with_borrow_mut(|m| *m = monitor);
 }
 
+/// ⌃ without ⌘ or ⌥ (with or without ⇧).
+fn is_switch_chord(flags: NSEventModifierFlags) -> bool {
+    let other = NSEventModifierFlags::Command | NSEventModifierFlags::Option;
+    flags.contains(NSEventModifierFlags::Control) && !flags.intersects(other)
+}
+
+/// A focused terminal gets ⌃⇥ itself.
+fn starts_with(in_terminal: bool) -> bool {
+    !in_terminal
+}
+
+/// Most recently used first.
+fn by_recent_use<Id, At: Ord + Copy>(mut tabs: Vec<(Id, At)>) -> Vec<Id> {
+    tabs.sort_by_key(|(_, last)| std::cmp::Reverse(*last));
+    tabs.into_iter().map(|(id, _)| id).collect()
+}
+
+/// The next selection, wrapping at both ends; `len` is not zero.
+fn stepped(index: usize, len: usize, backward: bool) -> usize {
+    if backward {
+        (index + len - 1) % len
+    } else {
+        (index + 1) % len
+    }
+}
+
+/// The first row shown when the list scrolls to keep `index` visible.
+fn first_shown(index: usize, len: usize) -> usize {
+    index
+        .saturating_sub(MAX_ROWS - 1)
+        .min(len.saturating_sub(MAX_ROWS))
+}
+
 /// Returns whether the event was used.
 fn handle(event: &NSEvent) -> bool {
     let flags = event.modifierFlags();
@@ -84,8 +117,7 @@ fn handle(event: &NSEvent) -> bool {
         finish(false);
         return true;
     }
-    let other = NSEventModifierFlags::Command | NSEventModifierFlags::Option;
-    if event.keyCode() != TAB_KEY_CODE || !control || flags.intersects(other) {
+    if event.keyCode() != TAB_KEY_CODE || !is_switch_chord(flags) {
         return false;
     }
     let backward = flags.contains(NSEventModifierFlags::Shift);
@@ -103,7 +135,7 @@ fn handle(event: &NSEvent) -> bool {
     let in_terminal = window
         .firstResponder()
         .is_some_and(|responder| responder.downcast_ref::<TerminalView>().is_some());
-    if in_terminal {
+    if !starts_with(in_terminal) {
         return false;
     }
     let Some(controller) = super::controller_for_window(&window) else {
@@ -113,7 +145,7 @@ fn handle(event: &NSEvent) -> bool {
 }
 
 fn start(controller: Retained<WindowController>, backward: bool) -> bool {
-    let mut tabs: Vec<(TabId, std::time::Instant)> = controller
+    let tabs: Vec<(TabId, std::time::Instant)> = controller
         .ivars()
         .tabs
         .borrow()
@@ -124,9 +156,9 @@ fn start(controller: Retained<WindowController>, backward: bool) -> bool {
     if tabs.len() < 2 {
         return false;
     }
-    tabs.sort_by_key(|(_, last)| std::cmp::Reverse(*last));
-    let order: Vec<TabId> = tabs.into_iter().map(|(id, _)| id).collect();
-    let index = if backward { order.len() - 1 } else { 1 };
+    let order = by_recent_use(tabs);
+    // From the current tab (the first), so a quick press goes to the one used before it.
+    let index = stepped(0, order.len(), backward);
     SWITCH.with_borrow_mut(|s| {
         *s = Some(Switch {
             controller,
@@ -142,12 +174,7 @@ fn start(controller: Retained<WindowController>, backward: bool) -> bool {
 fn step(backward: bool) {
     SWITCH.with_borrow_mut(|s| {
         if let Some(s) = s {
-            let len = s.order.len();
-            s.index = if backward {
-                (s.index + len - 1) % len
-            } else {
-                (s.index + 1) % len
-            };
+            s.index = stepped(s.index, s.order.len(), backward);
         }
     });
     show();
@@ -194,9 +221,7 @@ fn show() {
 
 fn make_list(controller: &WindowController, order: &[TabId], index: usize) -> Retained<NSView> {
     let mtm = controller.mtm();
-    let first = index
-        .saturating_sub(MAX_ROWS - 1)
-        .min(order.len().saturating_sub(MAX_ROWS));
+    let first = first_shown(index, order.len());
     let shown = &order[first..order.len().min(first + MAX_ROWS)];
     let rows = u32::try_from(shown.len()).unwrap_or(u32::MAX);
     let height = ROW_HEIGHT * f64::from(rows) + PADDING * 2.0;
@@ -301,4 +326,44 @@ fn make_row(
         a.constraintEqualToAnchor(&b).setActive(true);
     }
     Retained::into_super(row)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn tabs_are_ordered_by_recent_use_and_a_quick_press_goes_back() {
+        let order = by_recent_use(vec![('a', 1), ('b', 3), ('c', 2)]);
+        assert_eq!(order, ['b', 'c', 'a']);
+        assert_eq!(order[stepped(0, order.len(), false)], 'c');
+        assert_eq!(order[stepped(0, order.len(), true)], 'a');
+    }
+
+    #[test]
+    fn the_selection_wraps() {
+        assert_eq!(stepped(2, 3, false), 0);
+        assert_eq!(stepped(0, 3, true), 2);
+    }
+
+    #[test]
+    fn the_list_scrolls_past_the_rows_shown() {
+        assert_eq!(first_shown(0, 30), 0);
+        assert_eq!(first_shown(MAX_ROWS - 1, 30), 0);
+        assert_eq!(first_shown(MAX_ROWS, 30), 1);
+        assert_eq!(first_shown(29, 30), 30 - MAX_ROWS);
+        assert_eq!(first_shown(2, 3), 0);
+    }
+
+    #[test]
+    fn only_control_starts_a_switch_and_a_terminal_keeps_it() {
+        let control = NSEventModifierFlags::Control;
+        assert!(is_switch_chord(control));
+        assert!(is_switch_chord(control | NSEventModifierFlags::Shift));
+        assert!(!is_switch_chord(control | NSEventModifierFlags::Command));
+        assert!(!is_switch_chord(control | NSEventModifierFlags::Option));
+        assert!(!is_switch_chord(NSEventModifierFlags::Shift));
+        assert!(starts_with(false));
+        assert!(!starts_with(true));
+    }
 }
