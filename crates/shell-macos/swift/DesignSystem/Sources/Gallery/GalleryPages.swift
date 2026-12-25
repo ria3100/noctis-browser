@@ -394,6 +394,7 @@ private struct RowsPage: View {
             GallerySection("Long text", note: "Titles truncate at the end, details in the middle; the whole title is in the tooltip.") {
                 VStack(spacing: 0) {
                     ListRow("A page with a very long title that does not fit in the row at all", symbol: "globe", detail: "https://example.com/a/long/path", label: "A long title, https://example.com/a/long/path") {}
+                    ListRow("A recently closed page whose title is far too long to leave room for anything", symbol: "globe", detail: "12 minutes ago", label: "A long title, 12 minutes ago") {}
                     ListRow("Selected row", symbol: "clock", detail: "Yesterday", label: "Selected row, Yesterday", isSelected: true) {}
                     ListRow("日本語のタイトルが長いページの行の表示を確かめる", symbol: "star", detail: "3", label: "日本語のタイトル、3") {}
                 }

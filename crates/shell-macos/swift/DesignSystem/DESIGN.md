@@ -135,7 +135,7 @@ Every part has these states, each visible without color: normal; hover; pressed;
 | `FormLinkRow` | a row in a form card that opens something (a search result, a sub-page) | title, detail and a chevron; its text starts where `SettingsRow` text does |
 | `Toggle(…).formSwitch()` | an on/off setting in a form row | the track is `Fill.on` when on and `Fill.selected` when off, in the key window or not, so on reads at a glance without the accent; VoiceOver gets a standard switch; the row gives its name |
 | `HelpButton` (`Help`) | a longer explanation of a setting | a muted "?" after the name; tooltip and, when pressed, a popover `helpText` wide that Esc closes on its own; VoiceOver reads its label |
-| `ListRow` | a clickable row in a list | one button for VoiceOver, named with the title and the detail |
+| `ListRow` | a clickable row in a list; a detail that does not fit beside the title keeps up to a third of the row, and the title truncates | one button for VoiceOver, named with the title and the detail |
 | `FloatingList` | suggestions or results floating under the control they belong to | reading glass; see "Lists in floating parts" |
 | `Tile` | a page to open with one click, in a grid of shortcuts | the site's icon, else the title's first letter; `symbol:` for an add tile |
 | `EmptyState` | an empty list or page | what is missing, how to fill it, and the actions that do |

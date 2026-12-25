@@ -45,6 +45,13 @@ public struct ListRow: View {
         self.action = action
     }
 
+    private var titleText: some View {
+        Text(title)
+            .textRole(.body)
+            .lineLimit(1)
+            .truncationMode(.tail)
+    }
+
     public var body: some View {
         Button(action: action) {
             HStack(spacing: Spacing.standard) {
@@ -59,18 +66,17 @@ public struct ListRow: View {
                         .foregroundStyle(ColorRole.secondaryText)
                         .frame(width: Sizing.icon)
                 }
-                Text(title)
-                    .textRole(.body)
-                    .lineLimit(1)
-                    .truncationMode(.tail)
-                    .layoutPriority(1)
                 if let detail {
-                    Spacer(minLength: Spacing.standard)
-                    Text(detail)
-                        .textRole(.caption)
-                        .foregroundStyle(ColorRole.secondaryText)
-                        .lineLimit(1)
-                        .truncationMode(.middle)
+                    TitleAndDetail(spacing: Spacing.standard) {
+                        titleText
+                        Text(detail)
+                            .textRole(.caption)
+                            .foregroundStyle(ColorRole.secondaryText)
+                            .lineLimit(1)
+                            .truncationMode(.middle)
+                    }
+                } else {
+                    titleText
                 }
             }
             .padding(.horizontal, Spacing.standard)
@@ -80,5 +86,34 @@ public struct ListRow: View {
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(label)
         .accessibilityAddTraits(isSelected ? [.isButton, .isSelected] : .isButton)
+    }
+}
+
+/// A title at the leading edge and its detail at the trailing one. When both do not fit, the
+/// detail keeps up to a third of the width and the title takes the rest.
+private struct TitleAndDetail: Layout {
+    /// Between the two. Layout is measured off the main actor, so it is passed in.
+    let spacing: CGFloat
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        let sizes = subviews.map { $0.sizeThatFits(.unspecified) }
+        let ideal = sizes.reduce(spacing) { $0 + $1.width }
+        return CGSize(width: proposal.width ?? ideal, height: sizes.map(\.height).max() ?? 0)
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        guard subviews.count == 2 else { return }
+        let ideal = subviews.map { $0.sizeThatFits(.unspecified).width }
+        let available = max(bounds.width - spacing, 0)
+        let title = max(min(ideal[0], available - min(ideal[1], bounds.width / 3)), 0)
+        let detail = max(min(ideal[1], available - title), 0)
+        subviews[0].place(
+            at: CGPoint(x: bounds.minX, y: bounds.midY), anchor: .leading,
+            proposal: ProposedViewSize(width: title, height: bounds.height)
+        )
+        subviews[1].place(
+            at: CGPoint(x: bounds.maxX, y: bounds.midY), anchor: .trailing,
+            proposal: ProposedViewSize(width: detail, height: bounds.height)
+        )
     }
 }
