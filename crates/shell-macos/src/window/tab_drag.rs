@@ -29,9 +29,11 @@ use objc2_app_kit::{NSAnimationContext, NSBox, NSBoxType, NSEvent, NSImage, NSIm
 use objc2_foundation::{NSPoint, NSRect, NSSize};
 
 use crate::app::save_all_sessions;
+use crate::swift_ui::contract::SidebarDrop;
 use crate::ui::animation_duration;
 use crate::ui::tokens::{color, fill, motion, radius};
 use crate::window::sidebar::{TAB_ROW_HEIGHT, TabRowView};
+use crate::window::sidebar_swift::tab_key;
 use crate::window::{TabId, WindowController};
 
 #[derive(Clone, PartialEq, Debug)]
@@ -384,15 +386,15 @@ impl WindowController {
         {
             let mut tabs = self.ivars().tabs.borrow_mut();
             let mut rows = self.ivars().tab_rows.borrow_mut();
-            if from == to
-                || from.max(to) >= rows.len()
-                || tabs.get(to).map(|t| t.id) != Some(partner)
-            {
+            if from == to || tabs.get(to).map(|t| t.id) != Some(partner) {
                 return false;
             }
             // Each keeps the place and section of the other.
             tabs.swap(id, partner);
-            rows.swap(from, to);
+            // The Swift list has no rows here.
+            if from.max(to) < rows.len() {
+                rows.swap(from, to);
+            }
         }
         self.ivars().split.set(Some((right, left)));
         self.layout_content();
@@ -403,6 +405,12 @@ impl WindowController {
 
     /// Shows or hides the page edge highlight for the cursor. Returns whether it is over an edge.
     fn track_page_edge(&self, event: &NSEvent) -> bool {
+        self.track_page_edge_at(event.locationInWindow())
+    }
+
+    /// Shows or hides the page edge highlight for `point` in the window. Returns whether it is
+    /// over an edge.
+    fn track_page_edge_at(&self, point: NSPoint) -> bool {
         let Some(container) = self.ivars().container.get() else {
             return false;
         };
@@ -410,7 +418,7 @@ impl WindowController {
         let Some(drag) = guard.as_mut() else {
             return false;
         };
-        let point = container.convertPoint_fromView(event.locationInWindow(), None);
+        let point = container.convertPoint_fromView(point, None);
         let size = container.bounds().size;
         let inside = point.y >= 0.0 && point.y <= size.height && point.x <= size.width;
         let usable = drag
@@ -450,22 +458,124 @@ impl WindowController {
         on_right.is_some()
     }
 
+    /// Dropped on a page edge: Split View with the tab shown before the drag. Returns whether it
+    /// was.
+    fn split_at_page_edge(&self, drag: &mut TabDrag) -> bool {
+        let (Some((right, highlight)), Some(previous)) = (drag.edge.take(), drag.previous) else {
+            return false;
+        };
+        highlight.removeFromSuperview();
+        let pair = if right {
+            (previous, drag.id)
+        } else {
+            (drag.id, previous)
+        };
+        self.ivars().split.set(Some(pair));
+        self.activate_tab(drag.id);
+        self.refresh_tab_list();
+        true
+    }
+
+    /// A press on a tab in the Swift list: it may become a drag, which pairs with the tab shown
+    /// before it on a page edge.
+    pub(crate) fn press_swift_tab(&self, id: TabId) {
+        self.ivars().tab_drag.replace(Some(TabDrag {
+            id,
+            start_y: 0.0,
+            snapshot: None,
+            grab_offset: 0.0,
+            merge: None,
+            previous: self.active_tab().filter(|active| *active != id),
+            edge: None,
+        }));
+        self.activate_tab(id);
+    }
+
+    /// Moves a tab dragged in the Swift list, after checking the target is one the drag allows.
+    pub(crate) fn move_swift_dragged_tab(&self, id: TabId, target: &SidebarDrop) {
+        let target = {
+            let tabs = self.ivars().tabs.borrow();
+            let Some(from) = tabs.iter().position(|t| t.id == id) else {
+                return;
+            };
+            let Some(dragged) = tabs.get(from) else {
+                return;
+            };
+            let target = match target {
+                SidebarDrop::Row { id: other } => {
+                    let index = tabs
+                        .iter()
+                        .position(|t| tab_key(t.id) == *other)
+                        .filter(|index| *index != from);
+                    index
+                        .and_then(|index| tabs.get(index).map(|other| (index, other)))
+                        .filter(|(_, other)| {
+                            other.scope == dragged.scope && other.pinned == dragged.pinned
+                        })
+                        .map(|(index, _)| DropTarget::Row(index))
+                }
+                SidebarDrop::Folder { folder } => dragged
+                    .scope
+                    .space()
+                    .filter(|space| {
+                        !dragged.pinned
+                            && super::tab_groups::folders(Some(space))
+                                .iter()
+                                .any(|f| f.id == *folder)
+                    })
+                    .map(|_| DropTarget::Folder(folder.clone())),
+                SidebarDrop::End => (!dragged.pinned).then_some(DropTarget::End),
+            };
+            target.map(|target| (from, target))
+        };
+        if let Some((from, target)) = target
+            && self.move_dragged_tab(id, from, &target)
+        {
+            self.refresh_tab_list();
+        }
+    }
+
+    /// The tab dragged in the Swift list is outside it, at `point` in the window.
+    pub(crate) fn drag_swift_tab_outside(&self, id: TabId, point: NSPoint) {
+        if self
+            .ivars()
+            .tab_drag
+            .borrow()
+            .as_ref()
+            .is_some_and(|d| d.id == id)
+        {
+            self.track_page_edge_at(point);
+        }
+    }
+
+    /// Ends a drag in the Swift list: on a page edge or onto another row's middle it forms a Split
+    /// View.
+    pub(crate) fn drop_swift_tab(&self, id: TabId, merge: Option<TabId>, outside: Option<NSPoint>) {
+        if let Some(point) = outside {
+            self.drag_swift_tab_outside(id, point);
+        }
+        let Some(mut drag) = self.ivars().tab_drag.replace(None).filter(|d| d.id == id) else {
+            return;
+        };
+        if !(outside.is_some() && self.split_at_page_edge(&mut drag))
+            && let Some(target) = merge.filter(|target| self.can_pair(*target, id))
+        {
+            self.ivars().split.set(Some((target, id)));
+            self.activate_tab(id);
+            self.refresh_tab_list();
+        }
+        if let Some((_, highlight)) = drag.edge.take() {
+            highlight.removeFromSuperview();
+        }
+        save_all_sessions();
+    }
+
     pub(crate) fn end_tab_drag(&self) {
         let Some(mut drag) = self.ivars().tab_drag.replace(None) else {
             return;
         };
-        // Dropped on a page edge: Split View with the tab shown before the drag.
-        if let (Some((right, highlight)), Some(previous)) = (drag.edge.take(), drag.previous) {
-            highlight.removeFromSuperview();
+        if self.split_at_page_edge(&mut drag) {
             self.mark_merge_target(drag.merge.take(), false);
-            let pair = if right {
-                (previous, drag.id)
-            } else {
-                (drag.id, previous)
-            };
-            self.ivars().split.set(Some(pair));
-            self.activate_tab(drag.id);
-            self.refresh_tab_list();
         }
         // Dropped on a row's middle: Split View with that tab left, the dragged tab right.
         if let Some(target) = drag.merge {

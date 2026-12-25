@@ -887,7 +887,9 @@ contract! {
     /// A space header: `initial` is the name's first character, shown in the compact sidebar
     /// with `mark` beside it; `collapsible` when clicking collapses it (one of several spaces the
     /// all-spaces view lists); `current` names the current space of the all-spaces view in
-    /// brighter text; `dot` is the terminal dot beside the name; `gap` is the space above it.
+    /// brighter text; `dot` is the terminal dot beside the name; `gap` is the space above it;
+    /// `profile` is the profile it belongs to, among whose spaces a collapsible header can be
+    /// dragged.
     /// A group's `icon` is its first tab's favicon key. A tab's `split` is 1 for the left tab of
     /// the Split View pair, 2 for the right one, else 0. A New Tab row's `space` is empty for a
     /// private window's top row.
@@ -903,6 +905,7 @@ contract! {
             mark: SidebarDot,
             hidden: bool,
             gap: f64,
+            profile: String,
         },
         Folder { space: String, folder: String, name: String, collapsed: bool, hidden: bool },
         Group {
@@ -954,6 +957,24 @@ contract! {
         NewTab { space: String },
         /// Opens the menu of `target` at `x`, `y` in the list (top-left origin).
         Menu { target: SidebarTarget, x: f64, y: f64 },
+        /// Moves the dragged tab to `target` while the drag goes on.
+        MoveTab { id: u64, target: SidebarDrop },
+        /// The dragged tab is outside the list, at `x`, `y` in the window (bottom-left origin):
+        /// over a page edge it can form a Split View with the tab shown before the drag.
+        DragTabOutside { id: u64, x: f64, y: f64 },
+        /// The drag ended: `merge` (0 for none) is the row it was dropped onto the middle of;
+        /// `outside` says it ended outside the list, at `x`, `y` in the window.
+        DropTab { id: u64, merge: u64, outside: bool, x: f64, y: f64 },
+        /// Moves `space` to `position` among its profile's spaces, if they are still `order`.
+        MoveSpace { space: String, position: u32, order: Vec<String> },
+    }
+
+    /// Where a dragged tab moves: before or after another tab's row (whichever side it came from),
+    /// to the top of a folder, or to the end of its space.
+    enum SidebarDrop {
+        Row { id: u64 },
+        Folder { folder: String },
+        End,
     }
 
     /// What the user did in a Swift screen.

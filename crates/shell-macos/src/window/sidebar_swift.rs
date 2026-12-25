@@ -18,7 +18,7 @@ use super::sidebar::{SidebarSnapshot, TabRowContent};
 use super::snapshot::Change;
 use super::spaces::{ListView, first_character, gaps_after};
 use super::tab_activity::Dot;
-use super::{TabId, WindowController, tab_groups};
+use super::{TabId, WindowController, space_order, tab_groups};
 use crate::space::{self, SpaceId};
 use crate::swift_ui::contract::{
     Action, SidebarAction, SidebarDot, SidebarIcon, SidebarRow, SidebarTab, SidebarTabsChange,
@@ -198,6 +198,7 @@ impl WindowController {
                         hidden: *hidden,
                         gap: gaps[position],
                         name: space.name,
+                        profile: profile_key(id),
                     })
                 }
                 Row::Folder {
@@ -266,7 +267,7 @@ impl WindowController {
         match action {
             SidebarAction::SelectTab { id } => {
                 if let Some(id) = tab(id) {
-                    self.activate_tab(id);
+                    self.press_swift_tab(id);
                 }
             }
             SidebarAction::CloseTab { id } => {
@@ -302,6 +303,46 @@ impl WindowController {
             SidebarAction::Menu { target, x, y } => {
                 if let Some(menu) = self.sidebar_menu(target) {
                     self.pop_up_sidebar_menu(&menu, x, y);
+                }
+            }
+            SidebarAction::MoveTab { id, target } => {
+                if let Some(id) = tab(id) {
+                    self.move_swift_dragged_tab(id, &target);
+                }
+            }
+            SidebarAction::DragTabOutside { id, x, y } => {
+                if let Some(id) = tab(id) {
+                    self.drag_swift_tab_outside(id, NSPoint::new(x, y));
+                }
+            }
+            SidebarAction::DropTab {
+                id,
+                merge,
+                outside,
+                x,
+                y,
+            } => {
+                if let Some(id) = tab(id) {
+                    let merge = tab(merge).filter(|_| merge != 0);
+                    self.drop_swift_tab(id, merge, outside.then(|| NSPoint::new(x, y)));
+                }
+            }
+            SidebarAction::MoveSpace {
+                space,
+                position,
+                order,
+            } => {
+                let space = SpaceId::new(space);
+                let current: Option<Vec<String>> = space::profile_of(&space).map(|profile| {
+                    space::spaces_of(&profile)
+                        .iter()
+                        .map(|s| s.id.as_str().to_owned())
+                        .collect()
+                });
+                if current.as_ref() == Some(&order)
+                    && let Ok(position) = usize::try_from(position)
+                {
+                    space_order::move_space(&space, position);
                 }
             }
         }
@@ -400,7 +441,12 @@ fn swift_dot(dot: Dot) -> SidebarDot {
 }
 
 /// How Swift names a tab.
-fn tab_key(id: TabId) -> u64 {
+/// The ID of `space`'s profile, empty if it has none.
+fn profile_key(space: &SpaceId) -> String {
+    space::profile_of(space).map_or_else(String::new, |profile| profile.as_str().to_owned())
+}
+
+pub(super) fn tab_key(id: TabId) -> u64 {
     u64::try_from(id.tag()).unwrap_or(0)
 }
 

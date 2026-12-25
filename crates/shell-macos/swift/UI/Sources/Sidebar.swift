@@ -41,6 +41,19 @@ enum SidebarLayout {
     static let blinkMinOpacity: Double = 0.25
     /// A press on a space header that moves farther than this is not a click.
     static let clickSlop: CGFloat = 4
+    /// Vertical movement after which a press on a tab becomes a drag.
+    static let dragThreshold: CGFloat = 4
+    /// The dragged row's center this close to another row's center drops onto it (Split View).
+    static let mergeZone: CGFloat = tabRowHeight / 4
+    static let mergeBorderWidth: CGFloat = 2
+    /// Opacity of the header being dragged, left in its place, and of its copy while releasing
+    /// would cancel.
+    static let draggedHeaderOpacity: Double = 0.4
+    static let cancellingOpacity: Double = 0.4
+    static let markerHeight: CGFloat = 2
+    /// Releasing farther than this outside the list's scroll view cancels a header drag.
+    static let cancelDistance: CGFloat = 40
+    static let escapeKeyCode: UInt16 = 53
 }
 
 /// UI strings the rows use, looked up once.
@@ -67,7 +80,7 @@ enum SidebarKey: Hashable {
 
     init(_ row: SidebarRow) {
         switch row {
-        case let .space(space, _, _, _, _, _, _, _, _, _): self = .space(space)
+        case let .space(space, _, _, _, _, _, _, _, _, _, _): self = .space(space)
         case let .folder(space, folder, _, _, _): self = .folder(space, folder)
         case let .group(space, host, _, _, _, _, _): self = .group(space, host)
         case let .tab(id, _, _): self = .tab(id)
@@ -91,6 +104,41 @@ enum SidebarKey: Hashable {
 @MainActor @Observable
 final class SidebarRowState {
     var hovered = false
+    /// The row is being dragged; its copy follows the pointer.
+    var dragged = false
+    /// A dragged tab is over the row's middle: dropping forms a Split View with it.
+    var mergeTarget = false
+}
+
+/// Where the dragged row's copy is, read only by the copy.
+@MainActor @Observable
+final class SidebarDragState {
+    var id: UInt64?
+    /// The copy's top in the list.
+    var top: CGFloat = 0
+}
+
+/// Where the dragged space header's copy and the marker are, read only by them.
+@MainActor @Observable
+final class SidebarHeaderDragState {
+    var space: String?
+    var top: CGFloat = 0
+    /// The y of the border the space would go to, nil when it would stay.
+    var marker: CGFloat?
+    /// Releasing now would put the space back.
+    var cancelling = false
+}
+
+/// Where a dragged tab can go, with the center its row (or header) has in the list.
+private struct SidebarDropTarget {
+    let center: CGFloat
+    let target: Target
+
+    enum Target: Equatable {
+        case row(UInt64)
+        case folder(String)
+        case end
+    }
 }
 
 /// One tab row's content.
@@ -115,6 +163,23 @@ final class SidebarModel {
     /// The list's height, from the same known row heights.
     @ObservationIgnored private(set) var height: CGFloat = 0
     @ObservationIgnored private var hovered: SidebarKey?
+    /// Each tab's space ("" in a window without spaces) and Split View partner.
+    @ObservationIgnored private var spaceOfTab: [UInt64: String] = [:]
+    @ObservationIgnored private var partnerOfTab: [UInt64: UInt64] = [:]
+    let drag = SidebarDragState()
+    @ObservationIgnored private var dragGrab: CGFloat = 0
+    @ObservationIgnored private var dragMerge: UInt64?
+    /// A move was sent and its list has not come back yet.
+    @ObservationIgnored private var movePending = false
+    @ObservationIgnored private var profileOfSpace: [String: String] = [:]
+    /// The spaces in the list's order.
+    @ObservationIgnored private var spaceOrder: [String] = []
+    let header = SidebarHeaderDragState()
+    /// The dragged header's profile's spaces when the drag began, and where it was among them.
+    @ObservationIgnored private var headerOrder: [String] = []
+    @ObservationIgnored private var headerFrom = 0
+    @ObservationIgnored private var headerTo = 0
+    @ObservationIgnored private var headerGrab: CGFloat = 0
     @ObservationIgnored private var seq: UInt64 = 0
     /// Until when the next whole-list update animates: set by a header's click, so only the change
     /// it brings animates, and cleared by that update.
@@ -130,8 +195,10 @@ final class SidebarModel {
         switch update {
         case let .full(snapshot):
             guard snapshot.seq > seq else { return }
-            let animates = ProcessInfo.processInfo.systemUptime < animatesUntil && !reduceMotion
+            // Rows shift into the room a dragged tab leaves.
+            let animates = (ProcessInfo.processInfo.systemUptime < animatesUntil || drag.id != nil) && !reduceMotion
             animatesUntil = 0
+            movePending = false
             let animation: Animation? = animates ? .easeInOut(duration: Motion.short) : nil
             withAnimation(animation) { applyFull(snapshot) }
         case let .tabs(change):
@@ -157,6 +224,34 @@ final class SidebarModel {
             }
         }
         tabs = next
+        var space = ""
+        var spaces: [UInt64: String] = [:]
+        var partners: [UInt64: UInt64] = [:]
+        var profiles: [String: String] = [:]
+        var order: [String] = []
+        var left: UInt64?
+        for row in snapshot.rows {
+            switch row {
+            case let .space(id, _, _, _, _, _, _, _, _, _, profile):
+                space = id
+                profiles[id] = profile
+                order.append(id)
+            case let .tab(id, _, split):
+                spaces[id] = space
+                if split == 1 { left = id }
+                if split == 2, let left {
+                    partners[left] = id
+                    partners[id] = left
+                }
+            default: break
+            }
+        }
+        spaceOfTab = spaces
+        partnerOfTab = partners
+        profileOfSpace = profiles
+        spaceOrder = order
+        if let space = header.space, spacesOfProfile(of: space) != headerOrder { cancelHeaderDrag() }
+        if let id = drag.id, next[id] == nil { clearDrag() }
         let used = Set(snapshot.tabs.map(\.icon) + snapshot.rows.compactMap { row in
             if case let .group(_, _, _, _, icon, _, _) = row { icon } else { nil }
         })
@@ -201,7 +296,7 @@ final class SidebarModel {
 
     private static func hidden(_ row: SidebarRow, compact: Bool) -> Bool {
         switch row {
-        case let .space(_, _, _, _, _, _, _, _, hidden, _): hidden
+        case let .space(_, _, _, _, _, _, _, _, hidden, _, _): hidden
         case let .folder(_, _, _, _, hidden): hidden
         case let .group(_, _, _, _, _, _, hidden): hidden
         case let .tab(_, hidden, _): hidden
@@ -236,9 +331,216 @@ final class SidebarModel {
 
     func icon(_ key: UInt64) -> Image? { key == 0 ? nil : icons[key] }
 
+    var dragging: Bool { drag.id != nil }
+
+    /// Starts dragging tab `id`, pressed at `point` in the list.
+    func beginDrag(_ id: UInt64, pressedAt point: CGPoint) {
+        guard let frame = frames[.tab(id)], tabs[id] != nil else { return }
+        hover(at: nil)
+        dragGrab = point.y - frame.minY
+        dragMerge = nil
+        movePending = false
+        drag.top = frame.minY
+        drag.id = id
+        state(.tab(id)).dragged = true
+    }
+
+    /// Moves the dragged copy with the pointer at `point`, clamped to the targets, and moves the
+    /// tab to the nearest one, or marks the row whose middle it is over.
+    func continueDrag(at point: CGPoint) {
+        guard let id = drag.id, let frame = frames[.tab(id)] else { return }
+        let targets = dropTargets(for: id)
+        guard let top = targets.map(\.center).min(), let bottom = targets.map(\.center).max() else { return }
+        let half = frame.height / 2
+        let y = min(max(point.y - dragGrab, top - half), bottom - half)
+        drag.top = y
+        let center = y + half
+        var move: SidebarDropTarget.Target?
+        var merge: UInt64?
+        if let nearest = targets.min(by: { abs($0.center - center) < abs($1.center - center) }) {
+            if case let .row(other) = nearest.target {
+                if other != id {
+                    let partner = partnerOfTab[id] == other
+                    let passed = (nearest.center - frame.midY).sign == (center - nearest.center).sign
+                    if !partner && abs(center - nearest.center) <= SidebarLayout.mergeZone {
+                        merge = spaceOfTab[id] == spaceOfTab[other] ? other : nil
+                    } else if partner || passed {
+                        move = nearest.target
+                    }
+                }
+            } else {
+                move = nearest.target
+            }
+        }
+        setMerge(merge)
+        if let move, !movePending {
+            movePending = true
+            let target: SidebarDrop = switch move {
+            case let .row(other): .row(id: other)
+            case let .folder(folder): .folder(folder: folder)
+            case .end: .end
+            }
+            rust.sidebar(.moveTab(id: id, target: target))
+        }
+    }
+
+    /// The pointer left the list during the drag, at `point` in the window.
+    func dragOutside(at point: CGPoint) {
+        guard let id = drag.id else { return }
+        setMerge(nil)
+        rust.sidebar(.dragTabOutside(id: id, x: point.x, y: point.y))
+    }
+
+    /// Ends the drag; the copy settles into the tab's row.
+    func endDrag(outside: Bool, at point: CGPoint) {
+        guard let id = drag.id else { return }
+        rust.sidebar(.dropTab(id: id, merge: outside ? 0 : dragMerge ?? 0, outside: outside, x: point.x, y: point.y))
+        setMerge(nil)
+        guard !reduceMotion, let frame = frames[.tab(id)] else {
+            clearDrag()
+            return
+        }
+        withAnimation(.easeInOut(duration: Motion.short)) {
+            drag.top = frame.minY
+        } completion: { [weak self] in
+            if self?.drag.id == id { self?.clearDrag() }
+        }
+    }
+
+    private func clearDrag() {
+        if let id = drag.id { states[.tab(id)]?.dragged = false }
+        setMerge(nil)
+        drag.id = nil
+    }
+
+    private func setMerge(_ id: UInt64?) {
+        guard id != dragMerge else { return }
+        if let dragMerge { states[.tab(dragMerge)]?.mergeTarget = false }
+        dragMerge = id
+        if let id { state(.tab(id)).mergeTarget = true }
+    }
+
+    /// Rows of the dragged tab's space with its pinned state; unless pinned, that space's folder
+    /// headers and its end (its New Tab row, else a row below the lowest target).
+    private func dropTargets(for id: UInt64) -> [SidebarDropTarget] {
+        guard let pinned = tabs[id]?.tab.pinned, let space = spaceOfTab[id] else { return [] }
+        var targets: [SidebarDropTarget] = []
+        var newTab: CGFloat?
+        for item in items {
+            switch item {
+            case let .pair(left, right):
+                for tab in [left, right] where spaceOfTab[tab] == space && tabs[tab]?.tab.pinned == pinned {
+                    if let frame = frames[.tab(tab)] { targets.append(.init(center: frame.midY, target: .row(tab))) }
+                }
+            case let .row(.tab(tab, _, _)):
+                if spaceOfTab[tab] == space, tabs[tab]?.tab.pinned == pinned, let frame = frames[.tab(tab)] {
+                    targets.append(.init(center: frame.midY, target: .row(tab)))
+                }
+            case let .row(.folder(folderSpace, folder, _, _, _)):
+                if !pinned, folderSpace == space, let frame = frames[item.id] {
+                    targets.append(.init(center: frame.midY, target: .folder(folder)))
+                }
+            case let .row(.newTab(rowSpace, _, _)):
+                if rowSpace == space { newTab = frames[item.id]?.midY }
+            default: break
+            }
+        }
+        if !pinned, let last = targets.map(\.center).max() {
+            targets.append(.init(center: newTab ?? last + SidebarLayout.tabRowHeight, target: .end))
+        }
+        return targets
+    }
+
+    var draggingHeader: Bool { header.space != nil }
+
+    private func spacesOfProfile(of space: String) -> [String] {
+        guard let profile = profileOfSpace[space] else { return [] }
+        return spaceOrder.filter { profileOfSpace[$0] == profile }
+    }
+
+    /// Whether a press on `space`'s header can become a drag: in the all-spaces view, among two
+    /// or more spaces of its profile.
+    func canDragHeader(_ space: String) -> Bool {
+        let collapsible = items.contains { item in
+            if case let .row(.space(id, _, _, collapsible, _, _, _, _, _, _, _)) = item { id == space && collapsible } else { false }
+        }
+        return collapsible && spacesOfProfile(of: space).count >= 2
+    }
+
+    func beginHeaderDrag(_ space: String, pressedAt point: CGPoint) {
+        guard let frame = frames[.space(space)] else { return }
+        let order = spacesOfProfile(of: space)
+        guard let from = order.firstIndex(of: space) else { return }
+        hover(at: nil)
+        headerOrder = order
+        headerFrom = from
+        headerTo = from
+        headerGrab = point.y - frame.minY
+        header.top = frame.minY
+        header.marker = nil
+        header.cancelling = false
+        header.space = space
+        state(.space(space)).dragged = true
+    }
+
+    /// Moves the header's copy with the pointer at `point` and marks the border between spaces it
+    /// would go to; `cancelling` when releasing there would put it back.
+    func continueHeaderDrag(at point: CGPoint, cancelling: Bool) {
+        guard let space = header.space, let frame = frames[.space(space)] else { return }
+        let borders = headerBorders()
+        guard let top = borders.min(), let bottom = borders.max() else { return }
+        let half = frame.height / 2
+        let y = min(max(point.y - headerGrab, top - half), bottom - half)
+        header.top = y
+        header.cancelling = cancelling
+        let center = y + half
+        guard let (border, borderY) = borders.enumerated().min(by: { abs($0.1 - center) < abs($1.1 - center) }) else { return }
+        headerTo = border > headerFrom ? border - 1 : border
+        header.marker = headerTo == headerFrom || cancelling ? nil : borderY
+    }
+
+    /// Ends the drag: the space moves once, unless releasing cancels.
+    func endHeaderDrag(cancelling: Bool) {
+        guard let space = header.space else { return }
+        if !cancelling && headerTo != headerFrom {
+            rust.sidebar(.moveSpace(space: space, position: UInt32(headerTo), order: headerOrder))
+        }
+        cancelHeaderDrag()
+    }
+
+    func cancelHeaderDrag() {
+        if let space = header.space { states[.space(space)]?.dragged = false }
+        header.space = nil
+        header.marker = nil
+    }
+
+    /// The borders between the dragged header's profile's spaces, from above the first to below
+    /// the last: the top of the first header, the middle of the gap above each other one, and the
+    /// bottom of the list.
+    private func headerBorders() -> [CGFloat] {
+        var borders: [CGFloat] = []
+        for (index, space) in headerOrder.enumerated() {
+            guard let frame = frames[.space(space)] else { continue }
+            let gap = items.first { $0.id == .space(space) }?.gap ?? 0
+            borders.append(index == 0 ? frame.minY : frame.minY - gap / 2)
+        }
+        borders.append(height)
+        return borders
+    }
+
+    /// Whether `point` (in the list, the list `width` wide) is on a tab row's trailing buttons,
+    /// where a press is not a drag.
+    func onButtons(_ id: UInt64, at point: CGPoint, width: CGFloat) -> Bool {
+        guard !compact, let tab = tabs[id]?.tab else { return false }
+        let buttons = tab.muted || tab.playing ? 2 : 1
+        let zone = SidebarLayout.closeTrailing + CGFloat(buttons) * Sizing.iconButton
+            + CGFloat(buttons - 1) * SidebarLayout.audioGap
+        return point.x >= width - zone
+    }
+
     /// Marks the row at `point` (in the list, or nil when the pointer is not over it) as hovered.
     func hover(at point: CGPoint?) {
-        let key = point.flatMap(row(at:))
+        let key = dragging ? nil : point.flatMap(row(at:))
         guard key != hovered else { return }
         if let hovered { states[hovered]?.hovered = false }
         hovered = key
@@ -297,7 +599,7 @@ enum SidebarItem: Hashable, Identifiable {
 
     /// The gap above it: a space header's own, the list's spacing otherwise.
     var gap: CGFloat {
-        if case let .row(.space(_, _, _, _, _, _, _, _, _, gap)) = self { gap } else { SidebarLayout.rowGap }
+        if case let .row(.space(_, _, _, _, _, _, _, _, _, gap, _)) = self { gap } else { SidebarLayout.rowGap }
     }
 }
 
@@ -317,7 +619,55 @@ struct SidebarList: View {
         }
         // Rows narrower than their content (in the compact sidebar) never widen the list.
         .frame(minWidth: 0, maxWidth: .infinity, alignment: .topLeading)
+        .overlay(alignment: .topLeading) { DraggedTabRow(model: model, drag: model.drag) }
+        .overlay(alignment: .topLeading) { DraggedSpaceHeader(model: model, drag: model.header) }
         .accessibilityPreview(debugAccessibility)
+    }
+}
+
+/// The copy of the dragged tab's row that follows the pointer.
+private struct DraggedTabRow: View {
+    let model: SidebarModel
+    let drag: SidebarDragState
+    @State private var state = SidebarRowState()
+
+    var body: some View {
+        if let id = drag.id, let tab = model.tabs[id] {
+            TabRow(model: model, tab: tab, state: state)
+                .offset(y: drag.top)
+                .allowsHitTesting(false)
+                .accessibilityHidden(true)
+        }
+    }
+}
+
+/// The copy of the dragged space header that follows the pointer, and the line marking where the
+/// space would go.
+private struct DraggedSpaceHeader: View {
+    let model: SidebarModel
+    let drag: SidebarHeaderDragState
+
+    var body: some View {
+        if let space = drag.space,
+           case let .row(.space(_, name, initial, collapsible, collapsed, current, dot, mark, _, _, _))? =
+               model.items.first(where: { $0.id == .space(space) }) {
+            ZStack(alignment: .topLeading) {
+                SpaceHeaderRow(
+                    model: model, space: space, name: name, initial: initial, collapsible: collapsible,
+                    collapsed: collapsed, current: current, dot: dot, mark: mark, copy: true
+                )
+                .opacity(drag.cancelling ? SidebarLayout.cancellingOpacity : 1)
+                .offset(y: drag.top)
+                if let marker = drag.marker {
+                    Capsule()
+                        .fill(ColorRole.text)
+                        .frame(height: SidebarLayout.markerHeight)
+                        .offset(y: marker - SidebarLayout.markerHeight / 2)
+                }
+            }
+            .allowsHitTesting(false)
+            .accessibilityHidden(true)
+        }
     }
 }
 
@@ -386,7 +736,7 @@ private struct SidebarItemView: View {
             }
         case let .row(row):
             switch row {
-            case let .space(space, name, initial, collapsible, collapsed, current, dot, mark, _, _):
+            case let .space(space, name, initial, collapsible, collapsed, current, dot, mark, _, _, _):
                 SpaceHeaderRow(
                     model: model, space: space, name: name, initial: initial, collapsible: collapsible,
                     collapsed: collapsed, current: current, dot: dot, mark: mark
@@ -528,7 +878,14 @@ private struct TabRow: View {
         .frame(height: SidebarLayout.tabRowHeight)
         .frame(maxWidth: .infinity)
         .rowFill(hovered: hovered, selected: content.active)
+        .overlay {
+            if state.mergeTarget {
+                RoundedRectangle.rounded(Radius.row)
+                    .strokeBorder(ColorRole.text, lineWidth: SidebarLayout.mergeBorderWidth)
+            }
+        }
         .clipShape(RoundedRectangle.rounded(Radius.row))
+        .opacity(state.dragged ? 0 : 1)
         .help(content.label)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(content.label)
@@ -669,9 +1026,11 @@ private struct SpaceHeaderRow: View {
     let current: Bool
     let dot: SidebarDot
     let mark: SidebarDot
+    /// The copy that follows the pointer in a drag, which is never hovered or dimmed.
+    var copy = false
 
     var body: some View {
-        let state = model.state(.space(space))
+        let state = copy ? SidebarRowState() : model.state(.space(space))
         let compact = model.compact
         let color = collapsible && current ? ColorRole.text : ColorRole.secondaryText
         let help = collapsed ? L10n.spacesExpand(name: name) : L10n.spacesCollapse(name: name)
@@ -711,6 +1070,7 @@ private struct SpaceHeaderRow: View {
         .frame(maxWidth: .infinity, alignment: .leading)
         .contentShape(Rectangle())
         .rowFill(hovered: collapsible && state.hovered)
+        .opacity(state.dragged ? SidebarLayout.draggedHeaderOpacity : 1)
         .gesture(
             DragGesture(minimumDistance: 0).onEnded { value in
                 let moved = hypot(value.translation.width, value.translation.height)
@@ -882,6 +1242,11 @@ final class SidebarHostingView: NSHostingView<SidebarList>, SnapshotReceiver {
     let viewID: UInt64
     let model: SidebarModel
     private var observers: [NSObjectProtocol] = []
+    /// The row a press went down on, if a drag can start there (a tab away from its buttons, or a
+    /// space header that can be dragged), until the button goes up.
+    private var press: (key: SidebarKey, point: CGPoint)?
+    private var escapeMonitor: Any?
+    private var draggedOutside = false
 
     init(viewID: UInt64, model: SidebarModel) {
         self.viewID = viewID
@@ -915,6 +1280,7 @@ final class SidebarHostingView: NSHostingView<SidebarList>, SnapshotReceiver {
     required init?(coder: NSCoder) { nil }
 
     isolated deinit {
+        stopWatchingEscape()
         observers.forEach(NotificationCenter.default.removeObserver)
         noctis_ui_view_closed(viewID)
     }
@@ -960,6 +1326,94 @@ final class SidebarHostingView: NSHostingView<SidebarList>, SnapshotReceiver {
             return
         }
         super.mouseDown(with: event)
+        let point = listPoint(convert(event.locationInWindow, from: nil))
+        switch model.row(at: point) {
+        case let .tab(id) where !model.onButtons(id, at: point, width: bounds.width):
+            press = (.tab(id), point)
+        case let .space(space) where model.canDragHeader(space):
+            press = (.space(space), point)
+        default:
+            press = nil
+        }
+    }
+
+    override func mouseDragged(with event: NSEvent) {
+        super.mouseDragged(with: event)
+        guard let press else { return }
+        if case let .space(space) = press.key {
+            dragHeader(space, pressedAt: press.point, with: event)
+            return
+        }
+        guard case let .tab(id) = press.key else { return }
+        if !model.dragging {
+            let point = listPoint(convert(event.locationInWindow, from: nil))
+            guard abs(point.y - press.point.y) >= SidebarLayout.dragThreshold else { return }
+            model.beginDrag(id, pressedAt: press.point)
+        }
+        // Scrolls when the pointer nears the edge of the part of the list that shows.
+        autoscroll(with: event)
+        let local = convert(event.locationInWindow, from: nil)
+        if local.x < 0 || local.x > bounds.width {
+            draggedOutside = true
+            model.dragOutside(at: event.locationInWindow)
+        } else {
+            if draggedOutside {
+                draggedOutside = false
+                model.dragOutside(at: event.locationInWindow)
+            }
+            model.continueDrag(at: listPoint(local))
+        }
+    }
+
+    override func mouseUp(with event: NSEvent) {
+        super.mouseUp(with: event)
+        press = nil
+        draggedOutside = false
+        if model.draggingHeader {
+            model.endHeaderDrag(cancelling: farFromList(event))
+            stopWatchingEscape()
+            return
+        }
+        guard model.dragging else { return }
+        let local = convert(event.locationInWindow, from: nil)
+        model.endDrag(outside: local.x < 0 || local.x > bounds.width, at: event.locationInWindow)
+    }
+
+    private func dragHeader(_ space: String, pressedAt start: CGPoint, with event: NSEvent) {
+        let point = listPoint(convert(event.locationInWindow, from: nil))
+        if !model.draggingHeader {
+            guard abs(point.y - start.y) >= SidebarLayout.dragThreshold else { return }
+            model.beginHeaderDrag(space, pressedAt: start)
+            watchEscape()
+        }
+        autoscroll(with: event)
+        model.continueHeaderDrag(at: listPoint(convert(event.locationInWindow, from: nil)), cancelling: farFromList(event))
+    }
+
+    /// Whether `event` is farther than the cancel distance outside the list's scroll view.
+    private func farFromList(_ event: NSEvent) -> Bool {
+        guard let scroll = enclosingScrollView else { return true }
+        let point = scroll.convert(event.locationInWindow, from: nil)
+        let bounds = scroll.bounds
+        let dx = max(bounds.minX - point.x, point.x - bounds.maxX, 0)
+        let dy = max(bounds.minY - point.y, point.y - bounds.maxY, 0)
+        return hypot(dx, dy) > SidebarLayout.cancelDistance
+    }
+
+    /// Esc during a header drag puts the space back.
+    private func watchEscape() {
+        escapeMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
+            guard event.keyCode == SidebarLayout.escapeKeyCode, let self, self.model.draggingHeader else { return event }
+            self.model.cancelHeaderDrag()
+            self.press = nil
+            self.stopWatchingEscape()
+            return nil
+        }
+    }
+
+    private func stopWatchingEscape() {
+        if let escapeMonitor { NSEvent.removeMonitor(escapeMonitor) }
+        escapeMonitor = nil
     }
 
     override func rightMouseDown(with event: NSEvent) {
