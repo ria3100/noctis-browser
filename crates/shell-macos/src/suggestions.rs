@@ -370,23 +370,8 @@ impl SuggestionsPopup {
         }
     }
 
-    pub fn typed(&self) -> String {
-        self.typed.borrow().clone()
-    }
-
-    pub fn entry_at(&self, index: usize) -> Option<Entry> {
-        self.items.borrow().get(index).cloned()
-    }
-
-    /// The entry chosen with ↑↓, if the list is shown.
-    pub fn selected_entry(&self) -> Option<Entry> {
-        if !self.is_visible() {
-            return None;
-        }
-        self.entry_at(self.selected.get()?)
-    }
-
-    pub fn entries(&self) -> Vec<Entry> {
-        self.items.borrow().clone()
+    /// The row chosen with ↑↓, if the list is shown.
+    pub fn selected_index(&self) -> Option<usize> {
+        self.is_visible().then(|| self.selected.get()).flatten()
     }
 }

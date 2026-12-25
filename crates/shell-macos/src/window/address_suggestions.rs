@@ -85,6 +85,20 @@ thread_local! {
 }
 
 /// Lowercased words of `typed` all found in `haystack` (also lowercased).
+/// What the suggestion list shows, with the generation of the typing it answers as its sequence
+/// number.
+pub(super) struct SuggestionsSnapshot {
+    seq: u64,
+    typed: String,
+    entries: Vec<Entry>,
+}
+
+/// Whether a snapshot (sequence number, entry count) may replace the shown one: one for newer
+/// typing, or more entries for the same typing (search suggestions arriving), never an older one.
+fn replaces(shown: Option<(u64, usize)>, next: (u64, usize)) -> bool {
+    shown.is_none_or(|(seq, len)| next.0 > seq || (next.0 == seq && next.1 > len))
+}
+
 fn matches_words(typed: &str, haystack: &str) -> bool {
     let haystack = haystack.to_lowercase();
     typed
@@ -211,11 +225,9 @@ impl WindowController {
     }
 
     pub(crate) fn update_suggestions(&self) {
-        let (Some(window), Some(anchor)) =
-            (self.ivars().window.get(), self.ivars().address_box.get())
-        else {
+        if self.ivars().window.get().is_none() || self.ivars().address_box.get().is_none() {
             return;
-        };
+        }
         let Some(editor) = self.address_editor() else {
             return;
         };
@@ -265,11 +277,11 @@ impl WindowController {
                 });
             }
         }
-        let popup = self
-            .ivars()
-            .suggestions
-            .get_or_init(|| suggestions::SuggestionsPopup::new(self.mtm()));
-        popup.show(window, anchor, &typed, items.clone());
+        self.draw_suggestions(SuggestionsSnapshot {
+            seq: generation,
+            typed: typed.clone(),
+            entries: items.clone(),
+        });
         if !typed.trim().is_empty() {
             self.fetch_search_suggestions(typed, generation, items);
         }
@@ -334,13 +346,6 @@ impl WindowController {
         if self.ivars().suggestion_generation.get() != generation {
             return;
         }
-        let (Some(window), Some(anchor), Some(popup)) = (
-            self.ivars().window.get(),
-            self.ivars().address_box.get(),
-            self.ivars().suggestions.get(),
-        ) else {
-            return;
-        };
         if self.address_editor().is_none() {
             return;
         }
@@ -356,9 +361,59 @@ impl WindowController {
                     title: String::new(),
                 }),
         );
-        if items.len() > popup.entries().len() {
-            popup.show(window, anchor, typed, items);
+        self.draw_suggestions(SuggestionsSnapshot {
+            seq: generation,
+            typed: typed.to_owned(),
+            entries: items,
+        });
+    }
+
+    /// Shows `snapshot` in the list unless it would replace a newer one (`replaces`).
+    fn draw_suggestions(&self, snapshot: SuggestionsSnapshot) {
+        let (Some(window), Some(anchor)) =
+            (self.ivars().window.get(), self.ivars().address_box.get())
+        else {
+            return;
+        };
+        let shown = self
+            .ivars()
+            .suggestions_shown
+            .borrow()
+            .as_ref()
+            .map(|s| (s.seq, s.entries.len()));
+        if !replaces(shown, (snapshot.seq, snapshot.entries.len())) {
+            return;
         }
+        let popup = self
+            .ivars()
+            .suggestions
+            .get_or_init(|| suggestions::SuggestionsPopup::new(self.mtm()));
+        popup.show(window, anchor, &snapshot.typed, snapshot.entries.clone());
+        *self.ivars().suggestions_shown.borrow_mut() = Some(snapshot);
+    }
+
+    /// The shown entry at `index`.
+    fn suggestion(&self, index: usize) -> Option<Entry> {
+        self.ivars()
+            .suggestions_shown
+            .borrow()
+            .as_ref()
+            .and_then(|s| s.entries.get(index).cloned())
+    }
+
+    /// The entry chosen with ↑↓, if the list is shown.
+    fn selected_suggestion(&self) -> Option<Entry> {
+        let index = self.ivars().suggestions.get()?.selected_index()?;
+        self.suggestion(index)
+    }
+
+    /// The text typed before ↑↓ put an entry's address in the field.
+    fn suggestions_typed(&self) -> Option<String> {
+        self.ivars()
+            .suggestions_shown
+            .borrow()
+            .as_ref()
+            .map(|s| s.typed.clone())
     }
 
     /// ↑↓ choose a suggestion, Esc closes the list and puts back the page's address (selected),
@@ -403,10 +458,12 @@ impl WindowController {
         };
         // Ending the edit hides the list before the field's action runs, so handle a chosen tab here.
         if command == sel!(insertNewline:) {
-            let Some(Kind::Tab(id)) = popup.selected_entry().map(|e| e.kind) else {
+            let Some(Kind::Tab(id)) = self.selected_suggestion().map(|e| e.kind) else {
                 return false;
             };
-            text_view.setString(&NSString::from_str(&popup.typed()));
+            text_view.setString(&NSString::from_str(
+                &self.suggestions_typed().unwrap_or_default(),
+            ));
             self.hide_suggestions();
             self.refresh_active_tab_info(super::AddressText::Replace);
             switch_to_tab(id);
@@ -429,18 +486,13 @@ impl WindowController {
     /// like a link ⌘-clicked (`activation` Background) or ⌘⇧-clicked (Foreground), leaving the
     /// active tab's page as it was.
     fn open_address_in_new_tab(&self, text_view: &NSTextView, activation: super::Activation) {
-        let selected = self
-            .ivars()
-            .suggestions
-            .get()
-            .filter(|p| p.is_visible())
-            .and_then(|p| p.selected_entry().map(|e| e.kind));
+        let selected = self.selected_suggestion().map(|e| e.kind);
         let text = text_view.string().to_string();
         match new_tab_entry(&text, selected, super::search_engine()) {
             NewTabEntry::Nothing => {}
             NewTabEntry::Tab(id) => {
-                if let Some(popup) = self.ivars().suggestions.get() {
-                    text_view.setString(&NSString::from_str(&popup.typed()));
+                if let Some(typed) = self.suggestions_typed() {
+                    text_view.setString(&NSString::from_str(&typed));
                 }
                 self.hide_suggestions();
                 self.refresh_active_tab_info(super::AddressText::Replace);
@@ -486,17 +538,14 @@ impl WindowController {
     pub(crate) fn hide_suggestions(&self) {
         self.ivars().address_typed_len.set(0);
         INLINE_COMPLETION.with(|inline| inline.replace(None));
+        self.ivars().suggestions_shown.replace(None);
         if let Some(popup) = self.ivars().suggestions.get() {
             popup.hide();
         }
     }
 
     pub(crate) fn suggestion_clicked(&self, index: usize) {
-        let entry = self
-            .ivars()
-            .suggestions
-            .get()
-            .and_then(|p| p.entry_at(index));
+        let entry = self.suggestion(index);
         self.hide_suggestions();
         let Some(entry) = entry else {
             return;
@@ -566,7 +615,9 @@ mod tests {
         assert!(super::new_tab_activation(F::empty()).is_none());
     }
 
-    use super::{Kind, NewTabEntry, SearchEngine, completion, inline_completion, new_tab_entry};
+    use super::{
+        Kind, NewTabEntry, SearchEngine, completion, inline_completion, new_tab_entry, replaces,
+    };
 
     fn open(url: &str) -> NewTabEntry {
         NewTabEntry::Open(url::Url::parse(url).unwrap())
@@ -611,6 +662,16 @@ mod tests {
             new_tab_entry("   ", Some(Kind::Search), engine),
             NewTabEntry::Nothing
         );
+    }
+
+    #[test]
+    fn suggestions_replace_older_ones_and_grow_for_the_same_typing() {
+        assert!(replaces(None, (1, 0)));
+        assert!(replaces(Some((1, 5)), (2, 1)));
+        assert!(replaces(Some((2, 3)), (2, 5)));
+        assert!(!replaces(Some((2, 5)), (2, 5)));
+        assert!(!replaces(Some((2, 5)), (2, 3)));
+        assert!(!replaces(Some((3, 1)), (2, 9)));
     }
 
     #[test]

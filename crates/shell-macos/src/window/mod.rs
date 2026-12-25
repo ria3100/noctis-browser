@@ -503,6 +503,8 @@ pub(crate) struct Ivars {
     sidebar_shown: RefCell<Option<sidebar::SidebarShown>>,
     /// What the window title and the address bar's buttons last showed.
     toolbar_shown: RefCell<Option<toolbar_state::ToolbarShown>>,
+    /// What the address suggestions last showed.
+    suggestions_shown: RefCell<Option<address_suggestions::SuggestionsSnapshot>>,
     approval_bar: OnceCell<approval_bar::ApprovalBar>,
     copy_notice: OnceCell<copy_notice::CopyNotice>,
     /// Incremented per notice so an earlier timer does not hide a later one.
