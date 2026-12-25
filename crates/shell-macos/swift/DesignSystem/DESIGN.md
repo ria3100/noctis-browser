@@ -91,7 +91,7 @@ Each role is a system semantic color, so it follows the theme, the accent color 
 |---|---|---|
 | `text` | label | body, titles, primary symbols, the selected row's text |
 | `secondaryText` | secondary label | descriptions, details, subdued symbols |
-| `tertiaryText` | tertiary label | text that can go unread: placeholders, hints |
+| `tertiaryText` | tertiary label | text that can go unread: placeholders (instructions and hints use `secondaryText`) |
 | `window` | window background | the window's frame; the layer under reading glass |
 | `page` | text background | content surfaces; the title of a primary button |
 | `knob` | white | the knob of a switch, in both themes as the system's |

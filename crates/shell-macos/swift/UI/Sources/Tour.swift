@@ -111,8 +111,6 @@ private enum TourLayout {
     /// The title bar and the step dots above the pages, and the bar of steps below them.
     static let top: CGFloat = 52
     static let bottom: CGFloat = 64
-    /// Where the content under a page's heading starts.
-    static let content: CGFloat = 112
 }
 
 /// A page's title and what it is for.
@@ -132,12 +130,13 @@ private struct TourHeader: View {
                 .fixedSize(horizontal: false, vertical: true)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(.horizontal, Spacing.page)
-        .padding(.top, Spacing.medium)
+        .padding(.horizontal, Spacing.formInset)
     }
 }
 
-/// A page with a heading, then its content from `TourLayout.content`.
+/// A page with a heading, then its content. The heading's text starts at `Spacing.formInset`
+/// inside the content's edge, where section headings and the text of rows start. Content taller
+/// than the page scrolls, with the system's soft edge at the bottom.
 private struct HeadedPage<Content: View>: View {
     let title: String
     let message: String
@@ -145,16 +144,16 @@ private struct HeadedPage<Content: View>: View {
 
     var body: some View {
         ScrollView {
-            ZStack(alignment: .topLeading) {
+            VStack(alignment: .leading, spacing: Spacing.section) {
                 TourHeader(title: title, message: message)
                 content
-                    .padding(.horizontal, Spacing.page)
-                    .padding(.top, TourLayout.content)
-                    .padding(.bottom, Spacing.large)
             }
+            .padding(.horizontal, Spacing.page)
+            .padding(.top, Spacing.standard)
             .frame(maxWidth: .infinity, alignment: .topLeading)
         }
         .scrollBounceBehavior(.basedOnSize)
+        .scrollEdgeEffectStyle(.soft, for: .bottom)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
     }
 }
@@ -202,7 +201,7 @@ private struct WelcomePage: View {
             LargeButton(title: L10n.tourStart) { model.rust.send(.tourContinue) }
             Text(model.snapshot.first ? L10n.tourWelcomeHint : L10n.tourWelcomeHintLater)
                 .textRole(.caption)
-                .foregroundStyle(ColorRole.tertiaryText)
+                .foregroundStyle(ColorRole.secondaryText)
         }
         .padding(.top, Spacing.section + Spacing.large)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
@@ -220,8 +219,9 @@ private struct ImportPage: View {
                     Text(L10n.tourImportNone)
                         .textRole(.body)
                         .foregroundStyle(ColorRole.secondaryText)
+                        .padding(.leading, Spacing.formInset)
                 } else {
-                    Card(padded: true) {
+                    Card {
                         Picker(L10n.tourImportTitle, selection: $model.source) {
                             ForEach(snapshot.sources.indices, id: \.self) { index in
                                 Text(snapshot.sources[index].name).tag(index)
@@ -229,35 +229,40 @@ private struct ImportPage: View {
                         }
                         .pickerStyle(.radioGroup)
                         .labelsHidden()
+                        .padding(.vertical, Spacing.medium)
+                        .padding(.horizontal, Spacing.formInset)
                     }
-                    if !snapshot.profiles.isEmpty {
-                        HStack(spacing: Spacing.standard) {
-                            Text(L10n.tourImportProfile)
-                                .textRole(.body)
-                            Picker(L10n.tourImportProfile, selection: $model.profile) {
-                                ForEach(snapshot.profiles.indices, id: \.self) { index in
-                                    Text(snapshot.profiles[index]).tag(index)
+                    // Under the card, controls and text start where its text starts.
+                    VStack(alignment: .leading, spacing: Spacing.medium) {
+                        if !snapshot.profiles.isEmpty {
+                            HStack(spacing: Spacing.standard) {
+                                Text(L10n.tourImportProfile)
+                                    .textRole(.body)
+                                Picker(L10n.tourImportProfile, selection: $model.profile) {
+                                    ForEach(snapshot.profiles.indices, id: \.self) { index in
+                                        Text(snapshot.profiles[index]).tag(index)
+                                    }
                                 }
+                                .labelsHidden()
+                                .fixedSize()
                             }
-                            .labelsHidden()
-                            .fixedSize()
                         }
+                        HStack(spacing: Spacing.medium) {
+                            Button(L10n.tourImportButton) {
+                                model.rust.send(.tourImport(source: UInt32(model.source), profile: UInt32(model.profile)))
+                            }
+                            .buttonStyle(.normal)
+                            .disabled(snapshot.importStatus == .importing)
+                            if snapshot.importStatus == .importing {
+                                ProgressView().controlSize(.small)
+                            }
+                        }
+                        status(snapshot.importStatus)
                     }
-                    HStack(spacing: Spacing.medium) {
-                        Button(L10n.tourImportButton) {
-                            model.rust.send(.tourImport(source: UInt32(model.source), profile: UInt32(model.profile)))
-                        }
-                        .buttonStyle(.normal)
-                        .disabled(snapshot.importStatus == .importing)
-                        if snapshot.importStatus == .importing {
-                            ProgressView().controlSize(.small)
-                        }
-                    }
-                    status(snapshot.importStatus)
+                    .padding(.leading, Spacing.formInset)
                 }
             }
             .frame(width: TourLayout.narrow, alignment: .leading)
-            .frame(maxWidth: .infinity)
         }
     }
 

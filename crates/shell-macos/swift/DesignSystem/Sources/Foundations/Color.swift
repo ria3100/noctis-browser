@@ -13,7 +13,7 @@ public enum ColorRole {
     public static let text = Color(nsColor: .labelColor)
     /// Descriptions, details, subdued symbols.
     public static let secondaryText = Color(nsColor: .secondaryLabelColor)
-    /// Text that can go unread: placeholders, hints.
+    /// Text that can go unread: placeholders. Instructions use `secondaryText`.
     public static let tertiaryText = Color(nsColor: .tertiaryLabelColor)
     /// The window's own surfaces: sidebar, toolbar.
     public static let window = Color(nsColor: .windowBackgroundColor)
