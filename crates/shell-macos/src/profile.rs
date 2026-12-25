@@ -4,8 +4,8 @@
 
 //! Persistent or temporary profile.
 //!
-//! Launching with `NOCTIS_TEMPORARY_PROFILE` set keeps cookies, history, bookmarks, tabs
-//! and notification permissions off disk (for testing).
+//! Launching with `NOCTIS_TEMPORARY_PROFILE` set, or a test build (`scripts/bundle.sh --test`),
+//! keeps cookies, history, bookmarks, tabs and notification permissions off disk.
 //!
 //! Saved data lives under [`data_dir`]: `profiles/<id>/` for a profile's data, `spaces/<id>/` for a
 //! space's, and app-wide files at the top.
@@ -21,8 +21,18 @@ use crate::space::{ProfileId, SpaceId};
 /// Under the home folder.
 const DATA_ROOT: &str = "Library/Application Support/noctis";
 
+/// Ends the bundle ID of a test build.
+const TEST_BUNDLE_SUFFIX: &str = ".test";
+
 static TEMPORARY: LazyLock<bool> =
-    LazyLock::new(|| std::env::var_os("NOCTIS_TEMPORARY_PROFILE").is_some());
+    LazyLock::new(|| std::env::var_os("NOCTIS_TEMPORARY_PROFILE").is_some() || is_test_build());
+
+/// A test build never touches the installed app's data, even without `NOCTIS_TEMPORARY_PROFILE`.
+pub(crate) fn is_test_build() -> bool {
+    objc2_foundation::NSBundle::mainBundle()
+        .bundleIdentifier()
+        .is_some_and(|id| id.to_string().ends_with(TEST_BUNDLE_SUFFIX))
+}
 
 /// Read once at startup.
 pub(crate) fn is_temporary() -> bool {

@@ -7,8 +7,10 @@
 # Some macOS features, such as notifications, only work when launched from the .app.
 #
 # Usage: scripts/bundle.sh [--release] [--test]
-#   --test: bundle ID <ID>.test, in the .app and embedded in the executable, so a test build keeps
-#           its settings and website data apart from the installed app's.
+#   --test: a test build. Bundle ID <ID>.test (in the .app and embedded in the executable), no URL
+#           schemes or document types (never a candidate to open links or files), and it always runs
+#           with a temporary profile, so it keeps apart from the installed app's settings and data.
+#           Required outside the main checkout (in a git worktree); scripts/release.sh is exempt.
 # Run: open target/debug/Noctis.app
 #      (run target/debug/Noctis.app/Contents/MacOS/noctis directly to see logs)
 set -euo pipefail
@@ -25,6 +27,7 @@ fi
 profile="debug"
 cargo_args=()
 unset NOCTIS_BUNDLE_ID
+test_build=false
 for arg in "$@"; do
     case "$arg" in
     --release)
@@ -32,6 +35,7 @@ for arg in "$@"; do
         cargo_args+=(--release)
         ;;
     --test)
+        test_build=true
         BUNDLE_ID="$BUNDLE_ID.test"
         export NOCTIS_BUNDLE_ID="$BUNDLE_ID"
         ;;
@@ -41,6 +45,14 @@ for arg in "$@"; do
         ;;
     esac
 done
+
+# An app with the real bundle ID built in a worktree can become the default browser and use the
+# installed app's data.
+if ! $test_build && [[ -z "${NOCTIS_RELEASE_BUILD:-}" ]] &&
+    [[ "$(git -C "$root" rev-parse --git-dir)" != "$(git -C "$root" rev-parse --git-common-dir)" ]]; then
+    echo "error: this is a git worktree; build with scripts/bundle.sh --test" >&2
+    exit 1
+fi
 
 cd "$root"
 scripts/licenses.sh --check
@@ -101,6 +113,10 @@ set_key NSPrincipalClass NSApplication
 set_key CFBundleIconFile AppIcon
 set_key CFBundleIconName AppIcon
 plutil -replace NSHighResolutionCapable -bool true "$plist"
+if $test_build; then
+    plutil -remove CFBundleURLTypes "$plist"
+    plutil -remove CFBundleDocumentTypes "$plist"
+fi
 plutil -lint -s "$plist"
 
 # Compile the Icon Composer icon with Xcode's actool, skipped while the icon is unchanged.

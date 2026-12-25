@@ -54,7 +54,7 @@ rust_version="$(rustc --version | cut -d' ' -f2)"
 RUSTFLAGS="${RUSTFLAGS:-} --remap-path-prefix=${CARGO_HOME:-$HOME/.cargo}/registry/src=/cargo/registry/src"
 RUSTFLAGS+=" --remap-path-prefix=$sysroot=/rustc/$rust_version --remap-path-prefix=$root=/noctis"
 export RUSTFLAGS
-app="$(scripts/bundle.sh --release | tail -n 1)"
+app="$(NOCTIS_RELEASE_BUILD=1 scripts/bundle.sh --release | tail -n 1)"
 macos="$app/Contents/MacOS"
 for binary in "$macos/noctis" "$macos/noctis-agent"; do
     leaked="$(strings -a "$binary" | grep -E '/Users/|/nix/store/' || true)"

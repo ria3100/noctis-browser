@@ -26,7 +26,9 @@ fn main() {
     list_locales(manifest);
 }
 
-/// Info.plist, with `NOCTIS_BUNDLE_ID` (set by `scripts/bundle.sh --test`) as the bundle ID if set.
+/// Info.plist; for a test build (`NOCTIS_BUNDLE_ID`, set by `scripts/bundle.sh --test`), a copy
+/// with that bundle ID and without the URL schemes and document types, so macOS never picks it to
+/// open links or files.
 fn embedded_info_plist(manifest: &Path) -> std::path::PathBuf {
     let plist = manifest.join("Info.plist");
     println!("cargo:rerun-if-changed={}", plist.display());
@@ -34,21 +36,20 @@ fn embedded_info_plist(manifest: &Path) -> std::path::PathBuf {
     let Ok(id) = std::env::var("NOCTIS_BUNDLE_ID") else {
         return plist;
     };
-    assert!(
-        !id.is_empty()
-            && id
-                .chars()
-                .all(|c| c.is_ascii_alphanumeric() || c == '.' || c == '-'),
-        "NOCTIS_BUNDLE_ID is not a bundle ID: {id}"
-    );
-    let text = std::fs::read_to_string(&plist).expect("Info.plist is readable");
-    let text = text.replacen(
-        "<dict>",
-        &format!("<dict>\n\t<key>CFBundleIdentifier</key>\n\t<string>{id}</string>"),
-        1,
-    );
     let out = Path::new(&std::env::var("OUT_DIR").expect("cargo sets OUT_DIR")).join("Info.plist");
-    std::fs::write(&out, text).expect("OUT_DIR is writable");
+    std::fs::copy(&plist, &out).expect("OUT_DIR is writable");
+    for args in [
+        &["-insert", "CFBundleIdentifier", "-string", &id][..],
+        &["-remove", "CFBundleURLTypes"],
+        &["-remove", "CFBundleDocumentTypes"],
+    ] {
+        let status = Command::new("plutil")
+            .args(args)
+            .arg(&out)
+            .status()
+            .expect("plutil runs");
+        assert!(status.success(), "plutil {args:?} failed");
+    }
     out
 }
 
