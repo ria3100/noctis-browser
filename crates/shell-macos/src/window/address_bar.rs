@@ -503,7 +503,7 @@ impl WindowController {
         self.ivars()
             .find_bar
             .get()
-            .is_some_and(|f| is_same_object(&*f.field, control))
+            .is_some_and(|f| f.is_field(control))
     }
 
     /// The lock's symbol and label, if shown (not while settings are shown).

@@ -9,12 +9,14 @@ use std::ptr::NonNull;
 
 use block2::RcBlock;
 use noctis_core::find::{Direction, next_match_index};
+use objc2::rc::Weak;
 use objc2::runtime::AnyObject;
 use objc2::{DefinedClass, MainThreadOnly, Message};
 use objc2_foundation::{NSError, NSNumber, NSString};
 use objc2_web_kit::{WKFindConfiguration, WKFindResult};
 
 use crate::find_bar;
+use crate::swift_ui::contract::{Action, FindBarAction, FindBarSnapshot};
 use crate::window::WindowController;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -68,8 +70,7 @@ impl WindowController {
         if !ivars.state.find_bar_open() {
             return;
         }
-        let query = find_bar.field.stringValue();
-        if query.length() == 0 {
+        if find_bar.query().is_empty() {
             self.show_find_result(FindResult::None);
             return;
         }
@@ -108,7 +109,8 @@ impl WindowController {
                 .ivars()
                 .find_bar
                 .get()
-                .map_or_default(|f| f.field.stringValue());
+                .map_or_default(find_bar::FindBar::query);
+            let query = NSString::from_str(&query);
             // SAFETY: Called on the main thread; WebKit calls the handler on the main thread with a valid WKFindResult.
             unsafe {
                 web_view.findString_withConfiguration_completionHandler(
@@ -149,10 +151,7 @@ impl WindowController {
             let Some(web_view) = self.active_web_view() else {
                 return;
             };
-            let script = find_bar::count_script(
-                &find_bar.field.stringValue().to_string(),
-                ivars.find_case_sensitive.get(),
-            );
+            let script = find_bar::count_script(&find_bar.query(), ivars.find_case_sensitive.get());
             let this = self.retain();
             let generation = ivars.find_generation.get();
             let counted = RcBlock::new(move |result: *mut AnyObject, _error: *mut NSError| {
@@ -202,10 +201,57 @@ impl WindowController {
             return;
         };
         find_bar.view.setHidden(!snapshot.open);
-        find_bar
-            .count
-            .setStringValue(&NSString::from_str(&snapshot.result.text()));
-        find_bar::set_case_sensitive(&find_bar.case_sensitive, snapshot.case_sensitive);
+        let not_found =
+            (snapshot.result == FindResult::NotFound).then(|| tr!("window-find-not-found"));
+        find_bar.show(&snapshot.result.text(), not_found, snapshot.case_sensitive);
+    }
+
+    /// The Swift find bar, or `None` to use the AppKit one.
+    pub(super) fn make_swift_find_bar(&self) -> Option<find_bar::FindBar> {
+        if !crate::swift_ui::enabled() {
+            return None;
+        }
+        let snapshot = FindBarSnapshot {
+            query: String::new(),
+            revision: 0,
+            count: String::new(),
+            case_sensitive: false,
+        };
+        let controller = Weak::from_retained(&self.retain());
+        crate::swift_ui::make_find_bar_view(&snapshot, move |action| {
+            if let (Some(controller), Action::FindBar { action }) = (controller.load(), action) {
+                controller.perform_find_bar(action);
+            }
+        })
+        .map(find_bar::FindBar::swift)
+    }
+
+    fn perform_find_bar(&self, action: FindBarAction) {
+        match action {
+            FindBarAction::Query { text } => {
+                if let Some(find_bar) = self.ivars().find_bar.get() {
+                    find_bar.typed(text);
+                }
+                self.find(Direction::Forward, FindMode::NewQuery);
+            }
+            FindBarAction::Next { backward } => self.find(
+                if backward {
+                    Direction::Backward
+                } else {
+                    Direction::Forward
+                },
+                FindMode::Next,
+            ),
+            FindBarAction::ToggleCase => self.toggle_find_case(),
+            FindBarAction::Close => self.close_find_bar(),
+        }
+    }
+
+    pub(super) fn toggle_find_case(&self) {
+        let on = !self.ivars().find_case_sensitive.get();
+        self.ivars().find_case_sensitive.set(on);
+        self.draw_find_bar();
+        self.find(Direction::Forward, FindMode::NewQuery);
     }
 
     /// Shows the find bar with `text` and searches for it.
@@ -213,8 +259,8 @@ impl WindowController {
         let Some(find_bar) = self.ivars().find_bar.get() else {
             return;
         };
-        find_bar.field.setStringValue(&NSString::from_str(text));
-        find_bar.glass.refresh_theme();
+        find_bar.set_query(text);
+        find_bar.refresh_theme();
         self.set_find_bar_open(true);
         self.find(Direction::Forward, FindMode::NewQuery);
     }

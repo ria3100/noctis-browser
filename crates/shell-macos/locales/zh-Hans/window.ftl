@@ -115,6 +115,7 @@ window-agent-approval-title = 智能体确认
 window-agent-approval-site = { $agent } 想在 { $site } 上“{ $action }”
 window-agent-approval-risk = { $agent } 想执行以下操作：{ $reason }
 window-find-case-sensitive = 区分大小写
+window-find-not-found = 未找到
 window-copied-page-url = 已拷贝页面 URL
 window-copied-markdown-link = 已拷贝 Markdown 链接
 screenshot-select-hint = 拖移以选择区域。按下 Esc 取消。

@@ -94,7 +94,7 @@ mod translation;
 pub(crate) mod user_activity;
 mod widget_drag;
 
-pub(crate) use address_bar::HostElidingLabel;
+pub(crate) use address_bar::{HostElidingLabel, elide_host};
 pub(crate) use browser_import::{
     detect_sources, import_everything, open_full_disk_access, source_name,
 };
@@ -202,7 +202,7 @@ pub(crate) use tabs::{Activation, AddressText, AgentTab};
 pub(crate) use toolbar::toolbar_symbol;
 pub(crate) use toolbar_button::toolbar_button;
 
-use crate::cocoa::{NavigationActionExt, WebViewExt, keep_when_closed, select_all_text};
+use crate::cocoa::{NavigationActionExt, WebViewExt, keep_when_closed};
 use std::cell::{Cell, OnceCell, RefCell};
 use std::ffi::c_void;
 
@@ -2720,18 +2720,14 @@ define_class!(
             else {
                 return;
             };
-            find_bar.glass.refresh_theme();
+            find_bar.refresh_theme();
             self.set_find_bar_open(true);
-            window.makeFirstResponder(Some(&find_bar.field));
-            select_all_text(&find_bar.field);
+            find_bar.focus(window);
         }
 
         #[unsafe(method(findCaseSensitiveChanged:))]
         fn find_case_sensitive_changed(&self, _sender: Option<&AnyObject>) {
-            let on = !self.ivars().find_case_sensitive.get();
-            self.ivars().find_case_sensitive.set(on);
-            self.draw_find_bar();
-            self.find(Direction::Forward, FindMode::NewQuery);
+            self.toggle_find_case();
         }
 
         /// Puts the selected text (in a text field, else on the page) in the find bar and
@@ -2885,10 +2881,10 @@ impl WindowController {
         }
         // Changing the theme deactivates the window, so refresh floating Glass backgrounds here too.
         if let Some(find_bar) = ivars.find_bar.get() {
-            find_bar.glass.refresh_theme();
+            find_bar.refresh_theme();
         }
         if let Some(link_status) = ivars.link_status.get() {
-            link_status.glass.refresh_theme();
+            link_status.refresh_theme();
         }
         self.refresh_approval_bar_theme();
     }
@@ -3027,13 +3023,16 @@ impl WindowController {
         root.addSubview(&divider);
         let _ = ivars.sidebar_divider.set(divider);
 
-        let find_bar = find_bar::make(mtm, self, ProtocolObject::from_ref(self));
+        let find_bar = self
+            .make_swift_find_bar()
+            .unwrap_or_else(|| find_bar::make(mtm, self, ProtocolObject::from_ref(self)));
         root.addSubview(&find_bar.view);
         let _ = ivars.find_bar.set(find_bar);
 
         let link_status = link_status::LinkStatus::new(mtm);
         root.addSubview(&link_status.view);
         let _ = ivars.link_status.set(link_status);
+        self.prepare_swift_notice(&root);
 
         let _ = ivars.window.set(window.clone());
         // Track toolbar height changes (e.g. full screen) to relayout the sidebar and page.

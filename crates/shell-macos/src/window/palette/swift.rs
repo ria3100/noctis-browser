@@ -7,9 +7,7 @@
 
 use objc2::rc::Weak;
 use objc2::{DefinedClass, MainThreadOnly, Message};
-use objc2_app_kit::{
-    NSEventModifierFlags, NSPanel, NSTextField, NSView, NSWindow, NSWindowOrderingMode,
-};
+use objc2_app_kit::{NSEventModifierFlags, NSPanel, NSView, NSWindow, NSWindowOrderingMode};
 use objc2_foundation::{NSPoint, NSRect, NSSize};
 
 use super::{Action as Entered, Palette, TOP_OFFSET, WIDTH};
@@ -98,7 +96,7 @@ impl Palette {
         panel.makeKeyAndOrderFront(None);
         // The field is made at layout; it takes the keys at once, so none are lost.
         panel.layoutIfNeeded();
-        if let Some(field) = text_field(&content) {
+        if let Some(field) = crate::swift_ui::text_field(&content) {
             panel.makeFirstResponder(Some(&field));
         }
     }
@@ -193,17 +191,6 @@ impl Palette {
             panel.setFrame_display(frame, true);
         });
     }
-}
-
-/// The editable text field under `view`.
-fn text_field(view: &NSView) -> Option<objc2::rc::Retained<NSTextField>> {
-    view.subviews()
-        .iter()
-        .find_map(|child| match child.downcast::<NSTextField>() {
-            Ok(field) if field.isEditable() => Some(field),
-            Ok(field) => text_field(&field),
-            Err(child) => text_field(&child),
-        })
 }
 
 #[cfg(test)]

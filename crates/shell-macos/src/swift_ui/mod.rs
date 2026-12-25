@@ -32,6 +32,7 @@ use std::sync::LazyLock;
 
 use block2::RcBlock;
 use objc2::rc::Retained;
+use objc2_app_kit::NSTextField;
 use objc2_app_kit::NSView;
 use objc2_core_foundation::{CFRunLoop, kCFRunLoopCommonModes};
 
@@ -296,6 +297,17 @@ mod ffi {
         -> *mut c_void;
         pub(super) fn noctis_ui_sheet_window(view: u64, json: *const u8, len: usize)
         -> *mut c_void;
+        pub(super) fn noctis_ui_find_bar_view(
+            view: u64,
+            json: *const u8,
+            len: usize,
+        ) -> *mut c_void;
+        pub(super) fn noctis_ui_link_status_view(
+            view: u64,
+            json: *const u8,
+            len: usize,
+        ) -> *mut c_void;
+        pub(super) fn noctis_ui_notice_view(view: u64, json: *const u8, len: usize) -> *mut c_void;
         pub(super) fn noctis_ui_palette_view(view: u64, json: *const u8, len: usize)
         -> *mut c_void;
         pub(super) fn noctis_ui_switcher_view(
@@ -325,6 +337,11 @@ impl Drop for SwiftView {
 }
 
 impl SwiftView {
+    /// For a part that Rust places by setting its frame.
+    fn placed_by_frame(&self) {
+        self.view.setTranslatesAutoresizingMaskIntoConstraints(true);
+    }
+
     /// Sends a new snapshot; Swift applies it on a later turn.
     pub(crate) fn update(&self, snapshot: &impl serde::Serialize) {
         let Ok(json) = serde_json::to_vec(snapshot) else {
@@ -386,6 +403,38 @@ pub(crate) fn make_palette_view(
 pub(crate) fn make_switcher_view(snapshot: &contract::SwitcherSnapshot) -> Option<SwiftView> {
     let id = register_view(CommandOwner::nowhere(), |_| {});
     make_view(id, snapshot, ffi::noctis_ui_switcher_view)
+}
+
+/// The find bar; its actions go to `handler`.
+pub(crate) fn make_find_bar_view(
+    snapshot: &contract::FindBarSnapshot,
+    handler: impl Fn(Action) + 'static,
+) -> Option<SwiftView> {
+    let id = register_view(CommandOwner::nowhere(), handler);
+    make_view(id, snapshot, ffi::noctis_ui_find_bar_view).inspect(SwiftView::placed_by_frame)
+}
+
+/// The URL of the link under the pointer. It takes no actions.
+pub(crate) fn make_link_status_view(snapshot: &contract::LinkStatusSnapshot) -> Option<SwiftView> {
+    let id = register_view(CommandOwner::nowhere(), |_| {});
+    make_view(id, snapshot, ffi::noctis_ui_link_status_view).inspect(SwiftView::placed_by_frame)
+}
+
+/// A short notice over the page. It takes no actions.
+pub(crate) fn make_notice_view(snapshot: &contract::NoticeSnapshot) -> Option<SwiftView> {
+    let id = register_view(CommandOwner::nowhere(), |_| {});
+    make_view(id, snapshot, ffi::noctis_ui_notice_view).inspect(SwiftView::placed_by_frame)
+}
+
+/// The editable text field under `view`, such as the field of a Swift screen once laid out.
+pub(crate) fn text_field(view: &NSView) -> Option<Retained<NSTextField>> {
+    view.subviews()
+        .iter()
+        .find_map(|child| match child.downcast::<NSTextField>() {
+            Ok(field) if field.isEditable() => Some(field),
+            Ok(field) => text_field(&field),
+            Err(child) => text_field(&child),
+        })
 }
 
 /// Makes the window of a confirmation sheet, which answers `sheet.request` through `view`.

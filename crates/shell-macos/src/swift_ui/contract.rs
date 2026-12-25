@@ -639,6 +639,25 @@ contract! {
         max_rows: u32,
     }
 
+    struct FindBarSnapshot {
+        /// The text searched for, put in the field when `revision` changes (⌘E).
+        query: String,
+        revision: u64,
+        count: String,
+        case_sensitive: bool,
+    }
+
+    struct LinkStatusSnapshot {
+        /// The link's URL, already cut to fit.
+        text: String,
+    }
+
+    struct NoticeSnapshot {
+        symbol: String,
+        tone: NoticeTone,
+        text: String,
+    }
+
     /// One result of the command palette. `id` is new for every list of results.
     struct PaletteRow {
         id: u64,
@@ -661,6 +680,19 @@ contract! {
     }
 
     enums {
+    enum FindBarAction {
+        Query { text: String },
+        Next { backward: bool },
+        ToggleCase,
+        Close,
+    }
+
+    enum NoticeTone {
+        Done,
+        Hint,
+        Failed,
+    }
+
     enum PaletteAction {
         Query { text: String },
         /// Runs the row `row` of list `generation`, or, with no row, the first result for
@@ -943,6 +975,8 @@ contract! {
         Library { action: LibraryAction },
         /// An action of a new tab page.
         NewTab { action: NewTabAction },
+        /// An action of the find bar.
+        FindBar { action: FindBarAction },
         /// An action of the command palette.
         Palette { action: PaletteAction },
         Run { command: Command },

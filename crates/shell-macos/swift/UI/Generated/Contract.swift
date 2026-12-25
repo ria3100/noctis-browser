@@ -682,6 +682,40 @@ nonisolated public struct SwitcherSnapshot: Codable, Hashable, Sendable {
     }
 }
 
+nonisolated public struct FindBarSnapshot: Codable, Hashable, Sendable {
+    public var query: String
+    public var revision: UInt64
+    public var count: String
+    public var caseSensitive: Bool
+
+    public init(query: String, revision: UInt64, count: String, caseSensitive: Bool) {
+        self.query = query
+        self.revision = revision
+        self.count = count
+        self.caseSensitive = caseSensitive
+    }
+}
+
+nonisolated public struct LinkStatusSnapshot: Codable, Hashable, Sendable {
+    public var text: String
+
+    public init(text: String) {
+        self.text = text
+    }
+}
+
+nonisolated public struct NoticeSnapshot: Codable, Hashable, Sendable {
+    public var symbol: String
+    public var tone: NoticeTone
+    public var text: String
+
+    public init(symbol: String, tone: NoticeTone, text: String) {
+        self.symbol = symbol
+        self.tone = tone
+        self.text = text
+    }
+}
+
 nonisolated public struct PaletteRow: Codable, Hashable, Sendable {
     public var id: UInt64
     public var symbol: String
@@ -709,6 +743,85 @@ nonisolated public struct PaletteSnapshot: Codable, Hashable, Sendable {
         self.symbol = symbol
         self.rows = rows
         self.opensPages = opensPages
+    }
+}
+
+nonisolated public enum FindBarAction: Codable, Hashable, Sendable {
+    case query(text: String)
+    case next(backward: Bool)
+    case toggleCase
+    case close
+
+    private enum CodingKeys: String, CodingKey {
+        case type, backward, text
+    }
+
+    public init(from decoder: any Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        switch try container.decode(String.self, forKey: .type) {
+        case "query":
+            self = .query(text: try container.decode(String.self, forKey: .text))
+        case "next":
+            self = .next(backward: try container.decode(Bool.self, forKey: .backward))
+        case "toggleCase":
+            self = .toggleCase
+        case "close":
+            self = .close
+        case let other:
+            throw DecodingError.dataCorruptedError(forKey: .type, in: container, debugDescription: "unknown \(other)")
+        }
+    }
+
+    public func encode(to encoder: any Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        switch self {
+        case let .query(text):
+            try container.encode("query", forKey: .type)
+            try container.encode(text, forKey: .text)
+        case let .next(backward):
+            try container.encode("next", forKey: .type)
+            try container.encode(backward, forKey: .backward)
+        case .toggleCase:
+            try container.encode("toggleCase", forKey: .type)
+        case .close:
+            try container.encode("close", forKey: .type)
+        }
+    }
+}
+
+nonisolated public enum NoticeTone: Codable, Hashable, Sendable {
+    case done
+    case hint
+    case failed
+
+    private enum CodingKeys: String, CodingKey {
+        case type
+    }
+
+    public init(from decoder: any Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        switch try container.decode(String.self, forKey: .type) {
+        case "done":
+            self = .done
+        case "hint":
+            self = .hint
+        case "failed":
+            self = .failed
+        case let other:
+            throw DecodingError.dataCorruptedError(forKey: .type, in: container, debugDescription: "unknown \(other)")
+        }
+    }
+
+    public func encode(to encoder: any Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        switch self {
+        case .done:
+            try container.encode("done", forKey: .type)
+        case .hint:
+            try container.encode("hint", forKey: .type)
+        case .failed:
+            try container.encode("failed", forKey: .type)
+        }
     }
 }
 
@@ -1875,6 +1988,7 @@ nonisolated public enum Action: Codable, Hashable, Sendable {
     case showTour
     case library(action: LibraryAction)
     case newTab(action: NewTabAction)
+    case findBar(action: FindBarAction)
     case palette(action: PaletteAction)
     case run(command: Command)
     case answer(request: UInt64, choice: UInt32, values: [String])
@@ -2017,6 +2131,8 @@ nonisolated public enum Action: Codable, Hashable, Sendable {
             self = .library(action: try container.decode(LibraryAction.self, forKey: .action))
         case "newTab":
             self = .newTab(action: try container.decode(NewTabAction.self, forKey: .action))
+        case "findBar":
+            self = .findBar(action: try container.decode(FindBarAction.self, forKey: .action))
         case "palette":
             self = .palette(action: try container.decode(PaletteAction.self, forKey: .action))
         case "run":
@@ -2223,6 +2339,9 @@ nonisolated public enum Action: Codable, Hashable, Sendable {
             try container.encode(action, forKey: .action)
         case let .newTab(action):
             try container.encode("newTab", forKey: .type)
+            try container.encode(action, forKey: .action)
+        case let .findBar(action):
+            try container.encode("findBar", forKey: .type)
             try container.encode(action, forKey: .action)
         case let .palette(action):
             try container.encode("palette", forKey: .type)

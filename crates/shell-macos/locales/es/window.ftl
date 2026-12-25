@@ -115,6 +115,7 @@ window-agent-approval-title = Confirmación del agente
 window-agent-approval-site = { $agent } quiere “{ $action }” en { $site }
 window-agent-approval-risk = { $agent } quiere hacer esto: { $reason }
 window-find-case-sensitive = Distinguir mayúsculas y minúsculas
+window-find-not-found = No encontrado
 window-copied-page-url = URL de la página copiada
 window-copied-markdown-link = Enlace Markdown copiado
 screenshot-select-hint = Arrastra para seleccionar un área. Pulsa Esc para cancelar.

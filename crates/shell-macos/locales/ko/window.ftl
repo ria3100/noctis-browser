@@ -115,6 +115,7 @@ window-agent-approval-title = 에이전트 확인
 window-agent-approval-site = { $agent }이(가) { $site }에서 ‘{ $action }’을(를) 하려고 합니다
 window-agent-approval-risk = { $agent }이(가) 다음 동작을 하려고 합니다: { $reason }
 window-find-case-sensitive = 대소문자 구분
+window-find-not-found = 찾을 수 없음
 window-copied-page-url = 페이지 URL을 복사했습니다
 window-copied-markdown-link = Markdown 링크를 복사했습니다
 screenshot-select-hint = 드래그하여 영역을 선택하십시오. 취소하려면 Esc를 누르십시오.
