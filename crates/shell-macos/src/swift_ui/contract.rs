@@ -730,6 +730,21 @@ contract! {
         tooltip: String,
         tint: AddressTint,
     }
+
+    /// The address bar's suggestions, and the one chosen with the arrow keys.
+    struct Suggestions {
+        rows: Vec<SuggestionRow>,
+        selected: Option<u32>,
+    }
+
+    /// A suggestion: its kind's symbol (`description` is what VoiceOver reads for it), its title
+    /// and the dimmed text after it.
+    struct SuggestionRow {
+        symbol: String,
+        description: String,
+        title: String,
+        detail: String,
+    }
     }
 
     enums {
@@ -1171,6 +1186,8 @@ contract! {
         SpaceStrip { action: SpaceStripAction },
         /// A toolbar or address bar button was clicked.
         Toolbar { action: ToolbarAction },
+        /// The address bar suggestion at `index` was clicked.
+        OpenSuggestion { index: u32 },
     }
     }
 }

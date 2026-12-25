@@ -820,6 +820,30 @@ nonisolated public struct AddressIcon: Codable, Hashable, Sendable {
     }
 }
 
+nonisolated public struct Suggestions: Codable, Hashable, Sendable {
+    public var rows: [SuggestionRow]
+    public var selected: UInt32?
+
+    public init(rows: [SuggestionRow], selected: UInt32?) {
+        self.rows = rows
+        self.selected = selected
+    }
+}
+
+nonisolated public struct SuggestionRow: Codable, Hashable, Sendable {
+    public var symbol: String
+    public var description: String
+    public var title: String
+    public var detail: String
+
+    public init(symbol: String, description: String, title: String, detail: String) {
+        self.symbol = symbol
+        self.description = description
+        self.title = title
+        self.detail = detail
+    }
+}
+
 nonisolated public enum SheetItem: Codable, Hashable, Sendable {
     case field(label: String, text: String, placeholder: String, secure: Bool, titled: Bool, autofill: String)
     case choice(label: String, options: [String], selected: UInt32, titled: Bool)
@@ -2517,9 +2541,10 @@ nonisolated public enum Action: Codable, Hashable, Sendable {
     case ping(sequence: UInt64)
     case spaceStrip(action: SpaceStripAction)
     case toolbar(action: ToolbarAction)
+    case openSuggestion(index: UInt32)
 
     private enum CodingKeys: String, CodingKey {
-        case type, action, choice, client, code, command, deny, domain, engine, family, host, id, key, limited, megabytes, minutes, name, on, origin, pane, path, permission, points, profile, request, sequence, source, space, theme, values, zoom
+        case type, action, choice, client, code, command, deny, domain, engine, family, host, id, index, key, limited, megabytes, minutes, name, on, origin, pane, path, permission, points, profile, request, sequence, source, space, theme, values, zoom
     }
 
     public init(from decoder: any Decoder) throws {
@@ -2667,6 +2692,8 @@ nonisolated public enum Action: Codable, Hashable, Sendable {
             self = .spaceStrip(action: try container.decode(SpaceStripAction.self, forKey: .action))
         case "toolbar":
             self = .toolbar(action: try container.decode(ToolbarAction.self, forKey: .action))
+        case "openSuggestion":
+            self = .openSuggestion(index: try container.decode(UInt32.self, forKey: .index))
         case let other:
             throw DecodingError.dataCorruptedError(forKey: .type, in: container, debugDescription: "unknown \(other)")
         }
@@ -2886,6 +2913,9 @@ nonisolated public enum Action: Codable, Hashable, Sendable {
         case let .toolbar(action):
             try container.encode("toolbar", forKey: .type)
             try container.encode(action, forKey: .action)
+        case let .openSuggestion(index):
+            try container.encode("openSuggestion", forKey: .type)
+            try container.encode(index, forKey: .index)
         }
     }
 }

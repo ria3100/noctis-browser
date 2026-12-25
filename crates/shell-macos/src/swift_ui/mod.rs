@@ -305,6 +305,11 @@ mod ffi {
         -> *mut c_void;
         pub(super) fn noctis_ui_toolbar_view(view: u64, json: *const u8, len: usize)
         -> *mut c_void;
+        pub(super) fn noctis_ui_suggestions_view(
+            view: u64,
+            json: *const u8,
+            len: usize,
+        ) -> *mut c_void;
         pub(super) fn noctis_ui_address_bar_view(
             view: u64,
             json: *const u8,
@@ -409,6 +414,16 @@ pub(crate) fn make_toolbar_view(
 ) -> Option<SwiftView> {
     let id = register_view(owner, handler);
     make_view(id, buttons, ffi::noctis_ui_toolbar_view)
+}
+
+/// The rows of the address bar's suggestions; its actions go to `handler`.
+pub(crate) fn make_suggestions_view(
+    owner: CommandOwner,
+    suggestions: &contract::Suggestions,
+    handler: impl Fn(Action) + 'static,
+) -> Option<SwiftView> {
+    let id = register_view(owner, handler);
+    make_view(id, suggestions, ffi::noctis_ui_suggestions_view)
 }
 
 /// The address bar's content, laid out around `field`, which it shows; its actions go to

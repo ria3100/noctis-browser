@@ -400,6 +400,22 @@ impl WindowController {
         }
     }
 
+    /// The rows of the address bar's suggestions drawn in Swift; None without
+    /// `NOCTIS_SWIFT_UI=1`.
+    pub(super) fn swift_suggestions(&self) -> Option<SwiftView> {
+        self.toolbar_swift()?;
+        let window = Weak::from(self);
+        let empty = crate::swift_ui::contract::Suggestions {
+            rows: Vec::new(),
+            selected: None,
+        };
+        crate::swift_ui::make_suggestions_view(CommandOwner::window(self), &empty, move |action| {
+            if let (Some(window), Action::OpenSuggestion { index }) = (window.load(), action) {
+                window.suggestion_clicked(index as usize);
+            }
+        })
+    }
+
     /// An anchor view over `width` points from `x` in `host` (top-left origin).
     fn toolbar_anchor(&self, host: &NSView, x: f64, width: f64) -> Retained<NSView> {
         let anchor = self
