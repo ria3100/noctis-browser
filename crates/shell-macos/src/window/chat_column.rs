@@ -13,7 +13,7 @@ use objc2::{DefinedClass, MainThreadMarker, MainThreadOnly, Message, define_clas
 use objc2_app_kit::{
     NSAccessibility, NSAccessibilitySplitterRole, NSAnimationContext, NSCursor, NSEvent, NSView,
 };
-use objc2_foundation::{NSString, NSUserDefaults};
+use objc2_foundation::NSString;
 
 use crate::agent::{self, SessionId};
 use crate::chat::{
@@ -57,7 +57,7 @@ define_class!(
         fn mouse_up(&self, event: &NSEvent) {
             if let Some((app, x)) = self.drag_target(event) {
                 app.resize_chat(x);
-                NSUserDefaults::standardUserDefaults().setDouble_forKey(
+                crate::defaults::store().setDouble_forKey(
                     app.ivars().chat_width.get(),
                     &NSString::from_str(DEFAULTS_CHAT_WIDTH),
                 );
@@ -92,8 +92,7 @@ impl WindowController {
     }
 
     pub(crate) fn load_chat_width(&self) {
-        let width = NSUserDefaults::standardUserDefaults()
-            .doubleForKey(&NSString::from_str(DEFAULTS_CHAT_WIDTH));
+        let width = crate::defaults::store().doubleForKey(&NSString::from_str(DEFAULTS_CHAT_WIDTH));
         self.ivars().chat_width.set(if width > 0.0 {
             width.clamp(CHAT_MIN_WIDTH, CHAT_MAX_WIDTH)
         } else {

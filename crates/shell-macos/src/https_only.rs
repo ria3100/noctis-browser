@@ -19,7 +19,7 @@ use block2::RcBlock;
 use objc2::rc::{Retained, Weak};
 use objc2_foundation::{
     NSError, NSMutableCopying, NSString, NSTimer, NSURL, NSURLErrorCancelled, NSURLRequest,
-    NSURLRequestCachePolicy, NSUserDefaults,
+    NSURLRequestCachePolicy,
 };
 
 use objc2_web_kit::{WKFrameInfo, WKNavigation, WKNavigationAction, WKNavigationType, WKWebView};
@@ -142,14 +142,13 @@ fn is_continue_of(url: &str, token: &str) -> bool {
 }
 
 pub(crate) fn enabled() -> bool {
-    let defaults = NSUserDefaults::standardUserDefaults();
+    let defaults = crate::defaults::store();
     let key = NSString::from_str(DEFAULTS_ENABLED);
     defaults.objectForKey(&key).is_none() || defaults.boolForKey(&key)
 }
 
 pub(crate) fn set_enabled(on: bool) {
-    NSUserDefaults::standardUserDefaults()
-        .setBool_forKey(on, &NSString::from_str(DEFAULTS_ENABLED));
+    crate::defaults::store().setBool_forKey(on, &NSString::from_str(DEFAULTS_ENABLED));
 }
 
 fn key(web_view: &WKWebView) -> usize {

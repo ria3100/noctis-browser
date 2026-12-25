@@ -11,7 +11,7 @@ use noctis_core::SearchEngine;
 use objc2::MainThreadMarker;
 use objc2_app_kit::NSWorkspace;
 use objc2_app_kit::{NSAppearance, NSAppearanceNameAqua, NSAppearanceNameDarkAqua, NSApplication};
-use objc2_foundation::{NSBundle, NSError, NSString, NSURL, NSUserDefaults};
+use objc2_foundation::{NSBundle, NSError, NSString, NSURL};
 
 /// `SIDEBAR_COMPACT_WIDTH` means favicon-only tabs.
 pub(crate) const DEFAULTS_SIDEBAR_WIDTH: &str = "SidebarWidth";
@@ -44,7 +44,7 @@ const DEFAULTS_USE_TERMINAL: &str = "UseTerminal";
 
 /// A bool setting that is on while unset.
 fn bool_on_by_default(key: &str) -> bool {
-    let defaults = NSUserDefaults::standardUserDefaults();
+    let defaults = crate::defaults::store();
     let key = NSString::from_str(key);
     defaults.objectForKey(&key).is_none() || defaults.boolForKey(&key)
 }
@@ -52,7 +52,7 @@ fn bool_on_by_default(key: &str) -> bool {
 fn set_string(key: &str, value: &str) {
     // SAFETY: Stores an NSString value.
     unsafe {
-        NSUserDefaults::standardUserDefaults()
+        crate::defaults::store()
             .setObject_forKey(Some(&NSString::from_str(value)), &NSString::from_str(key));
     }
 }
@@ -70,8 +70,7 @@ pub(crate) fn set_terminal_enabled(on: bool) {
             controller.end_terminals();
         }
     }
-    NSUserDefaults::standardUserDefaults()
-        .setBool_forKey(on, &NSString::from_str(DEFAULTS_USE_TERMINAL));
+    crate::defaults::store().setBool_forKey(on, &NSString::from_str(DEFAULTS_USE_TERMINAL));
     if let Some(mtm) = MainThreadMarker::new() {
         crate::menu::apply_terminal_setting(mtm);
     }
@@ -110,12 +109,11 @@ pub(crate) fn make_default_browser() {
 
 /// Agent actions confirmed only when they may be hard to undo, not once per site.
 pub(crate) fn agent_confirms_risky_only() -> bool {
-    NSUserDefaults::standardUserDefaults()
-        .boolForKey(&NSString::from_str(DEFAULTS_AGENT_CONFIRM_RISKY_ONLY))
+    crate::defaults::store().boolForKey(&NSString::from_str(DEFAULTS_AGENT_CONFIRM_RISKY_ONLY))
 }
 
 pub(crate) fn set_agent_confirms_risky_only(on: bool) {
-    NSUserDefaults::standardUserDefaults()
+    crate::defaults::store()
         .setBool_forKey(on, &NSString::from_str(DEFAULTS_AGENT_CONFIRM_RISKY_ONLY));
 }
 
@@ -124,7 +122,7 @@ pub(crate) fn close_window_shortcut_enabled() -> bool {
 }
 
 pub(crate) fn set_close_window_shortcut_enabled(on: bool) {
-    NSUserDefaults::standardUserDefaults()
+    crate::defaults::store()
         .setBool_forKey(on, &NSString::from_str(DEFAULTS_CLOSE_WINDOW_SHORTCUT));
     if let Some(mtm) = MainThreadMarker::new() {
         crate::menu::apply_close_window_setting(mtm);
@@ -136,13 +134,13 @@ pub(crate) fn agent_connections_allowed() -> bool {
 }
 
 pub(crate) fn set_agent_connections_allowed(allowed: bool) {
-    NSUserDefaults::standardUserDefaults()
+    crate::defaults::store()
         .setBool_forKey(allowed, &NSString::from_str(DEFAULTS_AGENT_CONNECTIONS));
     crate::agent::set_external_connections_allowed(allowed);
 }
 
 pub(crate) fn new_tab_opens_agent() -> bool {
-    NSUserDefaults::standardUserDefaults().boolForKey(&NSString::from_str(DEFAULTS_NEW_TAB_AGENT))
+    crate::defaults::store().boolForKey(&NSString::from_str(DEFAULTS_NEW_TAB_AGENT))
 }
 
 /// Whether a new tab in `space` opens the agent: the space's choice, else the app-wide setting.
@@ -154,8 +152,7 @@ pub(crate) fn new_tab_opens_agent_in(space: Option<&crate::space::SpaceId>) -> b
 }
 
 pub(crate) fn set_new_tab_opens_agent(on: bool) {
-    NSUserDefaults::standardUserDefaults()
-        .setBool_forKey(on, &NSString::from_str(DEFAULTS_NEW_TAB_AGENT));
+    crate::defaults::store().setBool_forKey(on, &NSString::from_str(DEFAULTS_NEW_TAB_AGENT));
 }
 
 /// Private windows are always dark.
@@ -198,7 +195,7 @@ impl Theme {
     }
 
     pub(crate) fn load() -> Theme {
-        let saved = NSUserDefaults::standardUserDefaults()
+        let saved = crate::defaults::store()
             .stringForKey(&NSString::from_str(DEFAULTS_THEME))
             .map(|value| value.to_string());
         Theme::ALL
@@ -227,7 +224,7 @@ impl Theme {
 
 /// Where downloads are saved: the chosen folder, or ~/Downloads.
 pub(crate) fn download_folder() -> PathBuf {
-    NSUserDefaults::standardUserDefaults()
+    crate::defaults::store()
         .stringForKey(&NSString::from_str(DEFAULTS_DOWNLOAD_FOLDER))
         .map(|path| PathBuf::from(path.to_string()))
         .filter(|path| path.is_absolute())
@@ -243,27 +240,24 @@ pub(crate) fn set_download_folder(path: &Path) {
 
 /// Off by default: downloads go to `download_folder` without asking.
 pub(crate) fn ask_where_to_save() -> bool {
-    NSUserDefaults::standardUserDefaults().boolForKey(&NSString::from_str(DEFAULTS_DOWNLOAD_ASK))
+    crate::defaults::store().boolForKey(&NSString::from_str(DEFAULTS_DOWNLOAD_ASK))
 }
 
 pub(crate) fn set_ask_where_to_save(on: bool) {
-    NSUserDefaults::standardUserDefaults()
-        .setBool_forKey(on, &NSString::from_str(DEFAULTS_DOWNLOAD_ASK));
+    crate::defaults::store().setBool_forKey(on, &NSString::from_str(DEFAULTS_DOWNLOAD_ASK));
 }
 
 /// Off by default: typed text is sent to the search engine.
 pub(crate) fn search_suggestions_enabled() -> bool {
-    NSUserDefaults::standardUserDefaults()
-        .boolForKey(&NSString::from_str(DEFAULTS_SEARCH_SUGGESTIONS))
+    crate::defaults::store().boolForKey(&NSString::from_str(DEFAULTS_SEARCH_SUGGESTIONS))
 }
 
 pub(crate) fn set_search_suggestions_enabled(on: bool) {
-    NSUserDefaults::standardUserDefaults()
-        .setBool_forKey(on, &NSString::from_str(DEFAULTS_SEARCH_SUGGESTIONS));
+    crate::defaults::store().setBool_forKey(on, &NSString::from_str(DEFAULTS_SEARCH_SUGGESTIONS));
 }
 
 pub(crate) fn search_engine() -> SearchEngine {
-    NSUserDefaults::standardUserDefaults()
+    crate::defaults::store()
         .stringForKey(&NSString::from_str(DEFAULTS_SEARCH_ENGINE))
         .and_then(|value| SearchEngine::from_key(&value.to_string()))
         .unwrap_or_default()
@@ -315,7 +309,7 @@ impl TranslationEngine {
 }
 
 pub(crate) fn translation_engine() -> TranslationEngine {
-    let value = NSUserDefaults::standardUserDefaults()
+    let value = crate::defaults::store()
         .stringForKey(&NSString::from_str(DEFAULTS_TRANSLATION_ENGINE))
         .map(|v| v.to_string());
     TranslationEngine::ALL
@@ -333,7 +327,7 @@ pub(crate) fn translation_model(kind: noctis_agent::adapter::AgentKind) -> Strin
         }
         _ => crate::agent::translate::DEFAULT_AGY_MODEL,
     };
-    NSUserDefaults::standardUserDefaults()
+    crate::defaults::store()
         .stringForKey(&NSString::from_str(&translation_model_key(kind)))
         .map(|v| v.to_string())
         .filter(|id| kind.models().iter().any(|c| c.id == id))

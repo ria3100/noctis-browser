@@ -8,7 +8,7 @@
 
 use std::cell::RefCell;
 
-use objc2_foundation::{NSString, NSUserDefaults};
+use objc2_foundation::NSString;
 use serde_json::{Value, json};
 
 /// NSUserDefaults key; the value is a JSON array.
@@ -161,7 +161,7 @@ pub(crate) fn prompts() -> Vec<QuickPrompt> {
     PROMPTS.with(|cell| {
         cell.borrow_mut()
             .get_or_insert_with(|| {
-                NSUserDefaults::standardUserDefaults()
+                crate::defaults::store()
                     .stringForKey(&NSString::from_str(DEFAULTS_PROMPTS))
                     .and_then(|saved| parse_prompts(&saved.to_string()))
                     .unwrap_or_else(default_prompts)
@@ -173,7 +173,7 @@ pub(crate) fn prompts() -> Vec<QuickPrompt> {
 pub(crate) fn save(prompts: Vec<QuickPrompt>) {
     // SAFETY: Stores an NSString value.
     unsafe {
-        NSUserDefaults::standardUserDefaults().setObject_forKey(
+        crate::defaults::store().setObject_forKey(
             Some(&NSString::from_str(&format_prompts(&prompts))),
             &NSString::from_str(DEFAULTS_PROMPTS),
         );

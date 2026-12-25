@@ -5,7 +5,7 @@
 //! Terminal settings. They are applied as Ghostty configuration on top of the user's Ghostty
 //! config files; values left at "Ghostty config" keep what those files say.
 
-use objc2_foundation::{NSString, NSUserDefaults};
+use objc2_foundation::NSString;
 
 const DEFAULTS_THEME: &str = "TerminalTheme";
 const DEFAULTS_THEME_NAME: &str = "TerminalThemeName";
@@ -57,7 +57,7 @@ impl Theme {
 }
 
 fn string(key: &str) -> String {
-    NSUserDefaults::standardUserDefaults()
+    crate::defaults::store()
         .stringForKey(&NSString::from_str(key))
         .map_or_default(|s| s.to_string().trim().to_owned())
 }
@@ -65,7 +65,7 @@ fn string(key: &str) -> String {
 fn set_string(key: &str, value: &str) {
     // SAFETY: Stores an NSString, a valid property list value.
     unsafe {
-        NSUserDefaults::standardUserDefaults().setObject_forKey(
+        crate::defaults::store().setObject_forKey(
             Some(&NSString::from_str(value.trim())),
             &NSString::from_str(key),
         );
@@ -73,12 +73,11 @@ fn set_string(key: &str, value: &str) {
 }
 
 fn number(key: &str) -> u32 {
-    u32::try_from(NSUserDefaults::standardUserDefaults().integerForKey(&NSString::from_str(key)))
-        .unwrap_or(0)
+    u32::try_from(crate::defaults::store().integerForKey(&NSString::from_str(key))).unwrap_or(0)
 }
 
 fn set_number(key: &str, value: u32) {
-    NSUserDefaults::standardUserDefaults().setInteger_forKey(
+    crate::defaults::store().setInteger_forKey(
         isize::try_from(value).unwrap_or(0),
         &NSString::from_str(key),
     );
@@ -130,27 +129,26 @@ pub(crate) fn set_scrollback_megabytes(megabytes: u32) {
 }
 
 pub(crate) fn option_as_meta() -> bool {
-    NSUserDefaults::standardUserDefaults().boolForKey(&NSString::from_str(DEFAULTS_OPTION_AS_META))
+    crate::defaults::store().boolForKey(&NSString::from_str(DEFAULTS_OPTION_AS_META))
 }
 
 pub(crate) fn set_option_as_meta(on: bool) {
-    NSUserDefaults::standardUserDefaults()
-        .setBool_forKey(on, &NSString::from_str(DEFAULTS_OPTION_AS_META));
+    crate::defaults::store().setBool_forKey(on, &NSString::from_str(DEFAULTS_OPTION_AS_META));
 }
 
 pub(crate) fn notify_finished() -> bool {
-    let defaults = NSUserDefaults::standardUserDefaults();
+    let defaults = crate::defaults::store();
     let key = NSString::from_str(DEFAULTS_NOTIFY);
     defaults.objectForKey(&key).is_none() || defaults.boolForKey(&key)
 }
 
 pub(crate) fn set_notify_finished(on: bool) {
-    NSUserDefaults::standardUserDefaults().setBool_forKey(on, &NSString::from_str(DEFAULTS_NOTIFY));
+    crate::defaults::store().setBool_forKey(on, &NSString::from_str(DEFAULTS_NOTIFY));
 }
 
 /// On by default.
 pub(crate) fn prevent_sleep() -> bool {
-    let defaults = NSUserDefaults::standardUserDefaults();
+    let defaults = crate::defaults::store();
     let key = NSString::from_str(DEFAULTS_PREVENT_SLEEP);
     defaults.objectForKey(&key).is_none() || defaults.boolForKey(&key)
 }
@@ -158,19 +156,17 @@ pub(crate) fn prevent_sleep() -> bool {
 /// Whether terminal text is saved at quit and shown again at the next launch; otherwise only the
 /// folder is kept.
 pub(crate) fn restore_content() -> bool {
-    let defaults = NSUserDefaults::standardUserDefaults();
+    let defaults = crate::defaults::store();
     let key = NSString::from_str(DEFAULTS_RESTORE_CONTENT);
     defaults.objectForKey(&key).is_none() || defaults.boolForKey(&key)
 }
 
 pub(crate) fn set_restore_content(on: bool) {
-    NSUserDefaults::standardUserDefaults()
-        .setBool_forKey(on, &NSString::from_str(DEFAULTS_RESTORE_CONTENT));
+    crate::defaults::store().setBool_forKey(on, &NSString::from_str(DEFAULTS_RESTORE_CONTENT));
 }
 
 pub(crate) fn set_prevent_sleep(on: bool) {
-    NSUserDefaults::standardUserDefaults()
-        .setBool_forKey(on, &NSString::from_str(DEFAULTS_PREVENT_SLEEP));
+    crate::defaults::store().setBool_forKey(on, &NSString::from_str(DEFAULTS_PREVENT_SLEEP));
 }
 
 /// Ghostty configuration lines for the current settings, loaded after the user's config files.

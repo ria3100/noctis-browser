@@ -10,7 +10,7 @@ use block2::RcBlock;
 use objc2::rc::Retained;
 use objc2::{DefinedClass, MainThreadOnly, Message};
 use objc2_app_kit::{NSAnimationContext, NSView};
-use objc2_foundation::{NSPoint, NSRect, NSSize, NSString, NSUserDefaults};
+use objc2_foundation::{NSPoint, NSRect, NSSize, NSString};
 use objc2_web_kit::WKWebView;
 
 use super::inspector_slot;
@@ -477,7 +477,7 @@ impl WindowController {
 
     pub(crate) fn finish_terminal_resize(&self, bottom_to_top: f64) {
         if let Some(height) = self.resize_terminal(bottom_to_top) {
-            NSUserDefaults::standardUserDefaults()
+            crate::defaults::store()
                 .setDouble_forKey(height, &NSString::from_str(DEFAULTS_TERMINAL_HEIGHT));
             crate::app::save_all_sessions();
         }

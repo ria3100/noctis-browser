@@ -20,7 +20,6 @@ use objc2::rc::Retained;
 use objc2::{MainThreadMarker, Message};
 use objc2_foundation::{
     NSData, NSError, NSHTTPURLResponse, NSOperationQueue, NSString, NSTimer, NSURL, NSURLResponse,
-    NSUserDefaults,
 };
 use objc2_web_kit::{WKContentRuleList, WKContentRuleListStore};
 
@@ -93,7 +92,7 @@ pub(crate) fn statuses() -> Vec<ListStatus> {
     LIST_NAMES
         .iter()
         .map(|&(key, name)| {
-            let saved = NSUserDefaults::standardUserDefaults()
+            let saved = crate::defaults::store()
                 .integerForKey(&NSString::from_str(&format!("{DEFAULTS_UPDATED}{key}")));
             let saved = i64::try_from(saved)
                 .ok()
@@ -409,14 +408,14 @@ fn save_text(name: &str, text: &str) {
 }
 
 fn is_stale(name: &str) -> bool {
-    let updated = NSUserDefaults::standardUserDefaults()
+    let updated = crate::defaults::store()
         .integerForKey(&NSString::from_str(&format!("{DEFAULTS_UPDATED}{name}")));
     let updated = i64::try_from(updated).unwrap_or(0);
     crate::library::now() - updated >= UPDATE_INTERVAL || read_saved(name).is_none()
 }
 
 fn saved_state(name: &str) -> Option<String> {
-    NSUserDefaults::standardUserDefaults()
+    crate::defaults::store()
         .stringForKey(&NSString::from_str(&format!("{DEFAULTS_STATE}{name}")))
         .map(|s| s.to_string())
 }
@@ -427,7 +426,7 @@ fn set_saved_state(name: &str, state: &str) {
     }
     // SAFETY: NSString is a property list type that NSUserDefaults can store.
     unsafe {
-        NSUserDefaults::standardUserDefaults().setObject_forKey(
+        crate::defaults::store().setObject_forKey(
             Some(&NSString::from_str(state)),
             &NSString::from_str(&format!("{DEFAULTS_STATE}{name}")),
         );
@@ -438,7 +437,7 @@ fn set_integer(key: &str, value: i64) {
     if crate::profile::is_temporary() {
         return;
     }
-    NSUserDefaults::standardUserDefaults().setInteger_forKey(
+    crate::defaults::store().setInteger_forKey(
         isize::try_from(value).unwrap_or(0),
         &NSString::from_str(key),
     );

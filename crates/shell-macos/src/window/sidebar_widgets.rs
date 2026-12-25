@@ -27,7 +27,6 @@ use objc2_app_kit::{
 };
 use objc2_foundation::{
     NSDate, NSDateFormatter, NSEdgeInsets, NSLocale, NSSize, NSString, NSTimer, NSURL,
-    NSUserDefaults,
 };
 use serde_json::{Value, json};
 
@@ -202,7 +201,7 @@ pub(crate) fn widget_layout() -> Vec<(WidgetKind, bool)> {
     LAYOUT.with(|cell| {
         cell.borrow_mut()
             .get_or_insert_with(|| {
-                let saved = NSUserDefaults::standardUserDefaults()
+                let saved = crate::defaults::store()
                     .stringForKey(&NSString::from_str(DEFAULTS_WIDGETS))
                     .map(|s| s.to_string());
                 parse_layout(saved.as_deref())
@@ -214,7 +213,7 @@ pub(crate) fn widget_layout() -> Vec<(WidgetKind, bool)> {
 fn save_layout(layout: Vec<(WidgetKind, bool)>) {
     // SAFETY: Only stores an NSString value.
     unsafe {
-        NSUserDefaults::standardUserDefaults().setObject_forKey(
+        crate::defaults::store().setObject_forKey(
             Some(&NSString::from_str(&format_layout(&layout))),
             &NSString::from_str(DEFAULTS_WIDGETS),
         );
@@ -482,7 +481,7 @@ fn clock_style() -> ClockStyle {
     CLOCK.with(|cell| {
         cell.borrow_mut()
             .get_or_insert_with(|| {
-                NSUserDefaults::standardUserDefaults()
+                crate::defaults::store()
                     .stringForKey(&NSString::from_str(DEFAULTS_CLOCK))
                     .and_then(|s| serde_json::from_str::<Value>(&s.to_string()).ok())
                     .map_or_default(|v| ClockStyle::from_json(&v))
@@ -496,7 +495,7 @@ fn update_clock(change: impl FnOnce(&mut ClockStyle)) {
     change(&mut style);
     // SAFETY: Only stores an NSString value.
     unsafe {
-        NSUserDefaults::standardUserDefaults().setObject_forKey(
+        crate::defaults::store().setObject_forKey(
             Some(&NSString::from_str(&style.to_json().to_string())),
             &NSString::from_str(DEFAULTS_CLOCK),
         );

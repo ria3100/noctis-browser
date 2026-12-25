@@ -895,8 +895,11 @@ impl LibraryWindow {
             column.setMinWidth(60.0);
             table.addTableColumn(&column);
         }
-        table.setAutosaveName(Some(&NSString::from_str(&format!("{autosave}.table"))));
-        table.setAutosaveTableColumns(true);
+        // AppKit saves these in the app's defaults itself, which a temporary profile leaves alone.
+        if !crate::profile::is_temporary() {
+            table.setAutosaveName(Some(&NSString::from_str(&format!("{autosave}.table"))));
+            table.setAutosaveTableColumns(true);
+        }
         // SAFETY: self lives as long as the window; data source, delegate and target are weak references.
         unsafe {
             table.setDataSource(Some(ProtocolObject::from_ref(self)));
@@ -939,7 +942,7 @@ impl LibraryWindow {
         );
         window.setMinSize(NSSize::new(360.0, 240.0));
         window.center();
-        window.setFrameAutosaveName(&NSString::from_str(autosave));
+        autosave_frame(&window, autosave);
         // SAFETY: The library window object lives until exit, so the observer never dangles;
         // windowDeminiaturized: takes the notification.
         unsafe {
@@ -1150,4 +1153,12 @@ pub(crate) fn index_set_to_vec(set: &NSIndexSet) -> Vec<usize> {
         index = set.indexGreaterThanIndex(index);
     }
     indexes
+}
+
+/// Saves the window's frame under `name`; AppKit writes it to the app's defaults itself, which a
+/// temporary profile leaves alone.
+fn autosave_frame(window: &NSWindow, name: &str) {
+    if !crate::profile::is_temporary() {
+        window.setFrameAutosaveName(&NSString::from_str(name));
+    }
 }

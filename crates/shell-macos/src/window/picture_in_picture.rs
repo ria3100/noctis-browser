@@ -12,7 +12,7 @@ use std::cell::RefCell;
 
 use block2::RcBlock;
 use objc2::{Message as _, msg_send, sel};
-use objc2_foundation::{NSString, NSUserDefaults};
+use objc2_foundation::NSString;
 use objc2_web_kit::{WKMediaPlaybackState, WKWebView};
 
 use super::{TabId, WindowController};
@@ -27,11 +27,11 @@ thread_local! {
 }
 
 pub(crate) fn auto_enabled() -> bool {
-    NSUserDefaults::standardUserDefaults().boolForKey(&NSString::from_str(DEFAULTS_AUTO))
+    crate::defaults::store().boolForKey(&NSString::from_str(DEFAULTS_AUTO))
 }
 
 pub(crate) fn set_auto_enabled(on: bool) {
-    NSUserDefaults::standardUserDefaults().setBool_forKey(on, &NSString::from_str(DEFAULTS_AUTO));
+    crate::defaults::store().setBool_forKey(on, &NSString::from_str(DEFAULTS_AUTO));
 }
 
 pub(crate) fn is_active(web_view: &WKWebView) -> bool {

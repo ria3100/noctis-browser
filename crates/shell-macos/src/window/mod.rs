@@ -215,7 +215,7 @@ use objc2_app_kit::{
 use objc2_foundation::{
     NSArray, NSError, NSKeyValueObservingOptions, NSNotification, NSObject,
     NSObjectNSKeyValueObserverRegistration, NSObjectProtocol, NSPoint, NSRect, NSSize, NSString,
-    NSURL, NSURLSession, NSUserDefaults,
+    NSURL, NSURLSession,
 };
 use objc2_web_kit::{
     WKBackForwardListItem, WKDownload, WKMediaCaptureType, WKNavigation, WKNavigationAction,
@@ -2129,7 +2129,7 @@ define_class!(
         fn toggle_tab_sidebar(&self, _sender: Option<&AnyObject>) {
             let hidden = !self.ivars().sidebar_hidden.get();
             self.ivars().sidebar_hidden.set(hidden);
-            NSUserDefaults::standardUserDefaults()
+            crate::defaults::store()
                 .setBool_forKey(hidden, &NSString::from_str(DEFAULTS_SIDEBAR_HIDDEN));
             save_all_sessions();
             self.animate_sidebar();
@@ -2143,7 +2143,7 @@ define_class!(
             ivars.sidebar_compact.set(!ivars.sidebar_compact.get());
             if ivars.sidebar_hidden.get() {
                 ivars.sidebar_hidden.set(false);
-                NSUserDefaults::standardUserDefaults()
+                crate::defaults::store()
                     .setBool_forKey(false, &NSString::from_str(DEFAULTS_SIDEBAR_HIDDEN));
                 save_all_sessions();
             }
@@ -3316,7 +3316,7 @@ impl WindowController {
     /// Reads sidebar visibility and terminal height preferences.
     fn load_preferences(&self) {
         let ivars = self.ivars();
-        let defaults = NSUserDefaults::standardUserDefaults();
+        let defaults = crate::defaults::store();
         let width = defaults.doubleForKey(&NSString::from_str(DEFAULTS_SIDEBAR_WIDTH));
         let compact = if width > 0.0 {
             width <= SIDEBAR_COMPACT_WIDTH
@@ -3393,7 +3393,7 @@ impl WindowController {
                 let top_left = NSPoint::new(frame.origin.x, frame.origin.y + frame.size.height);
                 window.cascadeTopLeftFromPoint(window.cascadeTopLeftFromPoint(top_left));
             }
-            None => match NSUserDefaults::standardUserDefaults()
+            None => match crate::defaults::store()
                 .stringForKey(&NSString::from_str(DEFAULTS_WINDOW_FRAME))
             {
                 Some(frame) => window.setFrameFromString(&frame),
@@ -3417,7 +3417,7 @@ impl WindowController {
         if !crate::profile::is_temporary() {
             // SAFETY: Stores an NSString value.
             unsafe {
-                NSUserDefaults::standardUserDefaults().setObject_forKey(
+                crate::defaults::store().setObject_forKey(
                     Some(&window.stringWithSavedFrame()),
                     &NSString::from_str(DEFAULTS_WINDOW_FRAME),
                 );

@@ -19,7 +19,7 @@ use objc2_app_kit::{
     NSAccessibility, NSBoxType, NSColor, NSImage, NSImageView, NSLineBreakMode, NSMenu, NSMenuItem,
     NSStackView, NSTextField, NSTitlePosition, NSView,
 };
-use objc2_foundation::{NSArray, NSSize, NSString, NSUserDefaults};
+use objc2_foundation::{NSArray, NSSize, NSString};
 
 use super::sidebar::{FAVICON_SIZE, default_favicon};
 use super::tab_groups::{FOLDER_HEADER_HEIGHT, FolderHeaderView};
@@ -183,19 +183,18 @@ fn stripped_title(title: &str, name: &str) -> String {
 }
 
 pub(crate) fn enabled() -> bool {
-    let defaults = NSUserDefaults::standardUserDefaults();
+    let defaults = crate::defaults::store();
     let key = NSString::from_str(DEFAULTS_ENABLED);
     defaults.objectForKey(&key).is_none() || defaults.boolForKey(&key)
 }
 
 pub(crate) fn set_enabled(enabled: bool) {
-    NSUserDefaults::standardUserDefaults()
-        .setBool_forKey(enabled, &NSString::from_str(DEFAULTS_ENABLED));
+    crate::defaults::store().setBool_forKey(enabled, &NSString::from_str(DEFAULTS_ENABLED));
     refresh_all();
 }
 
 pub(crate) fn never_stacked() -> Vec<String> {
-    NSUserDefaults::standardUserDefaults()
+    crate::defaults::store()
         .stringArrayForKey(&NSString::from_str(DEFAULTS_NEVER))
         .map_or_else(Vec::new, |hosts| {
             hosts.iter().map(|h| h.to_string()).collect()
@@ -211,13 +210,13 @@ fn save_never(hosts: &[String]) {
     );
     // SAFETY: Stores an array of NSString, a valid property list value.
     unsafe {
-        NSUserDefaults::standardUserDefaults()
+        crate::defaults::store()
             .setObject_forKey(Some(&array), &NSString::from_str(DEFAULTS_NEVER));
     }
 }
 
 pub(crate) fn clear_never_stacked() {
-    NSUserDefaults::standardUserDefaults().removeObjectForKey(&NSString::from_str(DEFAULTS_NEVER));
+    crate::defaults::store().removeObjectForKey(&NSString::from_str(DEFAULTS_NEVER));
     refresh_all();
 }
 

@@ -13,7 +13,7 @@ use std::time::{Duration, Instant};
 
 use objc2::rc::Retained;
 use objc2::{DefinedClass, msg_send, sel};
-use objc2_foundation::{NSString, NSTimer, NSUserDefaults};
+use objc2_foundation::{NSString, NSTimer};
 use objc2_web_kit::{WKMediaCaptureState, WKWebView};
 
 use crate::cocoa::WebViewExt as _;
@@ -48,7 +48,7 @@ thread_local! {
 
 /// Minutes before an unseen tab sleeps; 0 is never.
 pub(crate) fn minutes() -> u64 {
-    let defaults = NSUserDefaults::standardUserDefaults();
+    let defaults = crate::defaults::store();
     let key = NSString::from_str(DEFAULTS_MINUTES);
     if defaults.objectForKey(&key).is_some() {
         return u64::try_from(defaults.integerForKey(&key)).unwrap_or(0);
@@ -62,7 +62,7 @@ pub(crate) fn minutes() -> u64 {
 }
 
 pub(crate) fn set_minutes(minutes: u64) {
-    NSUserDefaults::standardUserDefaults().setInteger_forKey(
+    crate::defaults::store().setInteger_forKey(
         isize::try_from(minutes).unwrap_or(0),
         &NSString::from_str(DEFAULTS_MINUTES),
     );

@@ -21,7 +21,7 @@ use std::sync::mpsc;
 use noctis_agent::adapter::AgentKind;
 use objc2::MainThreadMarker;
 use objc2_app_kit::{NSAlert, NSAlertFirstButtonReturn, NSAlertStyle, NSApplication};
-use objc2_foundation::{NSString, NSUserDefaults};
+use objc2_foundation::NSString;
 use serde_json::{Value, json};
 
 use super::SessionId;
@@ -880,7 +880,7 @@ fn chosen_space() -> Option<SpaceId> {
     if crate::profile::is_temporary() {
         TEMPORARY_DEFAULT_SPACE.with(|d| d.borrow().clone())
     } else {
-        NSUserDefaults::standardUserDefaults()
+        crate::defaults::store()
             .stringForKey(&NSString::from_str(DEFAULTS_DEFAULT_SPACE))
             .map(|id| SpaceId::new(id.to_string()))
     }
@@ -893,8 +893,10 @@ fn restore_chosen_space(previous: Option<&SpaceId>) {
         None if crate::profile::is_temporary() => {
             TEMPORARY_DEFAULT_SPACE.with(|d| *d.borrow_mut() = None);
         }
-        None => NSUserDefaults::standardUserDefaults()
-            .removeObjectForKey(&NSString::from_str(DEFAULTS_DEFAULT_SPACE)),
+        None => {
+            crate::defaults::store()
+                .removeObjectForKey(&NSString::from_str(DEFAULTS_DEFAULT_SPACE));
+        }
     }
 }
 
@@ -905,7 +907,7 @@ pub(crate) fn set_default_space(id: &SpaceId) {
     }
     // SAFETY: Stores an NSString, which is a valid property-list value.
     unsafe {
-        NSUserDefaults::standardUserDefaults().setObject_forKey(
+        crate::defaults::store().setObject_forKey(
             Some(&NSString::from_str(id.as_str())),
             &NSString::from_str(DEFAULTS_DEFAULT_SPACE),
         );
@@ -916,8 +918,7 @@ pub(crate) fn approved() -> Vec<Approved> {
     if crate::profile::is_temporary() {
         return TEMPORARY.with(|t| t.borrow().clone());
     }
-    let Some(json) =
-        NSUserDefaults::standardUserDefaults().stringForKey(&NSString::from_str(DEFAULTS_CLIENTS))
+    let Some(json) = crate::defaults::store().stringForKey(&NSString::from_str(DEFAULTS_CLIENTS))
     else {
         return Vec::new();
     };
@@ -953,7 +954,7 @@ fn save(list: Vec<Approved>) {
     );
     // SAFETY: Stores an NSString, which is a valid property-list value.
     unsafe {
-        NSUserDefaults::standardUserDefaults().setObject_forKey(
+        crate::defaults::store().setObject_forKey(
             Some(&NSString::from_str(&json.to_string())),
             &NSString::from_str(DEFAULTS_CLIENTS),
         );
