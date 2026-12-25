@@ -318,11 +318,14 @@ fn is_on_site(url: &str, site: &str) -> bool {
 /// Entries under one heading per site; sites ordered by their latest visit.
 fn group_by_site(entries: Vec<Row>) -> Vec<Row> {
     let mut groups: Vec<(String, Vec<Row>)> = Vec::new();
+    let mut index: HashMap<String, usize> = HashMap::new();
     for entry in entries {
         let site = site_of(&entry.url).unwrap_or_default();
-        match groups.iter_mut().find(|(s, _)| *s == site) {
-            Some((_, rows)) => rows.push(entry),
-            None => groups.push((site, vec![entry])),
+        if let Some(&i) = index.get(&site) {
+            groups[i].1.push(entry);
+        } else {
+            index.insert(site.clone(), groups.len());
+            groups.push((site, vec![entry]));
         }
     }
     groups
@@ -678,7 +681,8 @@ impl LibraryWindow {
     fn reload_in_place(&self) {
         // The Swift list keeps its selection and scroll position by itself.
         if self.ivars().swift.get().is_some() {
-            self.load_rows(self.ivars().rows.borrow().len());
+            let loaded = self.ivars().rows.borrow().len();
+            self.load_rows(loaded);
             return;
         }
         let Some(table) = self.ivars().table.get() else {

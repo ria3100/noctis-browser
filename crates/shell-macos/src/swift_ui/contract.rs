@@ -468,17 +468,13 @@ contract! {
     }
 
     /// A page in history (`time` is the last visit) or a bookmark (`time` is when it was added),
-    /// in Unix seconds.
+    /// in Unix seconds. When grouping by site, a heading: `title` is the site without `www.`,
+    /// `pages` the number of its pages, which follow it.
     struct LibraryRow {
         url: String,
         title: String,
         time: i64,
-    }
-
-    /// History grouped by site: the site without `www.` and its pages, newest first.
-    struct LibrarySite {
-        site: String,
-        rows: Vec<LibraryRow>,
+        pages: Option<u32>,
     }
 
     /// The History or Bookmarks window: the loaded rows for the current search, period and
@@ -486,8 +482,6 @@ contract! {
     struct LibrarySnapshot {
         kind: LibraryKind,
         rows: Vec<LibraryRow>,
-        /// Set instead of `rows` when grouping by site.
-        sites: Vec<LibrarySite>,
         grouped: bool,
         period: HistoryPeriod,
         /// Every row for the search and period is loaded.

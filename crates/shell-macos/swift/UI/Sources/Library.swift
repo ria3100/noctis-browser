@@ -7,7 +7,8 @@ import DesignSystem
 import SwiftUI
 
 extension LibraryRow: Identifiable {
-    public var id: String { url }
+    /// A page's URL; a site heading's site after a character no URL has.
+    public var id: String { pages == nil ? url : "\u{0}" + title }
 }
 
 extension RustBridge {
@@ -56,7 +57,7 @@ final class LibraryModel {
         if previous?.rows.count != snapshot.rows.count || previous?.generation != snapshot.generation {
             requested = nil
         }
-        let shown = Set(snapshot.grouped ? snapshot.sites.flatMap { $0.rows.map(\.url) } : snapshot.rows.map(\.url))
+        let shown = Set(snapshot.rows.map(\.id))
         if !selection.isSubset(of: shown) {
             selection.formIntersection(shown)
         }
@@ -82,10 +83,14 @@ final class LibraryModel {
         NSPasteboard.general.setString(urls.joined(separator: "\n"), forType: .string)
     }
 
-    /// The selected or clicked rows' URLs in the list's order.
+    /// The selected or clicked pages' URLs in the list's order (site headings have none).
     func ordered(_ ids: Set<String>) -> [String] {
-        let rows = snapshot.grouped ? snapshot.sites.flatMap(\.rows) : snapshot.rows
-        return rows.map(\.url).filter(ids.contains)
+        snapshot.rows.filter { $0.pages == nil && ids.contains($0.id) }.map(\.url)
+    }
+
+    /// The site of the first selected or clicked heading.
+    func headingSite(_ ids: Set<String>) -> String? {
+        snapshot.rows.first { $0.pages != nil && ids.contains($0.id) }?.title
     }
 }
 
@@ -122,12 +127,10 @@ struct LibraryScreen: View {
                 }
             }
             .padding(Spacing.medium)
-            ScrollViewReader { proxy in
-                table
-                    .onChange(of: model.snapshot.generation) {
-                        if let first = firstID { proxy.scrollTo(first, anchor: .top) }
-                    }
-            }
+            // A new search, period or grouping makes a new table at the top: diffing tens of
+            // thousands of rows against the old list takes seconds.
+            table
+                .id(model.snapshot.generation)
             if history {
                 HStack(spacing: Spacing.medium) {
                     Toggle(L10n.libraryGroupBySite, isOn: Binding { model.snapshot.grouped } set: { model.rust.library(.setGroupedBySite(on: $0)) })
@@ -146,22 +149,25 @@ struct LibraryScreen: View {
         .onChange(of: columns) { saveColumns() }
     }
 
-    private var firstID: String? {
-        model.snapshot.grouped ? model.snapshot.sites.first?.rows.first?.url : model.snapshot.rows.first?.url
-    }
-
     private var table: some View {
         Table(of: LibraryRow.self, selection: $model.selection, columnCustomization: $columns) {
             TableColumn(history ? L10n.libraryColumnTitle : L10n.libraryColumnName) { row in
-                Text(row.title.isEmpty ? row.url : row.title)
-                    .lineLimit(1)
-                    .help(row.title.isEmpty ? row.url : row.title)
-                    .onAppear { model.rowAppeared(row) }
+                if let pages = row.pages {
+                    Text(L10n.librarySiteGroup(site: row.title, count: Int(pages)))
+                        .fontWeight(.bold)
+                        .lineLimit(1)
+                        .accessibilityAddTraits(.isHeader)
+                } else {
+                    Text(row.title.isEmpty ? row.url : row.title)
+                        .lineLimit(1)
+                        .help(row.title.isEmpty ? row.url : row.title)
+                        .onAppear { model.rowAppeared(row) }
+                }
             }
             .width(min: LibraryLayout.minColumn, ideal: LibraryLayout.title)
             .customizationID("title")
             TableColumn(L10n.libraryColumnUrl) { row in
-                Text(row.url)
+                Text(row.pages == nil ? row.url : "")
                     .lineLimit(1)
                     .truncationMode(.middle)
                     .foregroundStyle(ColorRole.secondaryText)
@@ -171,7 +177,7 @@ struct LibraryScreen: View {
             .customizationID("url")
             if history {
                 TableColumn(L10n.libraryColumnTime) { row in
-                    Text(model.formatter.string(from: Date(timeIntervalSince1970: TimeInterval(row.time))))
+                    Text(row.pages == nil ? model.formatter.string(from: Date(timeIntervalSince1970: TimeInterval(row.time))) : "")
                         .lineLimit(1)
                         .foregroundStyle(ColorRole.secondaryText)
                 }
@@ -179,38 +185,35 @@ struct LibraryScreen: View {
                 .customizationID("time")
             }
         } rows: {
-            if model.snapshot.grouped {
-                ForEach(model.snapshot.sites, id: \.site) { site in
-                    Section {
-                        ForEach(site.rows) { TableRow($0) }
-                    } header: {
-                        Text(L10n.librarySiteGroup(site: site.site, count: site.rows.count))
-                            .fontWeight(.bold)
-                            .contextMenu {
-                                Button(L10n.libraryDeleteSiteHistory) { model.rust.library(.deleteSite(site: site.site)) }
-                            }
-                    }
-                }
-            } else {
-                ForEach(model.snapshot.rows) { TableRow($0) }
-            }
+            ForEach(model.snapshot.rows) { TableRow($0) }
         }
         .tableStyle(.inset(alternatesRowBackgrounds: true))
         .contextMenu(forSelectionType: String.self) { ids in
-            menu(model.ordered(ids))
+            menu(model.ordered(ids), site: model.headingSite(ids))
         } primaryAction: { ids in
             model.rust.library(.open(urls: model.ordered(ids)))
         }
     }
 
-    @ViewBuilder private func menu(_ urls: [String]) -> some View {
-        if !urls.isEmpty {
-            Button(L10n.libraryOpenInNewTab) { model.rust.library(.open(urls: urls)) }
-            Button(L10n.libraryCopyUrl) { model.copy(urls) }
+    /// The rows' menu; on a site heading, only deleting the site's history does something.
+    @ViewBuilder private func menu(_ urls: [String], site: String?) -> some View {
+        if !urls.isEmpty || site != nil {
+            Group {
+                Button(L10n.libraryOpenInNewTab) { model.rust.library(.open(urls: urls)) }
+                Button(L10n.libraryCopyUrl) { model.copy(urls) }
+            }
+            .disabled(urls.isEmpty)
             Divider()
             if history {
                 Button(L10n.libraryDeleteFromHistory) { model.rust.library(.delete(urls: urls)) }
-                Button(L10n.libraryDeleteSiteHistory) { model.rust.library(.deleteSiteOfPage(url: urls[0])) }
+                    .disabled(urls.isEmpty)
+                Button(L10n.libraryDeleteSiteHistory) {
+                    if let site {
+                        model.rust.library(.deleteSite(site: site))
+                    } else if let url = urls.first {
+                        model.rust.library(.deleteSiteOfPage(url: url))
+                    }
+                }
             } else {
                 Button(L10n.libraryRenameRow) { model.rust.library(.rename(url: urls[0])) }
                 Divider()

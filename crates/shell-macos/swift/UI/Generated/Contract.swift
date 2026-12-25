@@ -426,28 +426,19 @@ nonisolated public struct LibraryRow: Codable, Hashable, Sendable {
     public var url: String
     public var title: String
     public var time: Int64
+    public var pages: UInt32?
 
-    public init(url: String, title: String, time: Int64) {
+    public init(url: String, title: String, time: Int64, pages: UInt32?) {
         self.url = url
         self.title = title
         self.time = time
-    }
-}
-
-nonisolated public struct LibrarySite: Codable, Hashable, Sendable {
-    public var site: String
-    public var rows: [LibraryRow]
-
-    public init(site: String, rows: [LibraryRow]) {
-        self.site = site
-        self.rows = rows
+        self.pages = pages
     }
 }
 
 nonisolated public struct LibrarySnapshot: Codable, Hashable, Sendable {
     public var kind: LibraryKind
     public var rows: [LibraryRow]
-    public var sites: [LibrarySite]
     public var grouped: Bool
     public var period: HistoryPeriod
     public var complete: Bool
@@ -456,10 +447,9 @@ nonisolated public struct LibrarySnapshot: Codable, Hashable, Sendable {
     public var locale: String
     public var columns: String?
 
-    public init(kind: LibraryKind, rows: [LibraryRow], sites: [LibrarySite], grouped: Bool, period: HistoryPeriod, complete: Bool, generation: UInt64, shown: UInt64, locale: String, columns: String?) {
+    public init(kind: LibraryKind, rows: [LibraryRow], grouped: Bool, period: HistoryPeriod, complete: Bool, generation: UInt64, shown: UInt64, locale: String, columns: String?) {
         self.kind = kind
         self.rows = rows
-        self.sites = sites
         self.grouped = grouped
         self.period = period
         self.complete = complete

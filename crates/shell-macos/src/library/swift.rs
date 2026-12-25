@@ -11,7 +11,7 @@ use objc2_foundation::NSString;
 
 use super::{Kind, LibraryWindow, Period, Row, open_urls};
 use crate::swift_ui::contract::{
-    Action, HistoryPeriod, LibraryAction, LibraryKind, LibraryRow, LibrarySite, LibrarySnapshot,
+    Action, HistoryPeriod, LibraryAction, LibraryKind, LibraryRow, LibrarySnapshot,
 };
 
 /// Where each window's column widths and order are kept, as the Swift screen wrote them.
@@ -44,18 +44,13 @@ impl LibraryWindow {
         let ivars = self.ivars();
         let rows = ivars.rows.borrow();
         let grouped = ivars.kind == Kind::History && ivars.grouped.get();
-        let (rows, sites) = if grouped {
-            (Vec::new(), sites(&rows))
-        } else {
-            (rows.iter().map(library_row).collect(), Vec::new())
-        };
+        let rows = rows.iter().map(library_row).collect();
         LibrarySnapshot {
             kind: match ivars.kind {
                 Kind::History => LibraryKind::History,
                 Kind::Bookmarks => LibraryKind::Bookmarks,
             },
             rows,
-            sites,
             grouped,
             period: match ivars.period.get() {
                 Period::Today => HistoryPeriod::Today,
@@ -149,49 +144,52 @@ fn library_row(row: &Row) -> LibraryRow {
         url: row.url.clone(),
         title: row.title.clone(),
         time: row.time,
+        pages: row
+            .group
+            .map(|count| u32::try_from(count).unwrap_or(u32::MAX)),
     }
-}
-
-/// The rows `group_by_site` made, a heading followed by its pages, as sites.
-fn sites(rows: &[Row]) -> Vec<LibrarySite> {
-    let mut sites: Vec<LibrarySite> = Vec::new();
-    for row in rows {
-        if row.group.is_some() {
-            sites.push(LibrarySite {
-                site: row.title.clone(),
-                rows: Vec::new(),
-            });
-        } else if let Some(site) = sites.last_mut() {
-            site.rows.push(library_row(row));
-        }
-    }
-    sites
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
 
-    fn row(url: &str, time: i64) -> Row {
-        Row {
+    #[test]
+    fn site_headings_carry_their_page_count() {
+        let row = |url: &str| Row {
             url: url.to_owned(),
             title: String::new(),
-            time,
+            time: 0,
             group: None,
-        }
-    }
-
-    #[test]
-    fn grouped_rows_become_sites_in_order() {
+        };
         let grouped = super::super::group_by_site(vec![
-            row("https://a.example/1", 3),
-            row("https://www.b.example/", 2),
-            row("https://a.example/2", 1),
+            row("https://a.example/1"),
+            row("https://www.b.example/"),
+            row("https://a.example/2"),
         ]);
-        let sites = sites(&grouped);
-        let names: Vec<&str> = sites.iter().map(|s| s.site.as_str()).collect();
-        assert_eq!(names, ["a.example", "b.example"]);
-        let urls: Vec<&str> = sites[0].rows.iter().map(|r| r.url.as_str()).collect();
-        assert_eq!(urls, ["https://a.example/1", "https://a.example/2"]);
+        let rows: Vec<LibraryRow> = grouped.iter().map(library_row).collect();
+        let shape: Vec<(&str, Option<u32>)> = rows
+            .iter()
+            .map(|r| {
+                (
+                    if r.pages.is_some() {
+                        r.title.as_str()
+                    } else {
+                        r.url.as_str()
+                    },
+                    r.pages,
+                )
+            })
+            .collect();
+        assert_eq!(
+            shape,
+            [
+                ("a.example", Some(2)),
+                ("https://a.example/1", None),
+                ("https://a.example/2", None),
+                ("b.example", Some(1)),
+                ("https://www.b.example/", None),
+            ]
+        );
     }
 }
