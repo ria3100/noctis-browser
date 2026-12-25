@@ -319,7 +319,25 @@ impl WindowController {
             tab_list,
             edges,
         } = make_tab_list(mtm);
-        let _ = self.ivars().tab_list_edges.set(edges);
+        // The Swift list takes the stack's place, between the same edges.
+        let content: Retained<NSView> = if let Some(view) = self.make_swift_sidebar() {
+            tab_list.removeFromSuperview();
+            document.addSubview(&view);
+            let edges = [
+                view.leadingAnchor()
+                    .constraintEqualToAnchor_constant(&document.leadingAnchor(), SIDEBAR_PADDING),
+                view.trailingAnchor()
+                    .constraintEqualToAnchor_constant(&document.trailingAnchor(), -SIDEBAR_PADDING),
+            ];
+            for edge in &edges {
+                edge.setActive(true);
+            }
+            let _ = self.ivars().tab_list_edges.set(edges);
+            view
+        } else {
+            let _ = self.ivars().tab_list_edges.set(edges);
+            Retained::into_super(tab_list.clone())
+        };
         // The document may end above the bottom of the list; the scroll view covers the rest.
         let empty_menu = self.tab_list_context_menu();
         // SAFETY: The views retain the menu; item targets reference the controller weakly.
@@ -366,12 +384,12 @@ impl WindowController {
             document
                 .widthAnchor()
                 .constraintEqualToAnchor(&clip.widthAnchor()),
-            tab_list
+            content
                 .topAnchor()
                 .constraintEqualToAnchor(&document.topAnchor()),
             document
                 .bottomAnchor()
-                .constraintEqualToAnchor_constant(&tab_list.bottomAnchor(), SIDEBAR_PADDING),
+                .constraintEqualToAnchor_constant(&content.bottomAnchor(), SIDEBAR_PADDING),
         ];
         for constraint in constraints {
             constraint.setActive(true);
@@ -700,6 +718,14 @@ impl WindowController {
     }
 
     pub(crate) fn refresh_tab_list(&self) {
+        if self.sidebar_in_swift() {
+            self.layout_content();
+            self.refresh_swift_sidebar();
+            self.refresh_space_strip();
+            self.refresh_split_address();
+            self.refresh_hidden_tabs_button();
+            return;
+        }
         let Some(tab_list) = self.ivars().tab_list.get() else {
             return;
         };
@@ -736,7 +762,7 @@ impl WindowController {
     }
 
     /// The tab list's snapshot, read from the window's state; the views are set afterward.
-    fn sidebar_snapshot(&self) -> SidebarSnapshot {
+    pub(super) fn sidebar_snapshot(&self) -> SidebarSnapshot {
         let active = self.active_tab();
         let compact = self.ivars().sidebar_compact.get();
         let split = self.ivars().split.get();
@@ -817,6 +843,10 @@ impl WindowController {
             .borrow()
             .as_ref()
             .map(|shown| shown.change(snapshot.seq, &snapshot.structure, &snapshot.rows));
+        if self.sidebar_in_swift() {
+            self.refresh_swift_tab_rows(snapshot, change);
+            return;
+        }
         let changed = match change {
             Some(Change::Stale) => return,
             Some(Change::Items(changed)) => changed,
@@ -837,7 +867,7 @@ impl WindowController {
         self.show_sidebar_snapshot(snapshot);
     }
 
-    fn show_sidebar_snapshot(&self, snapshot: SidebarSnapshot) {
+    pub(super) fn show_sidebar_snapshot(&self, snapshot: SidebarSnapshot) {
         *self.ivars().sidebar_shown.borrow_mut() = Some(SidebarShown::new(
             snapshot.seq,
             snapshot.structure,
@@ -889,6 +919,20 @@ impl WindowController {
             row.close.set_target_action(self, sel!(closeTabRow:));
         }
         self.refresh_row_close(content.close, row);
+    }
+
+    /// Mutes or unmutes tab `id`.
+    pub(crate) fn toggle_mute(&self, id: TabId) {
+        let web_view = self
+            .ivars()
+            .tabs
+            .borrow()
+            .find(id)
+            .map(|t| t.web_view.clone());
+        if let Some(web_view) = web_view {
+            crate::webkit::set_muted(&web_view, !is_muted(&web_view));
+            self.refresh_tab_list();
+        }
     }
 
     fn tab_of_row(&self, row: &TabRowView) -> Option<TabId> {
@@ -1024,13 +1068,13 @@ impl RowClose {
 
 /// What one tab row shows.
 pub(super) struct TabRowContent {
-    close: RowClose,
-    label: String,
-    active: bool,
-    favicon: Option<Retained<NSImage>>,
-    indent: f64,
-    muted: bool,
-    playing: bool,
+    pub(super) close: RowClose,
+    pub(super) label: String,
+    pub(super) active: bool,
+    pub(super) favicon: Option<Retained<NSImage>>,
+    pub(super) indent: f64,
+    pub(super) muted: bool,
+    pub(super) playing: bool,
 }
 
 impl PartialEq for TabRowContent {
@@ -1053,20 +1097,20 @@ impl PartialEq for TabRowContent {
 /// What decides the tab list's rows and their order, apart from each row's content.
 #[derive(PartialEq)]
 pub(super) struct SidebarStructure {
-    rows: Vec<noctis_core::sidebar_rows::Row<TabId>>,
+    pub(super) rows: Vec<noctis_core::sidebar_rows::Row<TabId>>,
     /// Site groups' names, which come from their tabs' titles.
-    group_names: Vec<String>,
-    compact: bool,
-    split: Option<(TabId, TabId)>,
+    pub(super) group_names: Vec<String>,
+    pub(super) compact: bool,
+    pub(super) split: Option<(TabId, TabId)>,
 }
 
 pub(super) type SidebarShown = super::snapshot::Shown<SidebarStructure, TabId, TabRowContent>;
 
 /// The tab list's snapshot: its sequence number, structure and rows in tab order.
-struct SidebarSnapshot {
-    seq: u64,
-    structure: SidebarStructure,
-    rows: Vec<(TabId, TabRowContent)>,
+pub(super) struct SidebarSnapshot {
+    pub(super) seq: u64,
+    pub(super) structure: SidebarStructure,
+    pub(super) rows: Vec<(TabId, TabRowContent)>,
 }
 
 fn row_indent(

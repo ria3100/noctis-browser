@@ -569,6 +569,47 @@ contract! {
         closed: Vec<NewTabClosedTab>,
     }
 
+    /// One tab row of the sidebar.
+    struct SidebarTab {
+        id: u64,
+        /// The title, without the site group's name when it is in one.
+        label: String,
+        active: bool,
+        /// The key of its favicon in `SidebarIcon`s sent so far; 0 for the default icon.
+        icon: u64,
+        pinned: bool,
+        /// An agent operates it or its conversation is working: shows the blinking dot.
+        busy: bool,
+        muted: bool,
+        playing: bool,
+        /// The favicon's leading inset (tabs in folders and site groups are indented).
+        indent: f64,
+    }
+
+    /// A favicon, sent once; rows refer to it by `key`.
+    struct SidebarIcon {
+        key: u64,
+        /// 32 pixels wide, as base64 PNG.
+        png: String,
+    }
+
+    /// What the sidebar's list shows: its rows in order, and the content of each tab row.
+    struct SidebarSnapshot {
+        seq: u64,
+        rows: Vec<SidebarRow>,
+        tabs: Vec<SidebarTab>,
+        /// Favicons not sent before. A full snapshot is followed by dropping keys no row uses.
+        icons: Vec<SidebarIcon>,
+        compact: bool,
+    }
+
+    /// Tab rows whose content changed; the rows and their order did not.
+    struct SidebarTabsChange {
+        seq: u64,
+        tabs: Vec<SidebarTab>,
+        icons: Vec<SidebarIcon>,
+    }
+
     struct PermissionDefaultRow {
         permission: PermissionKind,
         deny: bool,
@@ -840,6 +881,81 @@ contract! {
         ReopenClosedTab { closed: u64 },
     }
 
+    /// A row of the sidebar's list. Hidden rows (in a collapsed space, folder or group) are sent
+    /// too, so opening them can animate.
+    ///
+    /// A space header: `initial` is the name's first character, shown in the compact sidebar
+    /// with `mark` beside it; `collapsible` when clicking collapses it (one of several spaces the
+    /// all-spaces view lists); `current` names the current space of the all-spaces view in
+    /// brighter text; `dot` is the terminal dot beside the name; `gap` is the space above it.
+    /// A group's `icon` is its first tab's favicon key. A tab's `split` is 1 for the left tab of
+    /// the Split View pair, 2 for the right one, else 0. A New Tab row's `space` is empty for a
+    /// private window's top row.
+    enum SidebarRow {
+        Space {
+            space: String,
+            name: String,
+            initial: String,
+            collapsible: bool,
+            collapsed: bool,
+            current: bool,
+            dot: SidebarDot,
+            mark: SidebarDot,
+            hidden: bool,
+            gap: f64,
+        },
+        Folder { space: String, folder: String, name: String, collapsed: bool, hidden: bool },
+        Group {
+            space: String,
+            host: String,
+            name: String,
+            count: u32,
+            icon: u64,
+            collapsed: bool,
+            hidden: bool,
+        },
+        Tab { id: u64, hidden: bool, split: u32 },
+        NewTab { space: String, name: String, hidden: bool },
+    }
+
+    /// What Rust sends the sidebar's list after it is made.
+    enum SidebarUpdate {
+        Full { snapshot: SidebarSnapshot },
+        Tabs { change: SidebarTabsChange },
+    }
+
+    enum SidebarDot {
+        None,
+        Busy,
+        Attention,
+        Unread,
+    }
+
+    /// What a right-click or VoiceOver's Show Menu was on.
+    enum SidebarTarget {
+        Tab { id: u64 },
+        Space { space: String },
+        Folder { space: String, folder: String },
+        Group { space: String, host: String },
+        NewTab { space: String },
+        /// Empty space in the list.
+        List,
+    }
+
+    enum SidebarAction {
+        /// Pressed (on mouse down) or chosen with VoiceOver.
+        SelectTab { id: u64 },
+        CloseTab { id: u64 },
+        UnpinTab { id: u64 },
+        ToggleMute { id: u64 },
+        ToggleSpace { space: String },
+        ToggleFolder { space: String, folder: String },
+        ToggleGroup { space: String, host: String },
+        NewTab { space: String },
+        /// Opens the menu of `target` at `x`, `y` in the list (top-left origin).
+        Menu { target: SidebarTarget, x: f64, y: f64 },
+    }
+
     /// What the user did in a Swift screen.
     enum Action {
         SelectSettingsPane { pane: SettingsPane },
@@ -912,6 +1028,8 @@ contract! {
         Library { action: LibraryAction },
         /// An action of a new tab page.
         NewTab { action: NewTabAction },
+        /// An action of a window's sidebar.
+        Sidebar { action: SidebarAction },
         Run { command: Command },
         /// The answer to a request: the chosen button, and a value for each item of its form
         /// (a field's text, a choice's index, "1" or "0" for a checkbox, "" for a heading).

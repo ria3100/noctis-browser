@@ -367,6 +367,7 @@ fn perform(mtm: MainThreadMarker, controller: &WindowController, action: Action)
         // tour's, the library windows' and the new tab pages' own actions go to them.
         Action::Library { .. }
         | Action::NewTab { .. }
+        | Action::Sidebar { .. }
         | Action::Run { .. }
         | Action::Answer { .. }
         | Action::Ping { .. }

@@ -294,6 +294,8 @@ mod ffi {
         -> *mut c_void;
         pub(super) fn noctis_ui_new_tab_view(view: u64, json: *const u8, len: usize)
         -> *mut c_void;
+        pub(super) fn noctis_ui_sidebar_view(view: u64, json: *const u8, len: usize)
+        -> *mut c_void;
         pub(super) fn noctis_ui_sheet_window(view: u64, json: *const u8, len: usize)
         -> *mut c_void;
         pub(super) fn noctis_ui_update(host: *mut c_void, json: *const u8, len: usize);
@@ -364,6 +366,16 @@ pub(crate) fn make_new_tab_view(
 ) -> Option<SwiftView> {
     let id = register_view(CommandOwner::nowhere(), handler);
     make_view(id, snapshot, ffi::noctis_ui_new_tab_view)
+}
+
+/// A window's sidebar list; its actions go to `handler`.
+pub(crate) fn make_sidebar_view(
+    owner: CommandOwner,
+    snapshot: &contract::SidebarSnapshot,
+    handler: impl Fn(Action) + 'static,
+) -> Option<SwiftView> {
+    let id = register_view(owner, handler);
+    make_view(id, snapshot, ffi::noctis_ui_sidebar_view)
 }
 
 /// Makes the window of a confirmation sheet, which answers `sheet.request` through `view`.

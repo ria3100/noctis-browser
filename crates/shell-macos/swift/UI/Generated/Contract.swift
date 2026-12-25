@@ -558,6 +558,68 @@ nonisolated public struct NewTabSnapshot: Codable, Hashable, Sendable {
     }
 }
 
+nonisolated public struct SidebarTab: Codable, Hashable, Sendable {
+    public var id: UInt64
+    public var label: String
+    public var active: Bool
+    public var icon: UInt64
+    public var pinned: Bool
+    public var busy: Bool
+    public var muted: Bool
+    public var playing: Bool
+    public var indent: Double
+
+    public init(id: UInt64, label: String, active: Bool, icon: UInt64, pinned: Bool, busy: Bool, muted: Bool, playing: Bool, indent: Double) {
+        self.id = id
+        self.label = label
+        self.active = active
+        self.icon = icon
+        self.pinned = pinned
+        self.busy = busy
+        self.muted = muted
+        self.playing = playing
+        self.indent = indent
+    }
+}
+
+nonisolated public struct SidebarIcon: Codable, Hashable, Sendable {
+    public var key: UInt64
+    public var png: String
+
+    public init(key: UInt64, png: String) {
+        self.key = key
+        self.png = png
+    }
+}
+
+nonisolated public struct SidebarSnapshot: Codable, Hashable, Sendable {
+    public var seq: UInt64
+    public var rows: [SidebarRow]
+    public var tabs: [SidebarTab]
+    public var icons: [SidebarIcon]
+    public var compact: Bool
+
+    public init(seq: UInt64, rows: [SidebarRow], tabs: [SidebarTab], icons: [SidebarIcon], compact: Bool) {
+        self.seq = seq
+        self.rows = rows
+        self.tabs = tabs
+        self.icons = icons
+        self.compact = compact
+    }
+}
+
+nonisolated public struct SidebarTabsChange: Codable, Hashable, Sendable {
+    public var seq: UInt64
+    public var tabs: [SidebarTab]
+    public var icons: [SidebarIcon]
+
+    public init(seq: UInt64, tabs: [SidebarTab], icons: [SidebarIcon]) {
+        self.seq = seq
+        self.tabs = tabs
+        self.icons = icons
+    }
+}
+
 nonisolated public struct PermissionDefaultRow: Codable, Hashable, Sendable {
     public var permission: PermissionKind
     public var deny: Bool
@@ -1715,6 +1777,291 @@ nonisolated public enum NewTabAction: Codable, Hashable, Sendable {
     }
 }
 
+nonisolated public enum SidebarRow: Codable, Hashable, Sendable {
+    case space(space: String, name: String, initial: String, collapsible: Bool, collapsed: Bool, current: Bool, dot: SidebarDot, mark: SidebarDot, hidden: Bool, gap: Double)
+    case folder(space: String, folder: String, name: String, collapsed: Bool, hidden: Bool)
+    case group(space: String, host: String, name: String, count: UInt32, icon: UInt64, collapsed: Bool, hidden: Bool)
+    case tab(id: UInt64, hidden: Bool, split: UInt32)
+    case newTab(space: String, name: String, hidden: Bool)
+
+    private enum CodingKeys: String, CodingKey {
+        case type, collapsed, collapsible, count, current, dot, folder, gap, hidden, host, icon, id, initial, mark, name, space, split
+    }
+
+    public init(from decoder: any Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        switch try container.decode(String.self, forKey: .type) {
+        case "space":
+            self = .space(space: try container.decode(String.self, forKey: .space), name: try container.decode(String.self, forKey: .name), initial: try container.decode(String.self, forKey: .initial), collapsible: try container.decode(Bool.self, forKey: .collapsible), collapsed: try container.decode(Bool.self, forKey: .collapsed), current: try container.decode(Bool.self, forKey: .current), dot: try container.decode(SidebarDot.self, forKey: .dot), mark: try container.decode(SidebarDot.self, forKey: .mark), hidden: try container.decode(Bool.self, forKey: .hidden), gap: try container.decode(Double.self, forKey: .gap))
+        case "folder":
+            self = .folder(space: try container.decode(String.self, forKey: .space), folder: try container.decode(String.self, forKey: .folder), name: try container.decode(String.self, forKey: .name), collapsed: try container.decode(Bool.self, forKey: .collapsed), hidden: try container.decode(Bool.self, forKey: .hidden))
+        case "group":
+            self = .group(space: try container.decode(String.self, forKey: .space), host: try container.decode(String.self, forKey: .host), name: try container.decode(String.self, forKey: .name), count: try container.decode(UInt32.self, forKey: .count), icon: try container.decode(UInt64.self, forKey: .icon), collapsed: try container.decode(Bool.self, forKey: .collapsed), hidden: try container.decode(Bool.self, forKey: .hidden))
+        case "tab":
+            self = .tab(id: try container.decode(UInt64.self, forKey: .id), hidden: try container.decode(Bool.self, forKey: .hidden), split: try container.decode(UInt32.self, forKey: .split))
+        case "newTab":
+            self = .newTab(space: try container.decode(String.self, forKey: .space), name: try container.decode(String.self, forKey: .name), hidden: try container.decode(Bool.self, forKey: .hidden))
+        case let other:
+            throw DecodingError.dataCorruptedError(forKey: .type, in: container, debugDescription: "unknown \(other)")
+        }
+    }
+
+    public func encode(to encoder: any Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        switch self {
+        case let .space(space, name, initial, collapsible, collapsed, current, dot, mark, hidden, gap):
+            try container.encode("space", forKey: .type)
+            try container.encode(space, forKey: .space)
+            try container.encode(name, forKey: .name)
+            try container.encode(initial, forKey: .initial)
+            try container.encode(collapsible, forKey: .collapsible)
+            try container.encode(collapsed, forKey: .collapsed)
+            try container.encode(current, forKey: .current)
+            try container.encode(dot, forKey: .dot)
+            try container.encode(mark, forKey: .mark)
+            try container.encode(hidden, forKey: .hidden)
+            try container.encode(gap, forKey: .gap)
+        case let .folder(space, folder, name, collapsed, hidden):
+            try container.encode("folder", forKey: .type)
+            try container.encode(space, forKey: .space)
+            try container.encode(folder, forKey: .folder)
+            try container.encode(name, forKey: .name)
+            try container.encode(collapsed, forKey: .collapsed)
+            try container.encode(hidden, forKey: .hidden)
+        case let .group(space, host, name, count, icon, collapsed, hidden):
+            try container.encode("group", forKey: .type)
+            try container.encode(space, forKey: .space)
+            try container.encode(host, forKey: .host)
+            try container.encode(name, forKey: .name)
+            try container.encode(count, forKey: .count)
+            try container.encode(icon, forKey: .icon)
+            try container.encode(collapsed, forKey: .collapsed)
+            try container.encode(hidden, forKey: .hidden)
+        case let .tab(id, hidden, split):
+            try container.encode("tab", forKey: .type)
+            try container.encode(id, forKey: .id)
+            try container.encode(hidden, forKey: .hidden)
+            try container.encode(split, forKey: .split)
+        case let .newTab(space, name, hidden):
+            try container.encode("newTab", forKey: .type)
+            try container.encode(space, forKey: .space)
+            try container.encode(name, forKey: .name)
+            try container.encode(hidden, forKey: .hidden)
+        }
+    }
+}
+
+nonisolated public enum SidebarUpdate: Codable, Hashable, Sendable {
+    case full(snapshot: SidebarSnapshot)
+    case tabs(change: SidebarTabsChange)
+
+    private enum CodingKeys: String, CodingKey {
+        case type, change, snapshot
+    }
+
+    public init(from decoder: any Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        switch try container.decode(String.self, forKey: .type) {
+        case "full":
+            self = .full(snapshot: try container.decode(SidebarSnapshot.self, forKey: .snapshot))
+        case "tabs":
+            self = .tabs(change: try container.decode(SidebarTabsChange.self, forKey: .change))
+        case let other:
+            throw DecodingError.dataCorruptedError(forKey: .type, in: container, debugDescription: "unknown \(other)")
+        }
+    }
+
+    public func encode(to encoder: any Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        switch self {
+        case let .full(snapshot):
+            try container.encode("full", forKey: .type)
+            try container.encode(snapshot, forKey: .snapshot)
+        case let .tabs(change):
+            try container.encode("tabs", forKey: .type)
+            try container.encode(change, forKey: .change)
+        }
+    }
+}
+
+nonisolated public enum SidebarDot: Codable, Hashable, Sendable {
+    case none
+    case busy
+    case attention
+    case unread
+
+    private enum CodingKeys: String, CodingKey {
+        case type
+    }
+
+    public init(from decoder: any Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        switch try container.decode(String.self, forKey: .type) {
+        case "none":
+            self = .none
+        case "busy":
+            self = .busy
+        case "attention":
+            self = .attention
+        case "unread":
+            self = .unread
+        case let other:
+            throw DecodingError.dataCorruptedError(forKey: .type, in: container, debugDescription: "unknown \(other)")
+        }
+    }
+
+    public func encode(to encoder: any Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        switch self {
+        case .none:
+            try container.encode("none", forKey: .type)
+        case .busy:
+            try container.encode("busy", forKey: .type)
+        case .attention:
+            try container.encode("attention", forKey: .type)
+        case .unread:
+            try container.encode("unread", forKey: .type)
+        }
+    }
+}
+
+nonisolated public enum SidebarTarget: Codable, Hashable, Sendable {
+    case tab(id: UInt64)
+    case space(space: String)
+    case folder(space: String, folder: String)
+    case group(space: String, host: String)
+    case newTab(space: String)
+    case list
+
+    private enum CodingKeys: String, CodingKey {
+        case type, folder, host, id, space
+    }
+
+    public init(from decoder: any Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        switch try container.decode(String.self, forKey: .type) {
+        case "tab":
+            self = .tab(id: try container.decode(UInt64.self, forKey: .id))
+        case "space":
+            self = .space(space: try container.decode(String.self, forKey: .space))
+        case "folder":
+            self = .folder(space: try container.decode(String.self, forKey: .space), folder: try container.decode(String.self, forKey: .folder))
+        case "group":
+            self = .group(space: try container.decode(String.self, forKey: .space), host: try container.decode(String.self, forKey: .host))
+        case "newTab":
+            self = .newTab(space: try container.decode(String.self, forKey: .space))
+        case "list":
+            self = .list
+        case let other:
+            throw DecodingError.dataCorruptedError(forKey: .type, in: container, debugDescription: "unknown \(other)")
+        }
+    }
+
+    public func encode(to encoder: any Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        switch self {
+        case let .tab(id):
+            try container.encode("tab", forKey: .type)
+            try container.encode(id, forKey: .id)
+        case let .space(space):
+            try container.encode("space", forKey: .type)
+            try container.encode(space, forKey: .space)
+        case let .folder(space, folder):
+            try container.encode("folder", forKey: .type)
+            try container.encode(space, forKey: .space)
+            try container.encode(folder, forKey: .folder)
+        case let .group(space, host):
+            try container.encode("group", forKey: .type)
+            try container.encode(space, forKey: .space)
+            try container.encode(host, forKey: .host)
+        case let .newTab(space):
+            try container.encode("newTab", forKey: .type)
+            try container.encode(space, forKey: .space)
+        case .list:
+            try container.encode("list", forKey: .type)
+        }
+    }
+}
+
+nonisolated public enum SidebarAction: Codable, Hashable, Sendable {
+    case selectTab(id: UInt64)
+    case closeTab(id: UInt64)
+    case unpinTab(id: UInt64)
+    case toggleMute(id: UInt64)
+    case toggleSpace(space: String)
+    case toggleFolder(space: String, folder: String)
+    case toggleGroup(space: String, host: String)
+    case newTab(space: String)
+    case menu(target: SidebarTarget, x: Double, y: Double)
+
+    private enum CodingKeys: String, CodingKey {
+        case type, folder, host, id, space, target, x, y
+    }
+
+    public init(from decoder: any Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        switch try container.decode(String.self, forKey: .type) {
+        case "selectTab":
+            self = .selectTab(id: try container.decode(UInt64.self, forKey: .id))
+        case "closeTab":
+            self = .closeTab(id: try container.decode(UInt64.self, forKey: .id))
+        case "unpinTab":
+            self = .unpinTab(id: try container.decode(UInt64.self, forKey: .id))
+        case "toggleMute":
+            self = .toggleMute(id: try container.decode(UInt64.self, forKey: .id))
+        case "toggleSpace":
+            self = .toggleSpace(space: try container.decode(String.self, forKey: .space))
+        case "toggleFolder":
+            self = .toggleFolder(space: try container.decode(String.self, forKey: .space), folder: try container.decode(String.self, forKey: .folder))
+        case "toggleGroup":
+            self = .toggleGroup(space: try container.decode(String.self, forKey: .space), host: try container.decode(String.self, forKey: .host))
+        case "newTab":
+            self = .newTab(space: try container.decode(String.self, forKey: .space))
+        case "menu":
+            self = .menu(target: try container.decode(SidebarTarget.self, forKey: .target), x: try container.decode(Double.self, forKey: .x), y: try container.decode(Double.self, forKey: .y))
+        case let other:
+            throw DecodingError.dataCorruptedError(forKey: .type, in: container, debugDescription: "unknown \(other)")
+        }
+    }
+
+    public func encode(to encoder: any Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        switch self {
+        case let .selectTab(id):
+            try container.encode("selectTab", forKey: .type)
+            try container.encode(id, forKey: .id)
+        case let .closeTab(id):
+            try container.encode("closeTab", forKey: .type)
+            try container.encode(id, forKey: .id)
+        case let .unpinTab(id):
+            try container.encode("unpinTab", forKey: .type)
+            try container.encode(id, forKey: .id)
+        case let .toggleMute(id):
+            try container.encode("toggleMute", forKey: .type)
+            try container.encode(id, forKey: .id)
+        case let .toggleSpace(space):
+            try container.encode("toggleSpace", forKey: .type)
+            try container.encode(space, forKey: .space)
+        case let .toggleFolder(space, folder):
+            try container.encode("toggleFolder", forKey: .type)
+            try container.encode(space, forKey: .space)
+            try container.encode(folder, forKey: .folder)
+        case let .toggleGroup(space, host):
+            try container.encode("toggleGroup", forKey: .type)
+            try container.encode(space, forKey: .space)
+            try container.encode(host, forKey: .host)
+        case let .newTab(space):
+            try container.encode("newTab", forKey: .type)
+            try container.encode(space, forKey: .space)
+        case let .menu(target, x, y):
+            try container.encode("menu", forKey: .type)
+            try container.encode(target, forKey: .target)
+            try container.encode(x, forKey: .x)
+            try container.encode(y, forKey: .y)
+        }
+    }
+}
+
 nonisolated public enum Action: Codable, Hashable, Sendable {
     case selectSettingsPane(pane: SettingsPane)
     case closeSettings
@@ -1781,6 +2128,7 @@ nonisolated public enum Action: Codable, Hashable, Sendable {
     case showTour
     case library(action: LibraryAction)
     case newTab(action: NewTabAction)
+    case sidebar(action: SidebarAction)
     case run(command: Command)
     case answer(request: UInt64, choice: UInt32, values: [String])
     case ping(sequence: UInt64)
@@ -1922,6 +2270,8 @@ nonisolated public enum Action: Codable, Hashable, Sendable {
             self = .library(action: try container.decode(LibraryAction.self, forKey: .action))
         case "newTab":
             self = .newTab(action: try container.decode(NewTabAction.self, forKey: .action))
+        case "sidebar":
+            self = .sidebar(action: try container.decode(SidebarAction.self, forKey: .action))
         case "run":
             self = .run(command: try container.decode(Command.self, forKey: .command))
         case "answer":
@@ -2126,6 +2476,9 @@ nonisolated public enum Action: Codable, Hashable, Sendable {
             try container.encode(action, forKey: .action)
         case let .newTab(action):
             try container.encode("newTab", forKey: .type)
+            try container.encode(action, forKey: .action)
+        case let .sidebar(action):
+            try container.encode("sidebar", forKey: .type)
             try container.encode(action, forKey: .action)
         case let .run(command):
             try container.encode("run", forKey: .type)

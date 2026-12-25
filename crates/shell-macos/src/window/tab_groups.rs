@@ -337,6 +337,32 @@ impl WindowController {
         });
     }
 
+    /// The menu of a folder's header.
+    pub(crate) fn folder_menu(&self, space: &SpaceId, folder: &str) -> Retained<NSMenu> {
+        let mtm = self.mtm();
+        let menu = NSMenu::new(mtm);
+        for (title, action) in [
+            (tr!("sidebar-folder-rename"), sel!(renameTabFolder:)),
+            (tr!("sidebar-folder-delete"), sel!(deleteTabFolder:)),
+        ] {
+            let item = menu_item(mtm, &title, None, "");
+            item.set_target_action(self, action);
+            set_represented_object(&item, &folder_key(space, folder));
+            menu.addItem(&item);
+        }
+        menu
+    }
+
+    /// Collapses or expands `folder` in every window.
+    pub(crate) fn toggle_folder(space: &SpaceId, folder: &str) {
+        update(space, |list| {
+            if let Some(f) = list.iter_mut().find(|f| f.id == folder) {
+                f.collapsed = !f.collapsed;
+            }
+        });
+        refresh_all();
+    }
+
     fn toggle_folder_or_stack(&self, view: &FolderHeaderView) {
         let found = self
             .ivars()
@@ -346,12 +372,7 @@ impl WindowController {
             .find(|h| is_same_object(&*h.view, view))
             .map(|h| (h.space.clone(), h.id.clone()));
         if let Some((space, folder)) = found {
-            update(&space, |list| {
-                if let Some(f) = list.iter_mut().find(|f| f.id == folder) {
-                    f.collapsed = !f.collapsed;
-                }
-            });
-            refresh_all();
+            Self::toggle_folder(&space, &folder);
         } else {
             // Site tab stack headers reuse the same view class.
             self.toggle_stack_of_header(view);
@@ -469,16 +490,7 @@ impl WindowController {
         ] {
             constraint.setActive(true);
         }
-        let menu = NSMenu::new(mtm);
-        for (title, action) in [
-            (tr!("sidebar-folder-rename"), sel!(renameTabFolder:)),
-            (tr!("sidebar-folder-delete"), sel!(deleteTabFolder:)),
-        ] {
-            let item = menu_item(mtm, &title, None, "");
-            item.set_target_action(self, action);
-            set_represented_object(&item, &folder_key(space, folder));
-            menu.addItem(&item);
-        }
+        let menu = self.folder_menu(space, folder);
         // SAFETY: Sets the header's right-click menu, which the header retains.
         unsafe { view.setMenu(Some(&menu)) };
         FolderHeader {

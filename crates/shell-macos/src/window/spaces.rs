@@ -721,7 +721,7 @@ impl WindowController {
     }
 
     /// The dot by the chevron; the narrow sidebar shows the mark by the initial instead.
-    fn space_dot(&self, space_id: &SpaceId) -> super::tab_activity::Dot {
+    pub(super) fn space_dot(&self, space_id: &SpaceId) -> super::tab_activity::Dot {
         if self.ivars().sidebar_compact.get() {
             super::tab_activity::Dot::Hidden
         } else if self.terminals_working(space_id) {
@@ -734,6 +734,10 @@ impl WindowController {
     }
 
     pub(crate) fn refresh_space_busy_dots(&self) {
+        if self.sidebar_in_swift() {
+            self.refresh_swift_sidebar();
+            return;
+        }
         for header in self.ivars().space_headers.borrow().iter() {
             super::tab_activity::show_dot(&header.busy, self.space_dot(&header.id));
         }
@@ -1074,6 +1078,10 @@ impl WindowController {
 
     /// Updates the marks the narrow sidebar shows by the headers' initials.
     pub(crate) fn refresh_space_header_marks(&self) {
+        if self.sidebar_in_swift() {
+            self.refresh_swift_sidebar();
+            return;
+        }
         for header in self.ivars().space_headers.borrow().iter() {
             super::tab_activity::show_dot(&header.initial_mark, self.initial_mark(&header.id));
             super::tab_activity::show_dot(&header.busy, self.space_dot(&header.id));
@@ -1081,7 +1089,7 @@ impl WindowController {
     }
 
     /// Only in the narrow sidebar, where the row of dots is gone.
-    fn initial_mark(&self, space: &SpaceId) -> super::tab_activity::Dot {
+    pub(super) fn initial_mark(&self, space: &SpaceId) -> super::tab_activity::Dot {
         if self.ivars().sidebar_compact.get() {
             self.space_mark(space)
         } else {
@@ -1584,7 +1592,7 @@ fn set_arranged(stack: &NSStackView, order: &[Retained<NSView>]) {
 
 /// What a view of the tab list is, as far as the spacing around space headers goes.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum ListView {
+pub(super) enum ListView {
     Header,
     Other,
 }
@@ -1612,7 +1620,7 @@ fn space_header_gaps(tab_list: &NSStackView, order: &[Retained<NSView>]) {
 /// Spaces are set apart by `SPACE_GAP` above each shown header after the first, or by
 /// `COLLAPSED_SPACE_GAP` right after a collapsed space's header; the first shown header gets
 /// `FIRST_HEADER_TOP_GAP` after the view before it.
-fn gaps_after(views: &[(ListView, bool)]) -> Vec<Option<f64>> {
+pub(super) fn gaps_after(views: &[(ListView, bool)]) -> Vec<Option<f64>> {
     let mut gaps = vec![None; views.len()];
     let mut header_shown = false;
     for (position, &(kind, shown)) in views.iter().enumerate() {
@@ -1695,7 +1703,7 @@ fn new_tab_choice_popup(
 }
 
 /// The first user-perceived character of `name` (a whole emoji or a letter with its marks).
-fn first_character(name: &str) -> String {
+pub(super) fn first_character(name: &str) -> String {
     let name = NSString::from_str(name.trim());
     if name.length() == 0 {
         return String::new();
