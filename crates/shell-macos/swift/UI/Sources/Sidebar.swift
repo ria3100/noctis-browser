@@ -17,6 +17,8 @@ enum SidebarLayout {
     static let tabRowHeight: CGFloat = 32
     static let headerHeight: CGFloat = 28
     static let newTabRowHeight: CGFloat = 24
+    /// Seconds after a header's click within which the list's update animates.
+    static let clickAnimationWindow: TimeInterval = 0.5
     /// Where icons start in every row, so they line up with the compact sidebar's favicons.
     static let iconLeading: CGFloat = 10
     static let titleGap: CGFloat = Spacing.medium
@@ -114,8 +116,9 @@ final class SidebarModel {
     @ObservationIgnored private(set) var height: CGFloat = 0
     @ObservationIgnored private var hovered: SidebarKey?
     @ObservationIgnored private var seq: UInt64 = 0
-    /// Set when a header was clicked, so the change it brings animates.
-    @ObservationIgnored private var animatesNext = false
+    /// Until when the next whole-list update animates: set by a header's click, so only the change
+    /// it brings animates, and cleared by that update.
+    @ObservationIgnored private var animatesUntil: TimeInterval = 0
     let rust: RustBridge
 
     init(snapshot: SidebarSnapshot, rust: RustBridge) {
@@ -127,8 +130,9 @@ final class SidebarModel {
         switch update {
         case let .full(snapshot):
             guard snapshot.seq > seq else { return }
-            let animation: Animation? = animatesNext && !reduceMotion ? .easeInOut(duration: Motion.short) : nil
-            animatesNext = false
+            let animates = ProcessInfo.processInfo.systemUptime < animatesUntil && !reduceMotion
+            animatesUntil = 0
+            let animation: Animation? = animates ? .easeInOut(duration: Motion.short) : nil
             withAnimation(animation) { applyFull(snapshot) }
         case let .tabs(change):
             guard change.seq > seq else { return }
@@ -247,7 +251,7 @@ final class SidebarModel {
 
     /// Sends a header's click; the change it brings animates.
     func toggle(_ action: SidebarAction) {
-        animatesNext = true
+        animatesUntil = ProcessInfo.processInfo.systemUptime + SidebarLayout.clickAnimationWindow
         rust.sidebar(action)
     }
 
