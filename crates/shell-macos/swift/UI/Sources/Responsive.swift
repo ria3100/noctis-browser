@@ -9,7 +9,7 @@ import SwiftUI
 
 private enum ResponsiveLayout {
     static let sizeField: CGFloat = 56
-    static let tightSizeField: CGFloat = 46
+    static let tightSizeField: CGFloat = 47
     /// The narrowest the device picker gets before it moves into the menu.
     static let pickerMinimum: CGFloat = 44
     static let pickerShrunkMaximum: CGFloat = 160
@@ -92,10 +92,14 @@ struct ResponsiveScreen: View {
                 EmptyView()
             }
             size($model.width, label: L10n.windowResponsiveWidth, tight: tight)
-            Text("×")
-                .textRole(.body)
-                .foregroundStyle(ColorRole.secondaryText)
-                .accessibilityHidden(true)
+            // The narrowest row has no room for the sign between the fields.
+            if device != .inMenu {
+                Text("×")
+                    .textRole(.body)
+                    .foregroundStyle(ColorRole.secondaryText)
+                    .fixedSize()
+                    .accessibilityHidden(true)
+            }
             size($model.height, label: L10n.windowResponsiveHeight, tight: tight)
             if shows(.rotate) {
                 IconButton(L10n.windowResponsiveRotate, symbol: "rotate.right", tooltip: L10n.windowResponsiveRotate) {
