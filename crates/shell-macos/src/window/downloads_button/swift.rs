@@ -27,6 +27,9 @@ use crate::window::WindowController;
 /// The file icon is shown 32 points wide, on a screen of up to twice the density.
 const ICON_PIXELS: f64 = 64.0;
 
+/// Far above what the listed rows need.
+const MAX_PANEL_HEIGHT: f64 = 2000.0;
+
 /// The icons already encoded, by download ID, each with the saved file it was made for: the open
 /// popover is redrawn as downloads progress, and making an icon is the costly part.
 #[derive(Default)]
@@ -112,6 +115,7 @@ impl WindowController {
                 let panel = self.ivars().downloads_panel.borrow().clone();
                 if let Some(panel) = panel
                     && matches!(panel.content, Content::Swift(_))
+                    && is_panel_height(height)
                 {
                     panel
                         .popover
@@ -120,6 +124,11 @@ impl WindowController {
             }
         }
     }
+}
+
+/// AppKit raises on a window of an unusable size.
+fn is_panel_height(height: f64) -> bool {
+    height > 0.0 && height <= MAX_PANEL_HEIGHT
 }
 
 fn row(entry: &Entry) -> DownloadRow {
@@ -176,7 +185,15 @@ fn identifier(control: &DownloadControl) -> &'static str {
 mod tests {
     use std::path::Path;
 
-    use super::Icons;
+    use super::{Icons, is_panel_height};
+
+    #[test]
+    fn only_usable_heights_resize_the_popover() {
+        assert!(is_panel_height(300.0));
+        for height in [0.0, -1.0, f64::INFINITY, f64::NAN, f64::MAX] {
+            assert!(!is_panel_height(height), "{height}");
+        }
+    }
 
     #[test]
     fn an_icon_is_made_again_only_for_another_download_or_file() {

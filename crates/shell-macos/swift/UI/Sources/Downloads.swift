@@ -69,7 +69,6 @@ struct DownloadsScreen: View {
         .onGeometryChange(for: CGFloat.self, of: \.size.height) { height in
             rust.downloads(.resized(height: height))
         }
-        .frame(maxHeight: .infinity, alignment: .top)
     }
 }
 
@@ -168,13 +167,14 @@ public func noctisUIDownloadsView(_ view: UInt64, _ json: UnsafePointer<UInt8>?,
     guard let snapshot = decode(DownloadsSnapshot.self, json, len) else { return nil }
     let rust = RustBridge(view: view)
     let model = OverlayModel(snapshot)
-    let content = { (model: OverlayModel<DownloadsSnapshot>) in
+    let screen = { (model: OverlayModel<DownloadsSnapshot>) in
         DownloadsScreen(model: model, rust: rust).accessibilityPreview(debugAccessibility)
     }
     let host = SwiftScreenHost(viewID: view, model: model, rebuildsOnAppearance: false, measures: false, apply: { model, json, len in
         if let snapshot = decode(DownloadsSnapshot.self, json, len) { model.snapshot = snapshot }
-    }, content: content)
-    let size = NSHostingController(rootView: content(model)).sizeThatFits(in: NSSize(width: panelWidth, height: .greatestFiniteMagnitude))
+    }, content: { screen($0).frame(maxHeight: .infinity, alignment: .top) })
+    // Measured without the frame above, which takes all the height offered.
+    let size = NSHostingController(rootView: screen(model)).sizeThatFits(in: NSSize(width: panelWidth, height: .greatestFiniteMagnitude))
     host.setFrameSize(NSSize(width: panelWidth, height: size.height))
     return Unmanaged.passRetained(host as NSView).toOpaque()
 }

@@ -17,10 +17,10 @@ use objc2::rc::Retained;
 use objc2::runtime::AnyObject;
 use objc2::{DefinedClass, MainThreadMarker, MainThreadOnly, Message, define_class, msg_send, sel};
 use objc2_app_kit::{
-    NSBezierPath, NSBox, NSBoxType, NSButton, NSFont, NSImageView, NSLayoutAttribute,
-    NSLayoutConstraintOrientation, NSLineBreakMode, NSPopover, NSPopoverBehavior,
-    NSProgressIndicator, NSProgressIndicatorStyle, NSStackView, NSStackViewDistribution,
-    NSTextField, NSToolbarItem, NSUserInterfaceItemIdentification,
+    NSAutoresizingMaskOptions, NSBezierPath, NSBox, NSBoxType, NSButton, NSFont, NSImageView,
+    NSLayoutAttribute, NSLayoutConstraintOrientation, NSLineBreakMode, NSPopover,
+    NSPopoverBehavior, NSProgressIndicator, NSProgressIndicatorStyle, NSStackView,
+    NSStackViewDistribution, NSTextField, NSToolbarItem, NSUserInterfaceItemIdentification,
     NSUserInterfaceLayoutOrientation, NSView, NSViewController, NSVisualEffectMaterial,
     NSVisualEffectState, NSVisualEffectView,
 };
@@ -245,8 +245,16 @@ impl WindowController {
         let controller = NSViewController::new(self.mtm());
         popover.setContentViewController(Some(&controller));
         let content = if let Some(swift) = self.make_swift_downloads_panel() {
-            controller.setView(&swift.view);
-            popover.setContentSize(swift.view.frame().size);
+            let size = swift.view.frame().size;
+            let background = popover_background(self.mtm());
+            background.setFrameSize(size);
+            swift.view.setAutoresizingMask(
+                NSAutoresizingMaskOptions::ViewWidthSizable
+                    | NSAutoresizingMaskOptions::ViewHeightSizable,
+            );
+            background.addSubview(&swift.view);
+            controller.setView(&background);
+            popover.setContentSize(size);
             Content::Swift(Rc::new(swift))
         } else {
             Content::AppKit(self.make_appkit_downloads_panel(&controller))
@@ -278,10 +286,7 @@ impl WindowController {
             .widthAnchor()
             .constraintEqualToConstant(PANEL_WIDTH)
             .setActive(true);
-        // Popover material keeps the text readable over any page.
-        let background = NSVisualEffectView::new(mtm);
-        background.setMaterial(NSVisualEffectMaterial::Popover);
-        background.setState(NSVisualEffectState::Active);
+        let background = popover_background(mtm);
         content.setTranslatesAutoresizingMaskIntoConstraints(false);
         background.addSubview(&content);
         for constraint in [
@@ -482,6 +487,14 @@ impl WindowController {
             _ => {}
         }
     }
+}
+
+/// Popover material, always drawn as active, keeps the text readable over any page.
+fn popover_background(mtm: MainThreadMarker) -> Retained<NSVisualEffectView> {
+    let background = NSVisualEffectView::new(mtm);
+    background.setMaterial(NSVisualEffectMaterial::Popover);
+    background.setState(NSVisualEffectState::Active);
+    background
 }
 
 /// Buttons at the end of a row: identifier, SF Symbol and label.
