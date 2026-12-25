@@ -988,7 +988,6 @@ nonisolated public struct ResponsiveDevice: Codable, Hashable, Sendable {
 
 nonisolated public struct ResponsiveSnapshot: Codable, Hashable, Sendable {
     public var tab: UInt64
-    public var revision: UInt64
     public var devices: [ResponsiveDevice]
     public var custom: String
     public var device: UInt32?
@@ -998,9 +997,8 @@ nonisolated public struct ResponsiveSnapshot: Codable, Hashable, Sendable {
     public var scale: UInt32
     public var mobile: Bool
 
-    public init(tab: UInt64, revision: UInt64, devices: [ResponsiveDevice], custom: String, device: UInt32?, width: String, height: String, scales: [String], scale: UInt32, mobile: Bool) {
+    public init(tab: UInt64, devices: [ResponsiveDevice], custom: String, device: UInt32?, width: String, height: String, scales: [String], scale: UInt32, mobile: Bool) {
         self.tab = tab
-        self.revision = revision
         self.devices = devices
         self.custom = custom
         self.device = device

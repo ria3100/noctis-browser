@@ -836,11 +836,9 @@ contract! {
         group: u32,
     }
 
-    /// The responsive design bar of the active tab `tab`. The size fields are refilled when
-    /// `width`, `height` or `revision` change.
+    /// The responsive design bar of the active tab `tab`. Each snapshot refills the size fields.
     struct ResponsiveSnapshot {
         tab: u64,
-        revision: u64,
         devices: Vec<ResponsiveDevice>,
         /// The name shown for a size entered by hand.
         custom: String,

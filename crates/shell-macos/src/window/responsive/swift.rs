@@ -5,10 +5,8 @@
 //! The responsive design bar drawn in Swift (`NOCTIS_SWIFT_UI=1`). Rust keeps the devices, the
 //! limits and what each control does.
 
-use std::cell::Cell;
-
 use objc2::rc::{Retained, Weak};
-use objc2::{DefinedClass, MainThreadOnly, Message};
+use objc2::{MainThreadOnly, Message};
 use objc2_app_kit::{NSAutoresizingMaskOptions, NSView};
 
 use super::{Bar, Content, DEVICES, Emulation, SCALES, make_canvas};
@@ -19,18 +17,15 @@ use crate::window::{TabId, WindowController};
 
 pub(super) struct SwiftBar {
     view: SwiftView,
-    /// Counts the sizes entered, so the fields show what was made of them.
-    revision: Cell<u64>,
 }
 
 impl SwiftBar {
     pub(super) fn update(&self, tab: TabId, emulation: &Emulation) {
-        self.view
-            .update(&snapshot(tab.raw(), self.revision.get(), emulation));
+        self.view.update(&snapshot(tab.raw(), emulation));
     }
 }
 
-fn snapshot(tab: u64, revision: u64, emulation: &Emulation) -> ResponsiveSnapshot {
+fn snapshot(tab: u64, emulation: &Emulation) -> ResponsiveSnapshot {
     let mut group = 0;
     let mut family = None;
     let devices = DEVICES
@@ -48,7 +43,6 @@ fn snapshot(tab: u64, revision: u64, emulation: &Emulation) -> ResponsiveSnapsho
         .collect();
     ResponsiveSnapshot {
         tab,
-        revision,
         devices,
         custom: tr!("window-responsive-custom"),
         device: emulation.device.and_then(|i| u32::try_from(i).ok()),
@@ -74,7 +68,7 @@ impl WindowController {
         let emulation = self.active_emulation()?;
         let controller = Weak::from_retained(&self.retain());
         let swift = crate::swift_ui::make_responsive_view(
-            &snapshot(tab.raw(), 0, &emulation),
+            &snapshot(tab.raw(), &emulation),
             move |action| {
                 if let (Some(controller), Action::Responsive { tab, action }) =
                     (controller.load(), action)
@@ -96,10 +90,7 @@ impl WindowController {
         view.addSubview(&swift.view);
         Some(Bar {
             view,
-            content: Content::Swift(SwiftBar {
-                view: swift,
-                revision: Cell::new(0),
-            }),
+            content: Content::Swift(SwiftBar { view: swift }),
             canvas: make_canvas(mtm),
         })
     }
@@ -117,11 +108,6 @@ impl WindowController {
                 }
             }
             ResponsiveAction::Size { width, height } => {
-                if let Some(Content::Swift(bar)) =
-                    self.ivars().responsive_bar.get().map(|b| &b.content)
-                {
-                    bar.revision.set(bar.revision.get() + 1);
-                }
                 self.set_responsive_size(&width, &height);
             }
             ResponsiveAction::Rotate => self.responsive_rotate(),
