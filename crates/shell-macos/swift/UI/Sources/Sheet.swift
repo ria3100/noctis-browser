@@ -54,8 +54,9 @@ final class SheetModel: ObservableObject {
 
 /// The sheet's window. Return, Enter and Esc press the buttons Rust chose for them, whatever has
 /// focus (except while an input method is composing text in the field). Keys pressed before the
-/// sheet could take them (it became key) are dropped, and so are repeats of a key held down from
-/// before, so a Return typed into the page does not answer a dialog that appears meanwhile.
+/// sheet could take them (it became key) are dropped, and a held-down Return, Enter or Esc presses
+/// nothing, so a Return typed into the page does not answer a dialog that appears meanwhile.
+/// Other keys repeat as usual in the fields.
 final class SheetWindow: NSPanel {
     private let model: SheetModel
     /// When the sheet first became key; until then every key is dropped.
@@ -90,17 +91,17 @@ final class SheetWindow: NSPanel {
 
     override func sendEvent(_ event: NSEvent) {
         if event.type == .keyDown {
-            if event.timestamp < shownAt || event.isARepeat { return }
+            if event.timestamp < shownAt { return }
             if (firstResponder as? NSTextView)?.hasMarkedText() == true {
                 super.sendEvent(event)
                 return
             }
             switch event.keyCode {
             case KeyCode.returnKey, KeyCode.enter:
-                if let button = model.sheet.keys.onReturn { model.press(button) }
+                if !event.isARepeat, let button = model.sheet.keys.onReturn { model.press(button) }
                 return
             case KeyCode.escape:
-                model.press(model.sheet.keys.onEscape)
+                if !event.isARepeat { model.press(model.sheet.keys.onEscape) }
                 return
             default:
                 break
