@@ -298,6 +298,11 @@ mod ffi {
         -> *mut c_void;
         pub(super) fn noctis_ui_palette_view(view: u64, json: *const u8, len: usize)
         -> *mut c_void;
+        pub(super) fn noctis_ui_switcher_view(
+            view: u64,
+            json: *const u8,
+            len: usize,
+        ) -> *mut c_void;
         pub(super) fn noctis_ui_update(host: *mut c_void, json: *const u8, len: usize);
         #[cfg(test)]
         pub(super) fn noctis_ui_ping(view: u64, json: *const u8, len: usize);
@@ -375,6 +380,12 @@ pub(crate) fn make_palette_view(
 ) -> Option<SwiftView> {
     let id = register_view(CommandOwner::nowhere(), handler);
     make_view(id, snapshot, ffi::noctis_ui_palette_view)
+}
+
+/// The list of the tab switcher. It takes no actions: the keys stay with the switcher.
+pub(crate) fn make_switcher_view(snapshot: &contract::SwitcherSnapshot) -> Option<SwiftView> {
+    let id = register_view(CommandOwner::nowhere(), |_| {});
+    make_view(id, snapshot, ffi::noctis_ui_switcher_view)
 }
 
 /// Makes the window of a confirmation sheet, which answers `sheet.request` through `view`.

@@ -658,6 +658,30 @@ nonisolated public struct SettingsSnapshot: Codable, Hashable, Sendable {
     }
 }
 
+nonisolated public struct SwitcherRow: Codable, Hashable, Sendable {
+    public var id: UInt64
+    public var title: String
+    public var icon: String?
+
+    public init(id: UInt64, title: String, icon: String?) {
+        self.id = id
+        self.title = title
+        self.icon = icon
+    }
+}
+
+nonisolated public struct SwitcherSnapshot: Codable, Hashable, Sendable {
+    public var rows: [SwitcherRow]
+    public var selected: UInt64
+    public var maxRows: UInt32
+
+    public init(rows: [SwitcherRow], selected: UInt64, maxRows: UInt32) {
+        self.rows = rows
+        self.selected = selected
+        self.maxRows = maxRows
+    }
+}
+
 nonisolated public struct PaletteRow: Codable, Hashable, Sendable {
     public var id: UInt64
     public var symbol: String

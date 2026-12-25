@@ -6,6 +6,8 @@
 //! list is shown; releasing ⌃ switches to the selected tab, Esc cancels. Not while a terminal has
 //! focus.
 
+mod swift;
+
 use std::cell::RefCell;
 use std::ptr::NonNull;
 
@@ -41,6 +43,9 @@ struct Switch {
     order: Vec<TabId>,
     index: usize,
     view: Option<Retained<NSView>>,
+    /// The list in Swift (`NOCTIS_SWIFT_UI=1`), and its rows as made at the start.
+    swift: Option<crate::swift_ui::SwiftView>,
+    swift_rows: Vec<crate::swift_ui::contract::SwitcherRow>,
 }
 
 thread_local! {
@@ -165,6 +170,8 @@ fn start(controller: Retained<WindowController>, backward: bool) -> bool {
             order,
             index,
             view: None,
+            swift: None,
+            swift_rows: Vec::new(),
         });
     });
     show();
@@ -187,6 +194,9 @@ fn finish(commit: bool) {
     if let Some(view) = &switch.view {
         view.removeFromSuperview();
     }
+    if let Some(swift) = &switch.swift {
+        swift.view.removeFromSuperview();
+    }
     if commit && let Some(&id) = switch.order.get(switch.index) {
         switch.controller.activate_tab(id);
     }
@@ -194,6 +204,9 @@ fn finish(commit: bool) {
 
 /// Replaces the list view with one for the current selection.
 fn show() {
+    if crate::swift_ui::enabled() {
+        return swift::show();
+    }
     SWITCH.with_borrow_mut(|s| {
         let Some(s) = s else { return };
         if let Some(view) = s.view.take() {

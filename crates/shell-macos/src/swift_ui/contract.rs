@@ -625,6 +625,20 @@ contract! {
         site_permissions: SitePermissionsSnapshot,
     }
 
+    struct SwitcherRow {
+        id: u64,
+        title: String,
+        /// The favicon as base64 PNG; none for a page without one.
+        icon: Option<String>,
+    }
+
+    /// The tabs listed while ⌃ is held, most recently used first.
+    struct SwitcherSnapshot {
+        rows: Vec<SwitcherRow>,
+        selected: u64,
+        max_rows: u32,
+    }
+
     /// One result of the command palette. `id` is new for every list of results.
     struct PaletteRow {
         id: u64,
