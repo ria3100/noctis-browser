@@ -635,8 +635,16 @@ contract! {
     /// A control of a sheet's form, in order.
     enum SheetItem {
         /// A text field; `label` is what VoiceOver reads, and shown above it with `titled`;
-        /// `secure` hides the text.
-        Field { label: String, text: String, placeholder: String, secure: bool, titled: bool },
+        /// `secure` hides the text; `autofill` is what the system may fill in ("username",
+        /// "password", or "" for nothing).
+        Field {
+            label: String,
+            text: String,
+            placeholder: String,
+            secure: bool,
+            titled: bool,
+            autofill: String,
+        },
         /// A pop-up menu; `label` is what VoiceOver reads, and shown beside it with `titled`.
         Choice { label: String, options: Vec<String>, selected: u32, titled: bool },
         Toggle { title: String, on: bool },

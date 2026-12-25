@@ -661,20 +661,20 @@ nonisolated public struct SettingsSnapshot: Codable, Hashable, Sendable {
 }
 
 nonisolated public enum SheetItem: Codable, Hashable, Sendable {
-    case field(label: String, text: String, placeholder: String, secure: Bool, titled: Bool)
+    case field(label: String, text: String, placeholder: String, secure: Bool, titled: Bool, autofill: String)
     case choice(label: String, options: [String], selected: UInt32, titled: Bool)
     case toggle(title: String, on: Bool)
     case heading(text: String)
 
     private enum CodingKeys: String, CodingKey {
-        case type, label, on, options, placeholder, secure, selected, text, title, titled
+        case type, autofill, label, on, options, placeholder, secure, selected, text, title, titled
     }
 
     public init(from decoder: any Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         switch try container.decode(String.self, forKey: .type) {
         case "field":
-            self = .field(label: try container.decode(String.self, forKey: .label), text: try container.decode(String.self, forKey: .text), placeholder: try container.decode(String.self, forKey: .placeholder), secure: try container.decode(Bool.self, forKey: .secure), titled: try container.decode(Bool.self, forKey: .titled))
+            self = .field(label: try container.decode(String.self, forKey: .label), text: try container.decode(String.self, forKey: .text), placeholder: try container.decode(String.self, forKey: .placeholder), secure: try container.decode(Bool.self, forKey: .secure), titled: try container.decode(Bool.self, forKey: .titled), autofill: try container.decode(String.self, forKey: .autofill))
         case "choice":
             self = .choice(label: try container.decode(String.self, forKey: .label), options: try container.decode([String].self, forKey: .options), selected: try container.decode(UInt32.self, forKey: .selected), titled: try container.decode(Bool.self, forKey: .titled))
         case "toggle":
@@ -689,13 +689,14 @@ nonisolated public enum SheetItem: Codable, Hashable, Sendable {
     public func encode(to encoder: any Encoder) throws {
         var container = encoder.container(keyedBy: CodingKeys.self)
         switch self {
-        case let .field(label, text, placeholder, secure, titled):
+        case let .field(label, text, placeholder, secure, titled, autofill):
             try container.encode("field", forKey: .type)
             try container.encode(label, forKey: .label)
             try container.encode(text, forKey: .text)
             try container.encode(placeholder, forKey: .placeholder)
             try container.encode(secure, forKey: .secure)
             try container.encode(titled, forKey: .titled)
+            try container.encode(autofill, forKey: .autofill)
         case let .choice(label, options, selected, titled):
             try container.encode("choice", forKey: .type)
             try container.encode(label, forKey: .label)

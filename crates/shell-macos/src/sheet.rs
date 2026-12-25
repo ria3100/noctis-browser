@@ -113,6 +113,17 @@ pub(crate) struct Field {
     pub(crate) secure: bool,
     /// Shows `label` above the field.
     pub(crate) titled: bool,
+    /// Lets the system offer a saved user name and password.
+    pub(crate) autofill: Autofill,
+}
+
+/// What the system may fill in a field.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
+pub(crate) enum Autofill {
+    #[default]
+    Nothing,
+    UserName,
+    Password,
 }
 
 /// How a confirmation was answered.
@@ -190,6 +201,11 @@ fn sheet_item(item: &Item) -> SheetItem {
             placeholder: f.placeholder.clone(),
             secure: f.secure,
             titled: f.titled,
+            autofill: match f.autofill {
+                Autofill::Nothing => String::new(),
+                Autofill::UserName => "username".to_owned(),
+                Autofill::Password => "password".to_owned(),
+            },
         },
         Item::Choice {
             label,
@@ -284,8 +300,18 @@ impl Confirmation {
             placeholder,
             secure: false,
             titled: false,
+            autofill: Autofill::Nothing,
         }));
         self
+    }
+
+    /// The user name field of a sign-in, which the system may fill in.
+    pub(crate) fn user_name_field(self, label: String, text: String, placeholder: String) -> Self {
+        let mut this = self.field(label, text, placeholder);
+        if let Some(Item::Field(field)) = this.items.last_mut() {
+            field.autofill = Autofill::UserName;
+        }
+        this
     }
 
     /// A text field with `label` shown above it.
@@ -296,6 +322,7 @@ impl Confirmation {
             placeholder: String::new(),
             secure: false,
             titled: true,
+            autofill: Autofill::Nothing,
         }));
         self
     }
@@ -357,6 +384,7 @@ impl Confirmation {
             placeholder,
             secure: true,
             titled: false,
+            autofill: Autofill::Password,
         }));
         self
     }
@@ -860,7 +888,8 @@ fn alert_keys(
 #[cfg(test)]
 mod tests {
     use super::{
-        ALTERNATE, CANCEL, CHECKED, CONFIRM, Confirmation, Field, Item, Kind, MIN_ROOM, Reply,
+        ALTERNATE, Autofill, CANCEL, CHECKED, CONFIRM, Confirmation, Field, Item, Kind, MIN_ROOM,
+        Reply,
     };
 
     fn confirmation(kind: Kind) -> Confirmation {
@@ -964,6 +993,7 @@ mod tests {
             placeholder: String::new(),
             secure: false,
             titled: false,
+            autofill: Autofill::Nothing,
         })];
         assert_eq!(
             Reply::from_answer(Some(text(CONFIRM)), &field).text(),

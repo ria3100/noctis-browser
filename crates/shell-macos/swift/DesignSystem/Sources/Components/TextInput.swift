@@ -14,6 +14,7 @@ public struct TextInput: NSViewRepresentable {
     let placeholder: String
     let role: TextRole
     let secure: Bool
+    let contentType: NSTextContentType?
     let onCommand: (Selector) -> Bool
     let onFocusChange: (Bool) -> Void
     let onMake: (NSTextField) -> Void
@@ -23,6 +24,7 @@ public struct TextInput: NSViewRepresentable {
     /// - Parameters:
     ///   - label: What VoiceOver reads for the field.
     ///   - secure: Hides the text (passwords).
+    ///   - contentType: What the system may fill in (a user name, a password).
     ///   - onCommand: Gets key commands (`insertNewline:`, `cancelOperation:`, `moveUp:`…);
     ///     returns whether it handled them.
     ///   - onMake: Gets the AppKit field once made (to focus it from AppKit).
@@ -32,6 +34,7 @@ public struct TextInput: NSViewRepresentable {
         placeholder: String = "",
         role: TextRole = .body,
         secure: Bool = false,
+        contentType: NSTextContentType? = nil,
         onCommand: @escaping (Selector) -> Bool = { _ in false },
         onFocusChange: @escaping (Bool) -> Void = { _ in },
         onMake: @escaping (NSTextField) -> Void = { _ in }
@@ -41,6 +44,7 @@ public struct TextInput: NSViewRepresentable {
         self.placeholder = placeholder
         self.role = role
         self.secure = secure
+        self.contentType = contentType
         self.onCommand = onCommand
         self.onFocusChange = onFocusChange
         self.onMake = onMake
@@ -57,6 +61,7 @@ public struct TextInput: NSViewRepresentable {
         field.setContentHuggingPriority(.defaultLow, for: .horizontal)
         field.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
         field.delegate = context.coordinator
+        field.contentType = contentType
         field.onFocus = { context.coordinator.parent.onFocusChange(true) }
         apply(to: field, coordinator: context.coordinator)
         onMake(field)

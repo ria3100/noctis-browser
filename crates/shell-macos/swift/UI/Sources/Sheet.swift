@@ -35,7 +35,7 @@ final class SheetModel: ObservableObject {
         self.rust = rust
         values = sheet.items.map { item in
             switch item {
-            case let .field(_, text, _, _, _): text
+            case let .field(_, text, _, _, _, _): text
             case let .choice(_, _, selected, _): String(selected)
             case let .toggle(_, on): on ? "1" : "0"
             case .heading: ""
@@ -234,16 +234,21 @@ struct SheetScreen: View {
     @ViewBuilder
     private func formItem(_ item: SheetItem, value: Binding<String>) -> some View {
         switch item {
-        case let .field(label, _, placeholder, secure, titled):
+        case let .field(label, _, placeholder, secure, titled, autofill):
+            let contentType: NSTextContentType? = switch autofill {
+            case "username": .username
+            case "password": .password
+            default: nil
+            }
             if titled {
                 VStack(alignment: .leading, spacing: Spacing.small) {
                     Text(label)
                         .textRole(.body)
                         .accessibilityHidden(true)
-                    InputField(label, text: value, placeholder: placeholder, secure: secure)
+                    InputField(label, text: value, placeholder: placeholder, secure: secure, contentType: contentType)
                 }
             } else {
-                InputField(label, text: value, placeholder: placeholder, secure: secure)
+                InputField(label, text: value, placeholder: placeholder, secure: secure, contentType: contentType)
             }
         case let .choice(label, options, _, titled):
             let picker = Picker(label, selection: Binding { Int(value.wrappedValue) ?? 0 } set: { value.wrappedValue = String($0) }) {
