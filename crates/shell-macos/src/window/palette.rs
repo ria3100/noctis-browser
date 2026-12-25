@@ -9,6 +9,8 @@
 //! when the palette opens. A leading `:` (commands), `>` (run in a new terminal), `@` (tabs),
 //! `#` (bookmarks) or `/` (history) limits the results to that kind.
 
+mod swift;
+
 use std::cell::{Cell, OnceCell, RefCell};
 
 use objc2::rc::{Retained, Weak};
@@ -106,6 +108,8 @@ impl Scope {
 }
 
 struct Entry {
+    /// Set when the list is made; no two rows of any list share one.
+    id: u64,
     symbol: &'static str,
     title: String,
     detail: String,
@@ -126,6 +130,11 @@ pub(crate) struct PaletteIvars {
     commands: RefCell<Vec<(String, Retained<NSMenuItem>)>>,
     rows: RefCell<Vec<Retained<NSBox>>>,
     selected: Cell<usize>,
+    /// The Swift content while the palette is open (`NOCTIS_SWIFT_UI=1`), and what it last got.
+    swift: RefCell<Option<crate::swift_ui::SwiftView>>,
+    swift_query: RefCell<String>,
+    generation: Cell<u64>,
+    last_row: Cell<u64>,
 }
 
 define_class!(
@@ -240,6 +249,10 @@ impl Palette {
         panel.setBackgroundColor(Some(&NSColor::clearColor()));
         panel.setHasShadow(true);
         panel.setDelegate(Some(ProtocolObject::from_ref(self)));
+        if crate::swift_ui::enabled() {
+            let _ = self.ivars().panel.set(panel);
+            return;
+        }
 
         let effect = NSVisualEffectView::new(mtm);
         effect.setMaterial(color::FLOATING);
@@ -303,7 +316,7 @@ impl Palette {
 
     pub(crate) fn show(&self, window: &NSWindow) {
         let ivars = self.ivars();
-        let (Some(panel), Some(field)) = (ivars.panel.get(), ivars.field.get()) else {
+        let Some(panel) = ivars.panel.get() else {
             return;
         };
         // Collect menu items while the browser window is still frontmost, so validation reflects it.
@@ -311,6 +324,9 @@ impl Palette {
             .mainMenu()
             .map_or_else(Vec::new, |menu| menu_commands(&menu, ""));
         ivars.commands.replace(commands);
+        let Some(field) = ivars.field.get() else {
+            return self.show_swift(window, panel);
+        };
         field.setStringValue(&NSString::from_str(""));
         self.refresh();
         let frame = window.frame();
@@ -334,6 +350,7 @@ impl Palette {
             }
             panel.orderOut(None);
         }
+        self.close_swift();
     }
 
     fn refresh(&self) {
@@ -342,22 +359,34 @@ impl Palette {
             .field
             .get()
             .map_or_else(String::new, |f| f.stringValue().to_string());
+        let symbol = self.find(&query);
+        if let Some(icon) = self.ivars().icon.get() {
+            icon.setImage(symbol_image(symbol, &tr!("window-search")).as_deref());
+        }
+        self.rebuild_rows();
+    }
+
+    /// Makes the results for `query` and returns the field's icon for their scope.
+    fn find(&self, query: &str) -> &'static str {
         let query = query.trim();
         let (scope, _) = Scope::parse(query);
         let terminal = self.owner().is_some_and(|o| o.can_open_terminal());
         let scope = Scope::available(scope, terminal);
-        if let Some(icon) = self.ivars().icon.get() {
-            let symbol = scope.map_or("magnifyingglass", Scope::symbol);
-            icon.setImage(symbol_image(symbol, &tr!("window-search")).as_deref());
-        }
         let mut entries = match scope {
             Some(scope) => self.collect_scoped(scope, Scope::parse(query).1),
             None => self.collect(query),
         };
         entries.truncate(MAX_ROWS);
+        for entry in &mut entries {
+            entry.id = self.ivars().last_row.get() + 1;
+            self.ivars().last_row.set(entry.id);
+        }
+        self.ivars()
+            .generation
+            .set(self.ivars().generation.get() + 1);
         self.ivars().entries.replace(entries);
         self.ivars().selected.set(0);
-        self.rebuild_rows();
+        scope.map_or("magnifyingglass", Scope::symbol)
     }
 
     fn collect(&self, query: &str) -> Vec<Entry> {
@@ -389,6 +418,7 @@ impl Palette {
         if let Some(url) = noctis_core::resolve_location(query, engine) {
             let is_search = engine.search_url(query).is_some_and(|s| s == url);
             trailing.push(Entry {
+                id: 0,
                 symbol: if is_search {
                     "magnifyingglass"
                 } else {
@@ -413,6 +443,7 @@ impl Palette {
         {
             let (known, agent) = owner.page_agent();
             trailing.push(Entry {
+                id: 0,
                 symbol: "sparkles",
                 title: tr!(
                     "window-palette-ask",
@@ -437,6 +468,7 @@ impl Palette {
                     return Vec::new();
                 }
                 vec![Entry {
+                    id: 0,
                     symbol: "terminal",
                     title: tr!("window-palette-terminal", command = query),
                     detail: String::new(),
@@ -482,6 +514,7 @@ impl Palette {
             .filter(|(path, _)| path.to_lowercase().contains(&lower))
             .take(limit)
             .map(|(path, item)| Entry {
+                id: 0,
                 symbol: "command",
                 title: item.title().to_string(),
                 detail: path.clone(),
@@ -647,7 +680,14 @@ impl Palette {
     }
 
     fn run_selected(&self) {
-        let index = self.ivars().selected.get();
+        let flags = NSApplication::sharedApplication(self.mtm())
+            .currentEvent()
+            .map_or(NSEventModifierFlags::empty(), |e| e.modifierFlags());
+        self.run_row(self.ivars().selected.get(), flags);
+    }
+
+    /// Closes the palette and runs result `index`, opening pages by `flags`.
+    fn run_row(&self, index: usize, flags: NSEventModifierFlags) {
         let entry = self.ivars().entries.borrow_mut().drain(..).nth(index);
         self.close();
         let Some(entry) = entry else { return };
@@ -675,15 +715,17 @@ impl Palette {
                 }
                 // SAFETY: Only reads the parent menu of an item that is in a menu.
                 if let Some(menu) = unsafe { item.menu() } {
+                    // Checked again: what the item acts on may have changed since it was listed.
+                    menu.update();
                     let index = menu.indexOfItem(&item);
-                    if index >= 0 {
+                    if index >= 0 && item.isEnabled() {
                         menu.performActionForItemAtIndex(index);
                     }
                 }
             }
             Action::Open(url) => {
                 if let Some(owner) = owner {
-                    open_page(&owner, &url);
+                    open_page(&owner, &url, flags);
                 }
             }
             Action::Ask(text) => {
@@ -728,14 +770,11 @@ fn with_trailing<T>(mut entries: Vec<T>, trailing: Vec<T>, limit: usize) -> Vec<
 
 /// Opens a page by the modifiers held: none for a new tab, ⇧ for the current tab, ⌥ for Split
 /// View, ⌘ for a preview.
-fn open_page(owner: &WindowController, url: &url::Url) {
+fn open_page(owner: &WindowController, url: &url::Url, flags: NSEventModifierFlags) {
     if let Some(location) = super::settings_window::parse_settings_url(url.as_str()) {
         owner.open_settings_location(&location);
         return;
     }
-    let flags = NSApplication::sharedApplication(owner.mtm())
-        .currentEvent()
-        .map_or(NSEventModifierFlags::empty(), |e| e.modifierFlags());
     if flags.contains(NSEventModifierFlags::Command) {
         if let Some(url) = NSURL::URLWithString(&NSString::from_str(url.as_str())) {
             owner.show_peek(&objc2_foundation::NSURLRequest::requestWithURL(&url));
@@ -772,6 +811,7 @@ fn tab_entries(query: &str, limit: usize, private: bool) -> Vec<Entry> {
                     .and_then(|s| spaces.iter().find(|x| x.id == *s))
                     .map_or_else(|| tr!("window-palette-private"), crate::space::space_label);
                 entries.push(Entry {
+                    id: 0,
                     symbol: "square.on.square",
                     title: if title.is_empty() { url.clone() } else { title },
                     detail: tr!("window-palette-tab", space = space_name),
@@ -787,6 +827,7 @@ fn tab_entries(query: &str, limit: usize, private: bool) -> Vec<Entry> {
 fn page_entry(symbol: &'static str, title: String, url: String) -> Option<Entry> {
     let parsed = url::Url::parse(&url).ok()?;
     Some(Entry {
+        id: 0,
         symbol,
         title: if title.is_empty() { url.clone() } else { title },
         detail: url,

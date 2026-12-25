@@ -658,6 +658,79 @@ nonisolated public struct SettingsSnapshot: Codable, Hashable, Sendable {
     }
 }
 
+nonisolated public struct PaletteRow: Codable, Hashable, Sendable {
+    public var id: UInt64
+    public var symbol: String
+    public var title: String
+    public var detail: String
+
+    public init(id: UInt64, symbol: String, title: String, detail: String) {
+        self.id = id
+        self.symbol = symbol
+        self.title = title
+        self.detail = detail
+    }
+}
+
+nonisolated public struct PaletteSnapshot: Codable, Hashable, Sendable {
+    public var generation: UInt64
+    public var query: String
+    public var symbol: String
+    public var rows: [PaletteRow]
+    public var opensPages: Bool
+
+    public init(generation: UInt64, query: String, symbol: String, rows: [PaletteRow], opensPages: Bool) {
+        self.generation = generation
+        self.query = query
+        self.symbol = symbol
+        self.rows = rows
+        self.opensPages = opensPages
+    }
+}
+
+nonisolated public enum PaletteAction: Codable, Hashable, Sendable {
+    case query(text: String)
+    case run(generation: UInt64, row: UInt64?, query: String, shift: Bool, option: Bool, command: Bool)
+    case close
+
+    private enum CodingKeys: String, CodingKey {
+        case type, command, generation, option, query, row, shift, text
+    }
+
+    public init(from decoder: any Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        switch try container.decode(String.self, forKey: .type) {
+        case "query":
+            self = .query(text: try container.decode(String.self, forKey: .text))
+        case "run":
+            self = .run(generation: try container.decode(UInt64.self, forKey: .generation), row: try container.decodeIfPresent(UInt64.self, forKey: .row), query: try container.decode(String.self, forKey: .query), shift: try container.decode(Bool.self, forKey: .shift), option: try container.decode(Bool.self, forKey: .option), command: try container.decode(Bool.self, forKey: .command))
+        case "close":
+            self = .close
+        case let other:
+            throw DecodingError.dataCorruptedError(forKey: .type, in: container, debugDescription: "unknown \(other)")
+        }
+    }
+
+    public func encode(to encoder: any Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        switch self {
+        case let .query(text):
+            try container.encode("query", forKey: .type)
+            try container.encode(text, forKey: .text)
+        case let .run(generation, row, query, shift, option, command):
+            try container.encode("run", forKey: .type)
+            try container.encode(generation, forKey: .generation)
+            try container.encodeIfPresent(row, forKey: .row)
+            try container.encode(query, forKey: .query)
+            try container.encode(shift, forKey: .shift)
+            try container.encode(option, forKey: .option)
+            try container.encode(command, forKey: .command)
+        case .close:
+            try container.encode("close", forKey: .type)
+        }
+    }
+}
+
 nonisolated public enum SheetItem: Codable, Hashable, Sendable {
     case field(label: String, text: String, placeholder: String, secure: Bool, titled: Bool)
     case choice(label: String, options: [String], selected: UInt32, titled: Bool)
@@ -1778,6 +1851,7 @@ nonisolated public enum Action: Codable, Hashable, Sendable {
     case showTour
     case library(action: LibraryAction)
     case newTab(action: NewTabAction)
+    case palette(action: PaletteAction)
     case run(command: Command)
     case answer(request: UInt64, choice: UInt32, values: [String])
     case ping(sequence: UInt64)
@@ -1919,6 +1993,8 @@ nonisolated public enum Action: Codable, Hashable, Sendable {
             self = .library(action: try container.decode(LibraryAction.self, forKey: .action))
         case "newTab":
             self = .newTab(action: try container.decode(NewTabAction.self, forKey: .action))
+        case "palette":
+            self = .palette(action: try container.decode(PaletteAction.self, forKey: .action))
         case "run":
             self = .run(command: try container.decode(Command.self, forKey: .command))
         case "answer":
@@ -2123,6 +2199,9 @@ nonisolated public enum Action: Codable, Hashable, Sendable {
             try container.encode(action, forKey: .action)
         case let .newTab(action):
             try container.encode("newTab", forKey: .type)
+            try container.encode(action, forKey: .action)
+        case let .palette(action):
+            try container.encode("palette", forKey: .type)
             try container.encode(action, forKey: .action)
         case let .run(command):
             try container.encode("run", forKey: .type)

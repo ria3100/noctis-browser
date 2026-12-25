@@ -296,6 +296,8 @@ mod ffi {
         -> *mut c_void;
         pub(super) fn noctis_ui_sheet_window(view: u64, json: *const u8, len: usize)
         -> *mut c_void;
+        pub(super) fn noctis_ui_palette_view(view: u64, json: *const u8, len: usize)
+        -> *mut c_void;
         pub(super) fn noctis_ui_update(host: *mut c_void, json: *const u8, len: usize);
         #[cfg(test)]
         pub(super) fn noctis_ui_ping(view: u64, json: *const u8, len: usize);
@@ -364,6 +366,15 @@ pub(crate) fn make_new_tab_view(
 ) -> Option<SwiftView> {
     let id = register_view(CommandOwner::nowhere(), handler);
     make_view(id, snapshot, ffi::noctis_ui_new_tab_view)
+}
+
+/// The command palette's content; its actions go to `handler`.
+pub(crate) fn make_palette_view(
+    snapshot: &contract::PaletteSnapshot,
+    handler: impl Fn(Action) + 'static,
+) -> Option<SwiftView> {
+    let id = register_view(CommandOwner::nowhere(), handler);
+    make_view(id, snapshot, ffi::noctis_ui_palette_view)
 }
 
 /// Makes the window of a confirmation sheet, which answers `sheet.request` through `view`.

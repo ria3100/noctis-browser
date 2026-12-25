@@ -624,9 +624,37 @@ contract! {
         extensions: ExtensionsSnapshot,
         site_permissions: SitePermissionsSnapshot,
     }
+
+    /// One result of the command palette. `id` is new for every list of results.
+    struct PaletteRow {
+        id: u64,
+        symbol: String,
+        title: String,
+        detail: String,
+    }
+
+    struct PaletteSnapshot {
+        /// Changes with every list of results, so an action names the list it was made from.
+        generation: u64,
+        /// The text the results are for.
+        query: String,
+        /// The field's icon, which shows the scope.
+        symbol: String,
+        rows: Vec<PaletteRow>,
+        /// Whether a result opens a page, so the modifiers for opening are shown.
+        opens_pages: bool,
+    }
     }
 
     enums {
+    enum PaletteAction {
+        Query { text: String },
+        /// Runs the row `row` of list `generation`, or, with no row, the first result for
+        /// `query`, typed since the shown list was made.
+        Run { generation: u64, row: Option<u64>, query: String, shift: bool, option: bool, command: bool },
+        Close,
+    }
+
     /// What a menu item, button or palette row asks a window to do. Targets are named by ID,
     /// never by their position in a list, which may change before the command runs.
     /// A control of a sheet's form, in order.
@@ -901,6 +929,8 @@ contract! {
         Library { action: LibraryAction },
         /// An action of a new tab page.
         NewTab { action: NewTabAction },
+        /// An action of the command palette.
+        Palette { action: PaletteAction },
         Run { command: Command },
         /// The answer to a request: the chosen button, and a value for each item of its form
         /// (a field's text, a choice's index, "1" or "0" for a checkbox, "" for a heading).
