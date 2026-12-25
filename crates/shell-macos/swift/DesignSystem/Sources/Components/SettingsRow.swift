@@ -2,6 +2,7 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
+import AppKit
 import SwiftUI
 
 /// A form row: the setting's name (and a short description when it adds something) on the leading
@@ -9,8 +10,8 @@ import SwiftUI
 /// the name. VoiceOver reads the name as the control's label.
 /// Rows have no hover fill; they are not clickable themselves.
 /// With `revealsControl` (a row of a list, such as a site with its Reset), the control shows only
-/// while the pointer is over the row or focus is in it; hidden, it is only transparent, so the
-/// keyboard and VoiceOver still reach it.
+/// while the pointer is over the row or focus is in it. A transparent control drops out of the
+/// accessibility tree, so with VoiceOver or Full Keyboard Access on it always shows.
 public struct SettingsRow<Control: View>: View {
     let title: String
     let description: String?
@@ -19,6 +20,8 @@ public struct SettingsRow<Control: View>: View {
     let control: Control
     @State private var hovering = false
     @FocusState private var focused: Bool
+    @Environment(\.accessibilityVoiceOverEnabled) private var voiceOver
+    @Environment(\.showsAllControls) private var showsAllControls
 
     public init(_ title: String, description: String? = nil, help: Help? = nil, revealsControl: Bool = false, @ViewBuilder control: () -> Control) {
         self.title = title
@@ -32,8 +35,8 @@ public struct SettingsRow<Control: View>: View {
         LabeledContent {
             control
                 .focused($focused)
-                .opacity(!revealsControl || hovering || focused ? 1 : 0)
-                .animation(.hover, value: hovering || focused)
+                .opacity(controlShown ? 1 : 0)
+                .animation(.hover, value: controlShown)
         } label: {
             VStack(alignment: .leading, spacing: Spacing.tight) {
                 HStack(alignment: .firstTextBaseline, spacing: Spacing.small) {
@@ -53,6 +56,11 @@ public struct SettingsRow<Control: View>: View {
         }
         .labeledContentStyle(SettingsRowStyle())
         .onHover { hovering = $0 }
+    }
+
+    private var controlShown: Bool {
+        !revealsControl || hovering || focused || voiceOver || showsAllControls
+            || NSApplication.shared.isFullKeyboardAccessEnabled
     }
 }
 

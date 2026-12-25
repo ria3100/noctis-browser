@@ -220,8 +220,11 @@ private struct SampleText: View {
 /// changing the system's settings, for screenshots of a running app.
 public struct AccessibilityPreview: Sendable {
     let settings: GallerySettings
+    /// As with VoiceOver or Full Keyboard Access on: controls that show on hover always show.
+    let showsAllControls: Bool
 
-    /// Reads a comma-separated list of `contrast`, `opaque` and `still`; nil when empty.
+    /// Reads a comma-separated list of `contrast`, `opaque`, `still` and `voiceover`; nil when
+    /// empty.
     public init?(_ list: String?) {
         let parts = Set((list ?? "").split(separator: ",").map { $0.trimmingCharacters(in: .whitespaces) })
         guard !parts.isEmpty else { return nil }
@@ -230,6 +233,7 @@ public struct AccessibilityPreview: Sendable {
             reduceTransparency: parts.contains("opaque"),
             reduceMotion: parts.contains("still")
         )
+        showsAllControls = parts.contains("voiceover")
     }
 }
 
@@ -240,8 +244,14 @@ extension View {
             environment(\._colorSchemeContrast, preview.settings.increaseContrast ? .increased : .standard)
                 .environment(\._accessibilityReduceTransparency, preview.settings.reduceTransparency)
                 .environment(\._accessibilityReduceMotion, preview.settings.reduceMotion)
+                .environment(\.showsAllControls, preview.showsAllControls)
         } else {
             self
         }
     }
+}
+
+extension EnvironmentValues {
+    /// Set by `accessibilityPreview` to show controls as VoiceOver or Full Keyboard Access would.
+    @Entry var showsAllControls = false
 }
