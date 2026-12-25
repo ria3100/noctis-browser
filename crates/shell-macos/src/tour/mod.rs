@@ -427,16 +427,22 @@ impl TourController {
         window.setContentView(Some(&root));
         let _ = self.ivars().window.set(window.clone());
 
-        if crate::swift_ui::enabled() && self.build_swift(&root) {
-            detect_agents();
-            self.show_step(debug_first_step());
-            window.center();
-            window.makeKeyAndOrderFront(None);
-            window.makeFirstResponder(Some(&root));
-            NSApplication::sharedApplication(mtm).activate();
-            return;
+        if !(crate::swift_ui::enabled() && self.build_swift(&root)) {
+            self.build_views(&root);
         }
-        self.make_dots(&root);
+        detect_agents();
+
+        self.show_step(debug_first_step());
+        window.center();
+        window.makeKeyAndOrderFront(None);
+        window.makeFirstResponder(Some(&root));
+        NSApplication::sharedApplication(mtm).activate();
+    }
+
+    /// The pages, step dots and bar as AppKit views.
+    fn build_views(&self, root: &NSView) {
+        let mtm = self.mtm();
+        self.make_dots(root);
         let page_frame = NSRect::new(
             NSPoint::new(0.0, TOP_HEIGHT),
             NSSize::new(WINDOW_WIDTH, WINDOW_HEIGHT - TOP_HEIGHT - BOTTOM_HEIGHT),
@@ -452,14 +458,7 @@ impl TourController {
             })
             .collect();
         self.ivars().pages.replace(pages);
-        self.make_bar(&root);
-        detect_agents();
-
-        self.show_step(debug_first_step());
-        window.center();
-        window.makeKeyAndOrderFront(None);
-        window.makeFirstResponder(Some(&root));
-        NSApplication::sharedApplication(mtm).activate();
+        self.make_bar(root);
     }
 
     fn fill_page(&self, step: Step, page: &NSView) {
