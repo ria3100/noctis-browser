@@ -70,6 +70,7 @@ The system font only; monospaced only for code (`codeText()`). Set text apart by
 | `tile` / `tileIcon` | 120 / 56: a shortcut tile's width and its icon square |
 | `helpText` | 260: the text of a help popover |
 | `formField` | 240: a field in a form row |
+| `choiceCell` | 150: the narrowest cell of a `ChoiceGrid` |
 | `sidebar` | 240: a sidebar, or a list of categories beside content |
 | `searchWidth` | 640: the column of a screen built around one search |
 | `formWidth` | 720: the widest a form grows, centered in wider space |
@@ -119,6 +120,7 @@ Every part has these states, each visible without color: normal; hover; pressed;
 | `SearchField` | searching a list as you type | `.large` for a screen built around one search; it searches on Return. `onCommand` sees keys first (arrows through results, Esc on an empty field to leave); `onMake` hands over the field to focus it |
 | `TextInput` | the base of fields, for fields a part draws itself | AppKit's field editor, so input methods, undo and services behave as in any Mac field; Return, Esc and arrows reach `onCommand` only when no text is being composed |
 | `Badge` | a count or a status beside something | status badges add a symbol in the status color |
+| `ChoiceGrid` | many choices for one item (a site's permissions) | a captioned control per choice under a form row; cells at least `choiceCell` wide wrap onto more lines when narrow, so every choice stays in reach without scrolling sideways |
 | `FormTitle`, `Card`, `SectionHeader`, `FormSection`, `SettingsRow` | settings and other forms | a page title, then headings each over a card of rows with lines between them; the title, headings and row text start at `formInset`; a heading for an installed item (an extension) shows its icon `Sizing.icon` before the name |
 | `FormLinkRow` | a row in a form card that opens something (a search result, a sub-page) | title, detail and a chevron; its text starts where `SettingsRow` text does |
 | `Toggle(…).formSwitch()` | an on/off setting in a form row | the track is `Fill.on` when on and `Fill.selected` when off, in the key window or not, so on reads at a glance without the accent; VoiceOver gets a standard switch; the row gives its name |

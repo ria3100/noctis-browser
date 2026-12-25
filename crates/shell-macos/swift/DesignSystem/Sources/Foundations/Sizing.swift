@@ -35,6 +35,8 @@ public enum Sizing {
     public static let helpText: CGFloat = 260
     /// A field in a form row.
     public static let formField: CGFloat = 240
+    /// The narrowest cell of a `ChoiceGrid`; cells wrap onto more lines below it.
+    public static let choiceCell: CGFloat = 150
     /// A sidebar, or a list of categories beside a screen's content.
     public static let sidebar: CGFloat = 240
     /// The widest a form grows; it is centered in wider space.

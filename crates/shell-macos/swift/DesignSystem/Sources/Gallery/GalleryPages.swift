@@ -325,6 +325,20 @@ private struct FormsPage: View {
                     FormLinkRow("Put unused tabs to sleep", detail: "Behavior") {}
                     FormLinkRow("Open the agent", detail: "New Tab") {}
                 }
+                FormSection("Sites") {
+                    VStack(spacing: 0) {
+                        SettingsRow("https://example.com", description: "Last used 25 Dec 2026") {
+                            Button("Remove") {}.buttonStyle(.normal)
+                        }
+                        ChoiceGrid(GalleryChoice.all, caption: \.name) { choice in
+                            Picker(choice.name, selection: .constant(choice.id % 3)) {
+                                Text("Ask").tag(0)
+                                Text("Allow").tag(1)
+                                Text("Don’t Allow").tag(2)
+                            }
+                        }
+                    }
+                }
                 FormSection("An Installed Item  1.2", description: "Its own description, under a heading with its icon.", icon: Image(systemName: "puzzlepiece.extension")) {
                     SettingsRow("Source", description: "Added from a file") {
                         Button("Remove…") {}.buttonStyle(.destructive)
@@ -411,4 +425,11 @@ private struct GallerySampleRow: Identifiable {
     var id: String { title }
 
     static let samples = (1...10).map { GallerySampleRow(title: "Suggestion \($0)", detail: "example.com") }
+}
+
+private struct GalleryChoice: Identifiable {
+    let id: Int
+    let name: String
+    static let all = ["Notifications", "Camera", "Microphone", "Location", "Agent actions (Space)", "Pop-ups", "Insecure HTTP"]
+        .enumerated().map { GalleryChoice(id: $0, name: $1) }
 }
