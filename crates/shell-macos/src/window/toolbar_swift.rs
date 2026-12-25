@@ -10,8 +10,7 @@ use std::cell::{Cell, OnceCell, RefCell};
 
 use objc2::rc::{Retained, Weak};
 use objc2::{DefinedClass, MainThreadOnly, define_class, msg_send, sel};
-use objc2_app_kit::NSResponder;
-use objc2_app_kit::{NSMenu, NSTextField, NSToolbarItem, NSView};
+use objc2_app_kit::{NSLayoutConstraint, NSMenu, NSResponder, NSTextField, NSToolbarItem, NSView};
 use objc2_foundation::{NSObject, NSPoint, NSRect, NSSize, NSString};
 
 use super::address_bar::TranslateButton;
@@ -47,18 +46,47 @@ const EXTENSION_PREFIX: &str = "extension:";
 
 const SECURITY_ID: &str = "security";
 
+/// Prefix of a Split View pane button's ID; the rest is its tag (`split_pane_navigation`).
+const PANE_PREFIX: &str = "split:";
+
 /// One toolbar item's row of buttons, and what it shows.
 struct ToolbarRow {
     view: SwiftView,
     shown: RefCell<ToolbarButtons>,
+    /// The row's width; the toolbar does not follow the view's own size when buttons hide.
+    width: Retained<NSLayoutConstraint>,
 }
 
 impl ToolbarRow {
     fn update(&self, row: ToolbarButtons) {
         if *self.shown.borrow() != row {
             self.view.update(&row);
+            self.width.setConstant(row_width(&row));
             *self.shown.borrow_mut() = row;
         }
+    }
+}
+
+/// The width of `row`'s shown buttons and the spaces between them, as Swift lays them out.
+fn row_width(row: &ToolbarButtons) -> f64 {
+    let shown: Vec<&ToolbarButton> = row.buttons.iter().filter(|b| !b.hidden).collect();
+    let spaces: f64 = shown
+        .iter()
+        .take(shown.len().saturating_sub(1))
+        .map(|b| b.space_after.unwrap_or(row.spacing))
+        .sum();
+    #[expect(clippy::cast_precision_loss, reason = "a handful of buttons")]
+    let buttons = shown.len() as f64 * BUTTON_SIDE;
+    buttons + spaces
+}
+
+/// A Split View pane's back, forward and reload buttons.
+pub(crate) struct PaneRow(ToolbarRow);
+
+impl PaneRow {
+    /// Syncs pane `side`'s buttons with its page.
+    pub(super) fn refresh(&self, side: usize, web_view: &objc2_web_kit::WKWebView) {
+        self.0.update(pane_row(side, Some(web_view)));
     }
 }
 
@@ -172,9 +200,15 @@ impl WindowController {
                 }
             }
         })?;
+        let width = view
+            .view
+            .widthAnchor()
+            .constraintEqualToConstant(row_width(&row));
+        width.setActive(true);
         Some(ToolbarRow {
             view,
             shown: RefCell::new(row),
+            width,
         })
     }
 
@@ -438,6 +472,14 @@ impl WindowController {
         })
     }
 
+    /// The back, forward and reload buttons of Split View pane `side` (0 left, 1 right); None
+    /// without `NOCTIS_SWIFT_UI=1`.
+    pub(super) fn make_swift_pane_row(&self, side: usize) -> Option<(Retained<NSView>, PaneRow)> {
+        self.toolbar_swift()?;
+        let row = self.make_toolbar_row(pane_row(side, None))?;
+        Some((row.view.view.clone(), PaneRow(row)))
+    }
+
     /// An anchor view over `width` points from `x` in `host` (top-left origin).
     fn toolbar_anchor(&self, host: &NSView, x: f64, width: f64) -> Retained<NSView> {
         let anchor = self.ivars().toolbar_swift.anchor.get_or_init(|| {
@@ -499,9 +541,49 @@ impl WindowController {
             other => {
                 if let Some(extension) = other.strip_prefix(EXTENSION_PREFIX) {
                     self.perform_extension_action(extension);
+                } else if let Some(tag) = other
+                    .strip_prefix(PANE_PREFIX)
+                    .and_then(|tag| tag.parse().ok())
+                {
+                    self.split_pane_navigation(tag);
                 }
             }
         }
+    }
+}
+
+/// Pane `side`'s buttons; their tags are `side × 3 + (back 0, forward 1, reload 2)`.
+fn pane_row(side: usize, web_view: Option<&objc2_web_kit::WKWebView>) -> ToolbarButtons {
+    use crate::cocoa::WebViewExt;
+    let back = web_view.is_some_and(WebViewExt::can_go_back);
+    let forward = web_view.is_some_and(WebViewExt::can_go_forward);
+    let (reload_symbol, reload_label) = if web_view.is_some_and(WebViewExt::is_loading) {
+        ("xmark", tr!("window-stop-loading"))
+    } else {
+        ("arrow.clockwise", tr!("window-reload"))
+    };
+    let buttons = [
+        ("chevron.left", tr!("window-back"), back),
+        ("chevron.right", tr!("window-forward"), forward),
+        (reload_symbol, reload_label, true),
+    ]
+    .into_iter()
+    .enumerate()
+    .map(|(index, (symbol, label, enabled))| ToolbarButton {
+        id: format!("{PANE_PREFIX}{}", side * 3 + index),
+        symbol: Some(symbol.to_owned()),
+        icon: None,
+        tooltip: label.clone(),
+        label,
+        enabled,
+        on: false,
+        hidden: false,
+        space_after: None,
+    })
+    .collect();
+    ToolbarButtons {
+        buttons,
+        spacing: NAVIGATION_SPACING,
     }
 }
 

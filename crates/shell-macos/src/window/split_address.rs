@@ -106,10 +106,17 @@ pub(crate) struct AddressHolder {
 }
 
 struct PaneButtons {
-    stack: Retained<NSStackView>,
-    back: Retained<IconButton>,
-    forward: Retained<IconButton>,
-    reload: Retained<IconButton>,
+    stack: Retained<NSView>,
+    kind: PaneKind,
+}
+
+enum PaneKind {
+    AppKit {
+        back: Retained<IconButton>,
+        forward: Retained<IconButton>,
+        reload: Retained<IconButton>,
+    },
+    Swift(super::toolbar_swift::PaneRow),
 }
 
 /// Button tags are `side (0 or 1) × 3 + action`.
@@ -202,6 +209,13 @@ impl WindowController {
     }
 
     fn make_pane_buttons(&self, side: usize) -> PaneButtons {
+        if let Some((stack, row)) = self.make_swift_pane_row(side) {
+            stack.setHidden(true);
+            return PaneButtons {
+                stack,
+                kind: PaneKind::Swift(row),
+            };
+        }
         let mtm = self.mtm();
         let button = |action: PaneAction, id: &str, symbol: &str, label: &str| {
             let image = toolbar_symbol(symbol, label);
@@ -240,10 +254,12 @@ impl WindowController {
         stack.setTranslatesAutoresizingMaskIntoConstraints(false);
         stack.setHidden(true);
         PaneButtons {
-            stack,
-            back,
-            forward,
-            reload,
+            stack: Retained::into_super(stack),
+            kind: PaneKind::AppKit {
+                back,
+                forward,
+                reload,
+            },
         }
     }
 
@@ -290,16 +306,26 @@ impl WindowController {
             let Some(web_view) = self.split_side_web_view(side) else {
                 continue;
             };
-            pane.back.setEnabled(web_view.can_go_back());
-            pane.forward.setEnabled(web_view.can_go_forward());
+            let PaneKind::AppKit {
+                back,
+                forward,
+                reload,
+            } = &pane.kind
+            else {
+                if let PaneKind::Swift(row) = &pane.kind {
+                    row.refresh(side, &web_view);
+                }
+                continue;
+            };
+            back.setEnabled(web_view.can_go_back());
+            forward.setEnabled(web_view.can_go_forward());
             let (symbol, label) = if web_view.is_loading() {
                 ("xmark", tr!("window-stop-loading"))
             } else {
                 ("arrow.clockwise", tr!("window-reload"))
             };
-            pane.reload
-                .setImage(toolbar_symbol(symbol, &label).as_deref());
-            pane.reload.setToolTip(Some(&NSString::from_str(&label)));
+            reload.setImage(toolbar_symbol(symbol, &label).as_deref());
+            reload.setToolTip(Some(&NSString::from_str(&label)));
         }
     }
 

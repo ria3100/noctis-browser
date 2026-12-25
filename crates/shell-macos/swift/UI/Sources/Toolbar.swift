@@ -96,6 +96,8 @@ struct ToolbarView: View {
         }
         .frame(height: ToolbarLayout.height)
         .fixedSize()
+        // Rust sizes the row; the buttons start at its leading edge.
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 }
 
