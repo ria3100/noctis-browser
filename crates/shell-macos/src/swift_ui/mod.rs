@@ -36,6 +36,9 @@ use objc2_app_kit::NSView;
 use objc2_core_foundation::{CFRunLoop, kCFRunLoopCommonModes};
 
 pub(crate) use contract::Action;
+use contract::Command;
+
+use crate::window::WindowController;
 
 const ENABLE_ENV: &str = "NOCTIS_SWIFT_UI";
 
@@ -64,11 +67,35 @@ struct Pending {
 
 type Handler = Rc<dyn Fn(Action)>;
 
+/// Where a view's `Action::Run` commands go: the window that holds the view, held weakly, so a
+/// command queued before the window closed, or while another window came to the front, runs in
+/// that window or not at all.
+#[derive(Clone)]
+pub(crate) struct CommandOwner(Rc<dyn Fn(Command)>);
+
+impl CommandOwner {
+    pub(crate) fn window(window: &WindowController) -> Self {
+        let window = objc2::rc::Weak::from(window);
+        Self(Rc::new(move |command| {
+            if let Some(window) = window.load() {
+                window.perform(command);
+            }
+        }))
+    }
+
+    /// For tests: commands go to `run`.
+    #[cfg(test)]
+    fn new(run: impl Fn(Command) + 'static) -> Self {
+        Self(Rc::new(run))
+    }
+}
+
 thread_local! {
     static NEXT_ID: Cell<u64> = const { Cell::new(1) };
     static QUEUE: RefCell<VecDeque<Queued>> = const { RefCell::new(VecDeque::new()) };
     static DRAIN_SCHEDULED: Cell<bool> = const { Cell::new(false) };
     static HANDLERS: RefCell<HashMap<ViewId, Handler>> = RefCell::new(HashMap::new());
+    static OWNERS: RefCell<HashMap<ViewId, CommandOwner>> = RefCell::new(HashMap::new());
     static REQUESTS: RefCell<HashMap<u64, Pending>> = RefCell::new(HashMap::new());
     static PINGS: Cell<u64> = const { Cell::new(0) };
 }
@@ -81,10 +108,12 @@ fn next_id() -> u64 {
     })
 }
 
-/// Registers the handler for a new view's actions.
-pub(crate) fn register_view(handler: impl Fn(Action) + 'static) -> ViewId {
+/// Registers a new view held by `owner`, which runs its commands, and the handler for its other
+/// actions.
+pub(crate) fn register_view(owner: CommandOwner, handler: impl Fn(Action) + 'static) -> ViewId {
     let id = ViewId(next_id());
     HANDLERS.with_borrow_mut(|handlers| handlers.insert(id, Rc::new(handler)));
+    OWNERS.with_borrow_mut(|owners| owners.insert(id, owner));
     id
 }
 
@@ -195,6 +224,12 @@ fn handle(item: Queued) {
             answer(request, Some(view), Some(choice));
         }
         Queued::Action(_, Action::Ping { .. }) => PINGS.set(PINGS.get() + 1),
+        Queued::Action(view, Action::Run { command }) => {
+            let owner = OWNERS.with_borrow(|owners| owners.get(&view).cloned());
+            if let Some(owner) = owner {
+                (owner.0)(command);
+            }
+        }
         Queued::Action(view, action) => {
             let handler = HANDLERS.with_borrow(|handlers| handlers.get(&view).cloned());
             if let Some(handler) = handler {
@@ -203,6 +238,7 @@ fn handle(item: Queued) {
         }
         Queued::Closed(view) => {
             HANDLERS.with_borrow_mut(|handlers| handlers.remove(&view));
+            OWNERS.with_borrow_mut(|owners| owners.remove(&view));
             let denied: Vec<u64> = REQUESTS.with_borrow(|requests| {
                 requests
                     .iter()
@@ -393,6 +429,52 @@ mod tests {
     use super::*;
     use std::time::Instant;
 
+    fn test_owner() -> CommandOwner {
+        CommandOwner::new(|_| {})
+    }
+
+    /// A command runs in the window that holds the view, never another one, and not at all once
+    /// that window is gone.
+    #[test]
+    fn commands_run_in_the_views_window_or_not_at_all() {
+        let window = Rc::new(());
+        let weak = Rc::downgrade(&window);
+        let ran = Rc::new(RefCell::new(Vec::new()));
+        let log = ran.clone();
+        let owner = CommandOwner::new(move |command| {
+            if weak.upgrade().is_some() {
+                log.borrow_mut().push(command);
+            }
+        });
+        let handled = Rc::new(Cell::new(0));
+        let count = handled.clone();
+        let view = register_view(owner, move |_| count.set(count.get() + 1));
+        let command = Command::ResetSiteZoom {
+            host: "example.com".into(),
+        };
+        queue_from_swift(
+            view,
+            &Action::Run {
+                command: command.clone(),
+            },
+        );
+        drain();
+        assert_eq!(*ran.borrow(), vec![command.clone()]);
+        assert_eq!(
+            handled.get(),
+            0,
+            "a command reached the view's action handler"
+        );
+        queue_from_swift(view, &Action::Run { command });
+        drop(window);
+        drain();
+        assert_eq!(
+            ran.borrow().len(),
+            1,
+            "a command ran after its window closed"
+        );
+    }
+
     fn queue_from_swift(view: ViewId, action: &Action) {
         let json = serde_json::to_vec(action).unwrap();
         // SAFETY: `json` is readable for its length.
@@ -404,7 +486,7 @@ mod tests {
     fn actions_wait_for_borrows_to_end() {
         let state = Rc::new(RefCell::new(0));
         let seen = state.clone();
-        let view = register_view(move |action| {
+        let view = register_view(test_owner(), move |action| {
             if let Action::SetCloseWindowShortcut { on } = action {
                 *seen.borrow_mut() = i32::from(on) + 1;
             }
@@ -421,7 +503,7 @@ mod tests {
 
     #[test]
     fn requests_are_answered_once() {
-        let view = register_view(|_| {});
+        let view = register_view(test_owner(), |_| {});
         let answers = Rc::new(RefCell::new(Vec::new()));
         let log = answers.clone();
         let request = ask(view, move |choice| log.borrow_mut().push(choice));
@@ -434,8 +516,8 @@ mod tests {
 
     #[test]
     fn closing_a_view_denies_its_requests() {
-        let view = register_view(|_| {});
-        let other = register_view(|_| {});
+        let view = register_view(test_owner(), |_| {});
+        let other = register_view(test_owner(), |_| {});
         let answers = Rc::new(RefCell::new(Vec::new()));
         let log = answers.clone();
         ask(view, move |choice| log.borrow_mut().push(("view", choice)));
@@ -459,8 +541,8 @@ mod tests {
 
     #[test]
     fn answers_come_only_from_the_asking_view() {
-        let view = register_view(|_| {});
-        let other = register_view(|_| {});
+        let view = register_view(test_owner(), |_| {});
+        let other = register_view(test_owner(), |_| {});
         let answers = Rc::new(RefCell::new(Vec::new()));
         let log = answers.clone();
         let request = ask(view, move |choice| log.borrow_mut().push(choice));
@@ -478,7 +560,7 @@ mod tests {
     fn rust_closes_views_and_withdraws_requests() {
         let ran = Rc::new(Cell::new(0));
         let count = ran.clone();
-        let view = register_view(move |_| count.set(count.get() + 1));
+        let view = register_view(test_owner(), move |_| count.set(count.get() + 1));
         let answers = Rc::new(RefCell::new(Vec::new()));
         let log = answers.clone();
         let withdrawn = ask(view, move |choice| {
@@ -542,7 +624,7 @@ mod tests {
         let seen = log.clone();
         let view = Rc::new(Cell::new(None));
         let me = view.clone();
-        let id = register_view(move |action| {
+        let id = register_view(test_owner(), move |action| {
             let Action::SetLanguage { code: Some(code) } = action else {
                 return;
             };
@@ -608,7 +690,7 @@ mod tests {
         }
         let log = Rc::new(RefCell::new(Vec::new()));
         let seen = log.clone();
-        let id = register_view(move |action| match action {
+        let id = register_view(test_owner(), move |action| match action {
             Action::ShowTour => {
                 seen.borrow_mut().push("open");
                 run(0.2);
@@ -625,12 +707,12 @@ mod tests {
 
     #[test]
     fn a_panicking_action_is_contained() {
-        let view = register_view(|action| {
+        let view = register_view(test_owner(), |action| {
             assert!(action != Action::ShowTour, "deliberate test panic");
         });
         let after = Rc::new(Cell::new(false));
         let flag = after.clone();
-        let next = register_view(move |_| flag.set(true));
+        let next = register_view(test_owner(), move |_| flag.set(true));
         queue_from_swift(view, &Action::ShowTour);
         queue_from_swift(next, &Action::Restart);
         drain();

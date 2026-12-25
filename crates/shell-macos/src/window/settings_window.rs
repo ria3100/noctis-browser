@@ -756,7 +756,10 @@ impl WindowController {
         ui.swift_pane.replace(None);
         if pane == Pane::General
             && crate::swift_ui::enabled()
-            && let Some(swift) = crate::swift_ui::general::make(self.mtm())
+            && let Some(swift) = crate::swift_ui::general::make(
+                self.mtm(),
+                crate::swift_ui::CommandOwner::window(self),
+            )
         {
             Self::add_settings_card(&stack, &swift.view);
             ui.swift_pane.replace(Some(swift));

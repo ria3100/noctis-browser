@@ -231,7 +231,7 @@ impl WindowController {
     }
 
     pub(crate) fn edit_agent_prompt(&self, id: &str) {
-        let Some(current) = agent_prompts::prompts().into_iter().find(|p| p.id == id) else {
+        let Some(current) = agent_prompts::find(id) else {
             return;
         };
         let (title, confirm) = (tr!("agent-prompts-edit-title"), tr!("agent-prompts-save"));
@@ -252,7 +252,7 @@ impl WindowController {
 
     /// Asks before deleting prompt `id`; Cancel is the default.
     pub(crate) fn confirm_delete_agent_prompt(&self, id: &str) {
-        let Some(prompt) = agent_prompts::prompts().into_iter().find(|p| p.id == id) else {
+        let Some(prompt) = agent_prompts::find(id) else {
             return;
         };
         let id = prompt.id;

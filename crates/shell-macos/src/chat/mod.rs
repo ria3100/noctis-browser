@@ -899,7 +899,8 @@ impl ChatPanel {
         }
     }
 
-    /// A quick prompt button (index) or the gear (`settings`) was clicked in the conversation view.
+    /// A quick prompt button (its prompt's ID) or the gear (`settings`) was clicked in the
+    /// conversation view.
     fn quick_prompt_link(&self, value: &str) {
         let Some(controller) = controller_for_view(self.view()) else {
             return;
@@ -909,10 +910,13 @@ impl ChatPanel {
                 .open_settings_at(crate::window::settings_window::Pane::Agent, Some("prompts"));
             return;
         }
-        let Some(index) = value.parse::<usize>().ok() else {
+        let Some(id) = NSString::from_str(value)
+            .stringByRemovingPercentEncoding()
+            .map(|id| id.to_string())
+        else {
             return;
         };
-        let Some(prompt) = crate::agent_prompts::prompts().get(index).cloned() else {
+        let Some(prompt) = crate::agent_prompts::find(&id) else {
             return;
         };
         if controller.is_private() {
@@ -949,10 +953,7 @@ impl ChatPanel {
     }
 
     fn send_quick_prompt(&self, id: &str, keys: &[u64]) {
-        let Some(prompt) = crate::agent_prompts::prompts()
-            .into_iter()
-            .find(|p| p.id == id)
-        else {
+        let Some(prompt) = crate::agent_prompts::find(id) else {
             return;
         };
         let Some(space) = self.prompt_space() else {
@@ -1308,7 +1309,7 @@ impl ChatPanel {
             json!(
                 crate::agent_prompts::prompts()
                     .into_iter()
-                    .map(|p| p.name)
+                    .map(|p| json!({ "id": p.id, "name": p.name }))
                     .collect::<Vec<_>>()
             )
         };

@@ -29,8 +29,8 @@ pub(crate) fn snapshot() -> GeneralSnapshot {
 }
 
 /// Makes the pane's view. Its actions run after the current event, never inside a Rust borrow.
-pub(crate) fn make(mtm: MainThreadMarker) -> Option<SwiftView> {
-    let id = register_view(move |action| perform(mtm, action));
+pub(crate) fn make(mtm: MainThreadMarker, owner: super::CommandOwner) -> Option<SwiftView> {
+    let id = register_view(owner, move |action| perform(mtm, action));
     make_view(id, &snapshot(), ffi::noctis_ui_general_view)
 }
 
@@ -52,12 +52,8 @@ fn perform(mtm: MainThreadMarker, action: Action) {
             settings::set_close_window_shortcut_enabled(on);
         }
         Action::ShowTour => crate::tour::show(mtm, crate::tour::Launch::Later),
-        Action::Run { command } => {
-            if let Some(controller) = crate::window::front_controller() {
-                controller.perform(command);
-            }
-        }
-        Action::Answer { .. } | Action::Ping { .. } => {}
+        // The bridge runs commands in the view's window and answers requests itself.
+        Action::Run { .. } | Action::Answer { .. } | Action::Ping { .. } => {}
     }
 }
 

@@ -84,16 +84,38 @@ fn client(key: &str) -> Option<Client> {
     Client::ALL.into_iter().find(|c| client_key(*c) == key)
 }
 
+/// Whether `command` may run in a private window. Settings are shared by all windows; what
+/// starts agents or terminals, or reads the user's spaces, is not available there.
+fn allowed_in_private(command: &Command) -> bool {
+    match command {
+        Command::CloseTerminal { .. }
+        | Command::ReopenClosedTerminal { .. }
+        | Command::RunRecipe { .. } => false,
+        Command::EditRecipe { .. }
+        | Command::DeleteRecipe { .. }
+        | Command::EditQuickPrompt { .. }
+        | Command::DeleteQuickPrompt { .. }
+        | Command::MoveQuickPrompt { .. }
+        | Command::RegisterAgentClient { .. }
+        | Command::UnregisterAgentClient { .. }
+        | Command::ShowAgentClientContent { .. }
+        | Command::RevealAgentClientConfig { .. }
+        | Command::RevokeAgentClient { .. }
+        | Command::ResetSiteZoom { .. } => true,
+    }
+}
+
 impl WindowController {
+    /// The one entry for commands from menus, buttons, the palette and Swift screens; does
+    /// nothing when `command_enabled` says no.
     pub(crate) fn perform(&self, command: Command) {
+        if !self.command_enabled(&command) {
+            return;
+        }
         match command {
             Command::CloseTerminal { terminal } => self.close_terminal_by_id(terminal),
             Command::ReopenClosedTerminal { closed } => self.reopen_closed_terminal(closed),
-            Command::RunRecipe { recipe } => {
-                if !self.is_private() {
-                    self.run_recipe(&recipe);
-                }
-            }
+            Command::RunRecipe { recipe } => self.run_recipe(&recipe),
             Command::EditRecipe { recipe } => self.edit_recipe(&recipe),
             Command::DeleteRecipe { recipe } => self.confirm_delete_recipe(&recipe),
             Command::EditQuickPrompt { prompt } => self.edit_agent_prompt(&prompt),
@@ -128,18 +150,46 @@ impl WindowController {
         }
     }
 
-    /// Whether a menu item for `command` is enabled.
+    /// Whether `command` can run in this window; menu items for it are enabled only then.
     pub(crate) fn command_enabled(&self, command: &Command) -> bool {
-        match command {
-            Command::RunRecipe { .. } | Command::ReopenClosedTerminal { .. } => !self.is_private(),
-            _ => true,
-        }
+        !self.is_private() || allowed_in_private(command)
     }
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{Client, Command, client, client_key};
+    use super::{Client, Command, allowed_in_private, client, client_key};
+
+    #[test]
+    fn private_windows_allow_settings_but_not_agents_or_terminals() {
+        let id = || "x".to_owned();
+        let not_private = [
+            Command::CloseTerminal { terminal: 1 },
+            Command::ReopenClosedTerminal { closed: 1 },
+            Command::RunRecipe { recipe: id() },
+        ];
+        let private = [
+            Command::EditRecipe { recipe: id() },
+            Command::DeleteRecipe { recipe: id() },
+            Command::EditQuickPrompt { prompt: id() },
+            Command::DeleteQuickPrompt { prompt: id() },
+            Command::MoveQuickPrompt {
+                prompt: id(),
+                up: true,
+            },
+            Command::RegisterAgentClient { client: id() },
+            Command::UnregisterAgentClient { client: id() },
+            Command::ShowAgentClientContent { client: id() },
+            Command::RevealAgentClientConfig { client: id() },
+            Command::RevokeAgentClient {
+                client: id(),
+                space: id(),
+            },
+            Command::ResetSiteZoom { host: id() },
+        ];
+        assert!(not_private.iter().all(|c| !allowed_in_private(c)));
+        assert!(private.iter().all(allowed_in_private));
+    }
 
     #[test]
     fn commands_name_their_targets_in_json() {

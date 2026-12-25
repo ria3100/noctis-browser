@@ -192,6 +192,15 @@ pub(crate) fn prompts() -> Vec<QuickPrompt> {
     })
 }
 
+/// Prompt `id` in the current list; `None` once it was deleted.
+pub(crate) fn find(id: &str) -> Option<QuickPrompt> {
+    find_in(prompts(), id)
+}
+
+fn find_in(prompts: Vec<QuickPrompt>, id: &str) -> Option<QuickPrompt> {
+    prompts.into_iter().find(|p| p.id == id)
+}
+
 pub(crate) fn save(prompts: Vec<QuickPrompt>) {
     // SAFETY: Stores an NSString value.
     unsafe {
@@ -225,9 +234,23 @@ pub(crate) fn moved(mut prompts: Vec<QuickPrompt>, id: &str, up: bool) -> Vec<Qu
 #[cfg(test)]
 mod tests {
     use super::{
-        PromptDelivery, PromptTarget, QuickPrompt, default_prompts, format_prompts, moved,
+        PromptDelivery, PromptTarget, QuickPrompt, default_prompts, find_in, format_prompts, moved,
         parse_prompts,
     };
+
+    #[test]
+    fn prompts_are_found_by_id_in_the_current_list_only() {
+        let prompts = default_prompts();
+        let second = prompts[1].clone();
+        assert_eq!(find_in(prompts.clone(), &second.id), Some(second.clone()));
+        let without: Vec<_> = prompts.into_iter().filter(|p| p.id != second.id).collect();
+        assert_eq!(find_in(without, &second.id), None);
+        assert_eq!(
+            find_in(default_prompts(), "1"),
+            None,
+            "a position is not an ID"
+        );
+    }
 
     #[test]
     fn round_trips_prompts() {

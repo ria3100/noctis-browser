@@ -119,15 +119,15 @@ const GEAR_SVG = '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" str
   + '<circle cx="8" cy="8" r="2.2"/><path d="M8 1.5v1.6M8 12.9v1.6M1.5 8h1.6M12.9 8h1.6M3.4 3.4l1.1 1.1M11.5 11.5l1.1 1.1'
   + 'M3.4 12.6l1.1-1.1M11.5 4.5l1.1-1.1"/><circle cx="8" cy="8" r="4.6"/></svg>';
 
-/** Empty-state hint and quick-prompt buttons (omitted when list is null). */
+/** Empty-state hint and quick-prompt buttons, each {id, name} (omitted when list is null). */
 function showEmpty(placeholder, list) {
   emptyText.textContent = placeholder;
   prompts.classList.toggle("on", Array.isArray(list));
   if (!Array.isArray(list)) { prompts.replaceChildren(); return; }
-  const links = list.map((name, i) => {
+  const links = list.map(({ id, name }) => {
     const a = document.createElement("a");
     a.className = "prompt";
-    a.href = `noctis-prompt:${i}`;
+    a.href = `noctis-prompt:${encodeURIComponent(id)}`;
     a.textContent = name;
     a.title = name;
     return a;
