@@ -795,9 +795,7 @@ impl WindowController {
             .new_tab_page_tab
             .replace(blank.as_ref().map(|(id, _)| *id));
         let Some((id, space)) = blank else {
-            if let Some(page) = ivars.new_tab_page.get() {
-                page.view().setHidden(true);
-            }
+            self.set_new_tab_page_shown(false);
             return;
         };
         // Reposition when the Split View side showing the page changes.
@@ -806,7 +804,7 @@ impl WindowController {
         }
         let page = self.new_tab_page();
         page.show_space(space.as_ref(), &self.recent_closed_tabs(space.as_ref()));
-        page.view().setHidden(false);
+        self.set_new_tab_page_shown(true);
     }
 
     /// The newest closed tabs of `space` for the new tab page; none in private windows.
@@ -856,10 +854,7 @@ impl WindowController {
     }
 
     pub(crate) fn new_tab_page_shown(&self) -> bool {
-        self.ivars()
-            .new_tab_page
-            .get()
-            .is_some_and(|page| !page.view().isHidden())
+        self.ivars().state.new_tab_page_shown()
     }
 
     /// Creates the page on first use, above the page area.

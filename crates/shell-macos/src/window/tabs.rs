@@ -796,9 +796,7 @@ impl WindowController {
         if self.active_tab() != Some(id) {
             self.close_settings();
         }
-        if let Some(find_bar) = self.ivars().find_bar.get() {
-            find_bar.view.setHidden(true);
-        }
+        self.set_find_bar_open(false);
         self.hide_suggestions();
         self.close_peek();
         self.show_link_status(None);

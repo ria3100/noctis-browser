@@ -68,6 +68,7 @@ mod spaces;
 mod split;
 mod split_address;
 mod split_sidebar;
+mod state;
 mod tab_activity;
 mod tab_drag;
 pub(crate) mod tab_groups;
@@ -489,6 +490,7 @@ pub(crate) struct Ivars {
     terminal_strip: OnceCell<Retained<objc2_app_kit::NSStackView>>,
     terminals: RefCell<std::collections::HashMap<SpaceId, terminals::Terminals>>,
     find_bar: OnceCell<find_bar::FindBar>,
+    state: state::WindowState,
     approval_bar: OnceCell<approval_bar::ApprovalBar>,
     copy_notice: OnceCell<copy_notice::CopyNotice>,
     /// Incremented per notice so an earlier timer does not hide a later one.
@@ -2941,7 +2943,7 @@ define_class!(
                 return;
             };
             find_bar.glass.refresh_theme();
-            find_bar.view.setHidden(false);
+            self.set_find_bar_open(true);
             window.makeFirstResponder(Some(&find_bar.field));
             select_all_text(&find_bar.field);
         }

@@ -33,7 +33,7 @@ impl WindowController {
         else {
             return;
         };
-        if find_bar.view.isHidden() {
+        if !ivars.state.find_bar_open() {
             return;
         }
         let query = find_bar.field.stringValue();
@@ -165,20 +165,17 @@ impl WindowController {
         };
         find_bar.field.setStringValue(&NSString::from_str(text));
         find_bar.glass.refresh_theme();
-        find_bar.view.setHidden(false);
+        self.set_find_bar_open(true);
         self.find(Direction::Forward, FindMode::NewQuery);
     }
 
     /// Closes the find bar, returning focus to the page.
     pub(crate) fn close_find_bar(&self) {
         let ivars = self.ivars();
-        let Some(find_bar) = ivars.find_bar.get() else {
-            return;
-        };
-        if find_bar.view.isHidden() {
+        if ivars.find_bar.get().is_none() || !ivars.state.find_bar_open() {
             return;
         }
-        find_bar.view.setHidden(true);
+        self.set_find_bar_open(false);
         if let (Some(window), Some(web_view)) = (ivars.window.get(), self.active_web_view()) {
             window.makeFirstResponder(Some(&web_view));
         }
