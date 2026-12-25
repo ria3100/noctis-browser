@@ -8,22 +8,32 @@ import SwiftUI
 /// side, its control at the trailing edge. A longer explanation goes behind a `HelpButton` after
 /// the name. VoiceOver reads the name as the control's label.
 /// Rows have no hover fill; they are not clickable themselves.
+/// With `revealsControl` (a row of a list, such as a site with its Reset), the control shows only
+/// while the pointer is over the row or focus is in it; hidden, it is only transparent, so the
+/// keyboard and VoiceOver still reach it.
 public struct SettingsRow<Control: View>: View {
     let title: String
     let description: String?
     let help: Help?
+    let revealsControl: Bool
     let control: Control
+    @State private var hovering = false
+    @FocusState private var focused: Bool
 
-    public init(_ title: String, description: String? = nil, help: Help? = nil, @ViewBuilder control: () -> Control) {
+    public init(_ title: String, description: String? = nil, help: Help? = nil, revealsControl: Bool = false, @ViewBuilder control: () -> Control) {
         self.title = title
         self.description = description
         self.help = help
+        self.revealsControl = revealsControl
         self.control = control()
     }
 
     public var body: some View {
         LabeledContent {
             control
+                .focused($focused)
+                .opacity(!revealsControl || hovering || focused ? 1 : 0)
+                .animation(.hover, value: hovering || focused)
         } label: {
             VStack(alignment: .leading, spacing: Spacing.tight) {
                 HStack(alignment: .firstTextBaseline, spacing: Spacing.small) {
@@ -42,6 +52,7 @@ public struct SettingsRow<Control: View>: View {
             }
         }
         .labeledContentStyle(SettingsRowStyle())
+        .onHover { hovering = $0 }
     }
 }
 
