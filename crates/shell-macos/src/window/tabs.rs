@@ -735,22 +735,24 @@ impl WindowController {
     /// isn't throttled when hidden, and focus changes in the page don't steal the user's input focus.
     pub(crate) fn set_agent_operating(&self, id: TabId, operating: bool) {
         let active = self.active_tab();
-        let mut tabs = self.ivars().tabs.borrow_mut();
-        let Some(tab) = tabs.iter_mut().find(|t| t.id == id) else {
-            return;
+        let web_view = {
+            let mut tabs = self.ivars().tabs.borrow_mut();
+            let Some(tab) = tabs.iter_mut().find(|t| t.id == id) else {
+                return;
+            };
+            if tab.agent_operated == operating {
+                return;
+            }
+            tab.agent_operated = operating;
+            tab.web_view.clone()
         };
-        if tab.agent_operated == operating {
-            return;
-        }
-        tab.agent_operated = operating;
-        crate::webkit::set_agent_operating(&tab.web_view, operating);
+        crate::webkit::set_agent_operating(&web_view, operating);
         if Some(id) != active {
             if operating {
-                send_to_back(&tab.web_view);
+                send_to_back(&web_view);
             }
-            set_tab_hidden(&tab.web_view, !operating);
+            set_tab_hidden(&web_view, !operating);
         }
-        drop(tabs);
         self.refresh_busy_dots();
     }
 
@@ -805,16 +807,23 @@ impl WindowController {
         if let Some(partner) = partner {
             self.load_pending_tab(partner);
         }
+        let tabs: Vec<_> = self
+            .ivars()
+            .tabs
+            .borrow()
+            .iter()
+            .map(|tab| (tab.id, tab.web_view.clone(), tab.agent_operated))
+            .collect();
         let mut active = None;
-        for tab in self.ivars().tabs.borrow().iter() {
-            let is_active = tab.id == id;
-            let shown = is_active || Some(tab.id) == partner;
+        for (tab, web_view, agent_operated) in tabs {
+            let is_active = tab == id;
+            let shown = is_active || Some(tab) == partner;
             // Agent-operated tabs would be throttled if hidden, so keep them layered under the active tab.
-            set_tab_hidden(&tab.web_view, !shown && !tab.agent_operated);
+            set_tab_hidden(&web_view, !shown && !agent_operated);
             if is_active {
-                active = Some(tab.web_view.clone());
-            } else if tab.agent_operated {
-                send_to_back(&tab.web_view);
+                active = Some(web_view);
+            } else if agent_operated {
+                send_to_back(&web_view);
             }
         }
         let Some(web_view) = active else { return };

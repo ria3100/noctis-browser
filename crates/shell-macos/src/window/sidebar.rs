@@ -180,6 +180,7 @@ define_class!(
 
 /// Views of one tab row. Rows are kept in `tabs` order, so a row's index identifies its tab;
 /// close buttons carry the tab ID in their tag.
+#[derive(Clone)]
 pub(crate) struct TabRow {
     pub(crate) background: Retained<TabRowView>,
     pub(crate) icon: Retained<NSImageView>,
@@ -611,13 +612,13 @@ impl WindowController {
         } else if previous == Some(tab.id) {
             current.set(None);
         }
-        self.refresh_row_close(tab, row);
+        self.refresh_row_close(RowClose::of(tab), row);
         // Rows that moved under or away from the pointer get no enter or exit events, so the
         // previously hovered row may still show its close button.
         if let Some(previous) = previous.filter(|&p| p != tab.id && current.get() != Some(p))
             && let Some((tab, row)) = tabs.iter().zip(rows.iter()).find(|(t, _)| t.id == previous)
         {
-            self.refresh_row_close(tab, row);
+            self.refresh_row_close(RowClose::of(tab), row);
         }
     }
 
@@ -647,17 +648,17 @@ impl WindowController {
         }
         for (tab, row) in tabs.iter().zip(rows.iter()) {
             if Some(tab.id) == previous || Some(tab.id) == under {
-                self.refresh_row_close(tab, row);
+                self.refresh_row_close(RowClose::of(tab), row);
             }
         }
     }
 
     /// Close button only on hover (pinned tabs always show their pin); busy tabs show the busy dot
     /// when not hovered; compact mode uses the badge over the favicon.
-    pub(crate) fn refresh_row_close(&self, tab: &super::Tab, row: &TabRow) {
+    pub(crate) fn refresh_row_close(&self, tab: RowClose, row: &TabRow) {
         let hovered = self.ivars().hovered_tab.get() == Some(tab.id);
         let compact = self.ivars().sidebar_compact.get();
-        let busy = !hovered && super::tab_activity::tab_busy(tab);
+        let busy = !hovered && tab.busy;
         row.close.setHidden(!(hovered || (tab.pinned && !busy)));
         super::tab_activity::show_dot(
             &row.busy,
@@ -713,76 +714,97 @@ impl WindowController {
         drop(rows);
         self.arrange_tab_list(tab_list);
         self.set_space_header_text_alpha(text_alpha);
-        let tabs = self.ivars().tabs.borrow();
-        let rows = self.ivars().tab_rows.borrow();
-        let split = self.ivars().split.get();
-        for (tab, row) in tabs.iter().zip(rows.iter()) {
-            let label = match &tab.pending {
-                Some(pending) if !pending.title.is_empty() => {
-                    crate::ui::display_text(&pending.title).into_owned()
-                }
-                Some(pending) => crate::ui::display_text(&pending.url).into_owned(),
-                None => tab_label(&tab.web_view),
-            };
-            // Tabs inside a site stack omit the stack's name from their label.
-            let label = self.stacked_label(tab.id, label);
-            let stacked = self.site_stack_name(tab.id).is_some();
-            let label = NSString::from_str(&label);
-            let is_active = active == Some(tab.id);
-            row.title.setStringValue(&label);
-            row.background.setToolTip(Some(&label));
-            row.background.setAccessibilityLabel(Some(&label));
-            row.background.setAccessibilitySelected(is_active);
-            let selected = NSNumber::new_bool(is_active);
-            // SAFETY: A radio-button-role element's accessibility value is an NSNumber (1 when selected).
-            unsafe { row.background.setAccessibilityValue(Some(&selected)) };
-            row.close.setTag(tab.id.tag());
-            row.compact_close_button.setTag(tab.id.tag());
-            match &tab.favicon {
-                Some(image) => row.icon.setImage(Some(image)),
-                None => row.icon.setImage(Some(&default_favicon())),
-            }
-            row.title.setAlphaValue(text_alpha);
-            row.close.setAlphaValue(text_alpha);
-            row.indent.setConstant(if stacked && !compact {
-                TAB_ICON_LEADING + super::tab_groups::FOLDER_INDENT
-            } else {
-                row_indent(&tabs, tab, split, compact)
-            });
-            let muted = is_muted(&tab.web_view);
-            let playing = tab.pending.is_none() && is_playing_audio(&tab.web_view);
-            row.audio.setHidden(!(muted || playing));
-            row.audio.setAlphaValue(text_alpha);
-            row.audio.setTag(tab.id.tag());
-            let (symbol, label) = if muted {
-                ("speaker.slash.fill", tr!("sidebar-media-unmute"))
-            } else {
-                ("speaker.wave.2.fill", tr!("sidebar-media-mute"))
-            };
-            row.audio.setImage(row_symbol(symbol, &label).as_deref());
-            row.audio.setToolTip(Some(&NSString::from_str(&label)));
-            // Pinned tabs show a pin (click to unpin) in place of the close button.
-            if tab.pinned {
-                let label = tr!("sidebar-unpin-tab");
-                row.close
-                    .setImage(row_symbol("pin.fill", &label).as_deref());
-                row.close.setToolTip(Some(&NSString::from_str(&label)));
-                row.close.set_target_action(self, sel!(unpinTabRow:));
-            } else {
-                let label = tr!("sidebar-close-tab");
-                row.close.setImage(row_symbol("xmark", &label).as_deref());
-                row.close.setToolTip(Some(&NSString::from_str(&label)));
-                row.close.set_target_action(self, sel!(closeTabRow:));
-            }
-            self.refresh_row_close(tab, row);
+        let contents = self.tab_row_contents(active, compact);
+        let rows: Vec<TabRow> = self.ivars().tab_rows.borrow().clone();
+        for (content, row) in contents.iter().zip(rows.iter()) {
+            self.apply_tab_row(content, row, text_alpha);
         }
-        drop(rows);
-        drop(tabs);
         self.refresh_space_strip();
         self.refresh_split_address();
         self.refresh_hidden_tabs_button();
         self.layout_window();
         self.refresh_sidebar_hover();
+    }
+
+    /// What each tab row shows, read while `tabs` is borrowed; the views are set afterward.
+    fn tab_row_contents(&self, active: Option<TabId>, compact: bool) -> Vec<TabRowContent> {
+        let tabs = self.ivars().tabs.borrow();
+        let split = self.ivars().split.get();
+        tabs.iter()
+            .map(|tab| {
+                let label = match &tab.pending {
+                    Some(pending) if !pending.title.is_empty() => {
+                        crate::ui::display_text(&pending.title).into_owned()
+                    }
+                    Some(pending) => crate::ui::display_text(&pending.url).into_owned(),
+                    None => tab_label(&tab.web_view),
+                };
+                // Tabs inside a site stack omit the stack's name from their label.
+                let label = self.stacked_label(tab.id, label);
+                let stacked = self.site_stack_name(tab.id).is_some();
+                let indent = if stacked && !compact {
+                    TAB_ICON_LEADING + super::tab_groups::FOLDER_INDENT
+                } else {
+                    row_indent(&tabs, tab, split, compact)
+                };
+                TabRowContent {
+                    close: RowClose::of(tab),
+                    label,
+                    active: active == Some(tab.id),
+                    favicon: tab.favicon.clone(),
+                    indent,
+                    web_view: tab.web_view.clone(),
+                    loaded: tab.pending.is_none(),
+                }
+            })
+            .collect()
+    }
+
+    fn apply_tab_row(&self, content: &TabRowContent, row: &TabRow, text_alpha: f64) {
+        let id = content.close.id;
+        let label = NSString::from_str(&content.label);
+        row.title.setStringValue(&label);
+        row.background.setToolTip(Some(&label));
+        row.background.setAccessibilityLabel(Some(&label));
+        row.background.setAccessibilitySelected(content.active);
+        let selected = NSNumber::new_bool(content.active);
+        // SAFETY: A radio-button-role element's accessibility value is an NSNumber (1 when selected).
+        unsafe { row.background.setAccessibilityValue(Some(&selected)) };
+        row.close.setTag(id.tag());
+        row.compact_close_button.setTag(id.tag());
+        match &content.favicon {
+            Some(image) => row.icon.setImage(Some(image)),
+            None => row.icon.setImage(Some(&default_favicon())),
+        }
+        row.title.setAlphaValue(text_alpha);
+        row.close.setAlphaValue(text_alpha);
+        row.indent.setConstant(content.indent);
+        let muted = is_muted(&content.web_view);
+        let playing = content.loaded && is_playing_audio(&content.web_view);
+        row.audio.setHidden(!(muted || playing));
+        row.audio.setAlphaValue(text_alpha);
+        row.audio.setTag(id.tag());
+        let (symbol, label) = if muted {
+            ("speaker.slash.fill", tr!("sidebar-media-unmute"))
+        } else {
+            ("speaker.wave.2.fill", tr!("sidebar-media-mute"))
+        };
+        row.audio.setImage(row_symbol(symbol, &label).as_deref());
+        row.audio.setToolTip(Some(&NSString::from_str(&label)));
+        // Pinned tabs show a pin (click to unpin) in place of the close button.
+        if content.close.pinned {
+            let label = tr!("sidebar-unpin-tab");
+            row.close
+                .setImage(row_symbol("pin.fill", &label).as_deref());
+            row.close.setToolTip(Some(&NSString::from_str(&label)));
+            row.close.set_target_action(self, sel!(unpinTabRow:));
+        } else {
+            let label = tr!("sidebar-close-tab");
+            row.close.setImage(row_symbol("xmark", &label).as_deref());
+            row.close.setToolTip(Some(&NSString::from_str(&label)));
+            row.close.set_target_action(self, sel!(closeTabRow:));
+        }
+        self.refresh_row_close(content.close, row);
     }
 
     fn tab_of_row(&self, row: &TabRowView) -> Option<TabId> {
@@ -897,6 +919,36 @@ impl WindowController {
 
 /// Favicon leading inset. Tabs in folders are indented; both Split View tabs follow the left tab's
 /// folder. No indentation in compact mode.
+/// What a row's close button, pin and busy dot depend on.
+#[derive(Clone, Copy)]
+pub(crate) struct RowClose {
+    pub(crate) id: TabId,
+    pub(crate) pinned: bool,
+    /// Agent-operated or its chat is working.
+    pub(crate) busy: bool,
+}
+
+impl RowClose {
+    pub(crate) fn of(tab: &super::Tab) -> Self {
+        Self {
+            id: tab.id,
+            pinned: tab.pinned,
+            busy: super::tab_activity::tab_busy(tab),
+        }
+    }
+}
+
+struct TabRowContent {
+    close: RowClose,
+    label: String,
+    active: bool,
+    favicon: Option<Retained<NSImage>>,
+    indent: f64,
+    web_view: Retained<objc2_web_kit::WKWebView>,
+    /// Not a tab restored without loading.
+    loaded: bool,
+}
+
 fn row_indent(
     tabs: &super::tab_list::TabList,
     tab: &super::Tab,

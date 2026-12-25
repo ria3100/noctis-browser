@@ -173,7 +173,13 @@ impl WindowController {
     /// because web view autoresizing does not always follow (restored tabs could clip at the top).
     /// The page goes in the part of the container left by a docked inspector (`place_page`).
     fn layout_tab_views(&self, page: NSSize) {
-        let tabs = self.ivars().tabs.borrow();
+        let tabs: Vec<_> = self
+            .ivars()
+            .tabs
+            .borrow()
+            .iter()
+            .map(|tab| (tab.id, tab.web_view.clone(), tab.responsive))
+            .collect();
         // container.bounds() returns the pre-animation size during animations, so use the target size.
         // Animating web view size can snap back, so resize immediately outside the animation.
         // Tabs in responsive design mode get the device size, centered.
@@ -181,14 +187,14 @@ impl WindowController {
         let context = NSAnimationContext::currentContext();
         context.setDuration(0.0);
         context.setAllowsImplicitAnimation(false);
-        for tab in tabs.iter() {
+        for (id, web_view, responsive) in tabs {
             let host_frame = whole_points(
-                self.split_frame(tab.id, page)
+                self.split_frame(id, page)
                     .unwrap_or(NSRect::new(NSPoint::new(0.0, 0.0), page)),
             );
-            if let Some(host) = super::tabs::tab_host(&tab.web_view) {
+            if let Some(host) = super::tabs::tab_host(&web_view) {
                 host.setFrame(host_frame);
-                place_page(&host, &tab.web_view, tab.responsive);
+                place_page(&host, &web_view, responsive);
             }
         }
         NSAnimationContext::endGrouping();

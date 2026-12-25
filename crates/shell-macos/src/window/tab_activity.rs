@@ -164,7 +164,7 @@ impl WindowController {
         let tabs = self.ivars().tabs.borrow();
         let rows = self.ivars().tab_rows.borrow();
         for (tab, row) in tabs.iter().zip(rows.iter()) {
-            self.refresh_row_close(tab, row);
+            self.refresh_row_close(super::sidebar::RowClose::of(tab), row);
         }
         drop((tabs, rows));
         self.refresh_space_busy_dots();
