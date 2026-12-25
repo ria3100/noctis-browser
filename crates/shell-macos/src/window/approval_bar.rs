@@ -63,6 +63,8 @@ pub(crate) struct ApprovalBar {
     allow: Retained<NSButton>,
     /// The confirmation shown, which the buttons answer.
     shown: Rc<RefCell<Option<(SessionId, String)>>>,
+    /// The wait before the buttons take a click.
+    hold: InputHold,
     /// Whether allowing records a site permission, for the shown confirmation.
     per_site: Cell<bool>,
     /// The label cannot show the whole confirmation in `MAX_LINES` lines: the second button
@@ -145,7 +147,7 @@ impl WindowController {
         let changed = *bar.shown.borrow() != key;
         bar.shown.replace(key.clone());
         if changed && key.is_some() {
-            bar.hold_input(key);
+            bar.hold_input();
         }
         match current {
             Some((_, _, text, per_site)) => {
@@ -296,18 +298,43 @@ impl ApprovalBar {
         true
     }
 
-    /// Disables the buttons for `INPUT_DELAY`, then enables them if `key` is still shown.
-    fn hold_input(&self, key: Option<(SessionId, String)>) {
+    /// Disables the buttons for `INPUT_DELAY`, then enables them if nothing else was shown
+    /// meanwhile.
+    fn hold_input(&self) {
         for button in [&self.deny, &self.allow] {
             button.setEnabled(false);
         }
-        let (deny, allow, shown) = (self.deny.clone(), self.allow.clone(), self.shown.clone());
+        let (deny, allow, hold) = (self.deny.clone(), self.allow.clone(), self.hold.clone());
+        let wait = hold.restart();
         crate::cocoa::after(INPUT_DELAY, move || {
-            if *shown.borrow() == key {
+            if hold.end(wait) {
                 deny.setEnabled(true);
                 allow.setEnabled(true);
             }
         });
+    }
+}
+
+/// The wait for the confirmation now shown. Each confirmation put in the bar starts a new one,
+/// also one that was there before, so an older timer cannot cut it short.
+#[derive(Clone, Default)]
+struct InputHold(Rc<Cell<(u64, bool)>>);
+
+impl InputHold {
+    /// Starts a wait and returns its number.
+    fn restart(&self) -> u64 {
+        let wait = self.0.get().0 + 1;
+        self.0.set((wait, false));
+        wait
+    }
+
+    /// Ends wait `wait`; `false` if a later one has started.
+    fn end(&self, wait: u64) -> bool {
+        let current = self.0.get().0 == wait;
+        if current {
+            self.0.set((wait, true));
+        }
+        current
     }
 }
 
@@ -390,7 +417,23 @@ fn make(mtm: MainThreadMarker, target: &WindowController) -> ApprovalBar {
         deny,
         allow,
         shown: Rc::new(RefCell::new(None)),
+        hold: InputHold::default(),
         per_site: Cell::new(false),
         cut_off: Cell::new(false),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::InputHold;
+
+    #[test]
+    fn an_older_timer_does_not_end_a_later_wait() {
+        let hold = InputHold::default();
+        let first = hold.restart();
+        hold.restart();
+        let third = hold.restart();
+        assert!(!hold.end(first));
+        assert!(hold.end(third));
     }
 }
