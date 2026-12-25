@@ -44,6 +44,8 @@ const EXTENSIONS_ID: &str = "extensions";
 /// Prefix of an extension button's ID; the rest is the extension's ID.
 const EXTENSION_PREFIX: &str = "extension:";
 
+const SECURITY_ID: &str = "security";
+
 /// One toolbar item's row of buttons, and what it shows.
 struct ToolbarRow {
     view: SwiftView,
@@ -445,6 +447,7 @@ impl WindowController {
                     self.show_extensions_menu(&anchor);
                 }
             }
+            SECURITY_ID => self.send_own_action(sel!(showSecurityInfo:)),
             "store" => self.send_own_action(sel!(addExtensionFromPage:)),
             "password" => self.send_own_action(sel!(openPasswordsApp:)),
             "translate" => self.send_own_action(sel!(translatePage:)),
@@ -571,8 +574,14 @@ fn address_bar(snapshot: &ToolbarSnapshot) -> AddressBar {
         };
         buttons.push(icon("bookmark", symbol, label.clone(), label, tint));
     }
-    AddressBar {
-        security: None,
-        buttons,
-    }
+    let security = snapshot.security.as_ref().map(|(symbol, label)| {
+        icon(
+            SECURITY_ID,
+            symbol,
+            label.clone(),
+            label.clone(),
+            AddressTint::Secondary,
+        )
+    });
+    AddressBar { security, buttons }
 }
