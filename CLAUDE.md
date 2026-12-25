@@ -9,7 +9,8 @@ nix develop -c bash -c 'cargo fmt --all; cargo test -q --workspace; pnpm -C crat
 ```
 
 - Keep clippy warnings at zero (pedantic is enabled; configuration is in `[workspace.lints]` in Cargo.toml and in clippy.toml).
-- After changing the UI, launch the `.app` and check it on screen. When testing, launch with `NOCTIS_TEMPORARY_PROFILE=1` so the user's data is not touched.
+- In a git worktree, end the command with `scripts/bundle.sh --test` instead of `scripts/bundle.sh` (the default bundle stops there). A test build has the bundle ID `<ID>.test`, is never chosen to open links or files, and always runs with a temporary profile, so its settings and data stay apart from the installed app's.
+- After changing the UI, launch the `.app` and check it on screen. Test with a test build (`scripts/bundle.sh --test`); with the real bundle ID, use `NOCTIS_TEMPORARY_PROFILE=1` so the user's data is not touched.
 - If libghostty is missing, run `scripts/build-libghostty.sh` first.
 - `cargo test` runs first because it exports the ts-rs types that the TypeScript check reads; `pnpm verify` (format, type check, lint, tests, bundle) runs before the Rust build that embeds its output.
 
