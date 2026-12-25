@@ -353,7 +353,9 @@ impl WindowController {
         sidebar.addSubview(&scroll);
 
         let widgets = self.make_sidebar_widgets(&sidebar, SIDEBAR_PADDING);
-        let strip = self.add_space_strip(&sidebar, &widgets, SPACE_STRIP_GAP);
+        let strip = self
+            .add_swift_space_strip(&sidebar, &widgets, SPACE_STRIP_GAP)
+            .unwrap_or_else(|| self.add_space_strip(&sidebar, &widgets, SPACE_STRIP_GAP));
         // Private windows have no space headers to add tabs from, so they keep a New Tab row.
         let list_top = if self.is_private() {
             let new_tab = self.add_new_tab_row(&sidebar);

@@ -668,6 +668,32 @@ contract! {
         extensions: ExtensionsSnapshot,
         site_permissions: SitePermissionsSnapshot,
     }
+
+    /// The row of space dots at the bottom of the sidebar, with the line naming the current
+    /// space's profile above it (`profile`, while there are several profiles) and New Space after
+    /// it (`shows_add`). `shown` is false in a private window and in the narrow sidebar.
+    struct SpaceStrip {
+        dots: Vec<StripDot>,
+        profile: Option<String>,
+        /// What VoiceOver reads for the profile line.
+        profile_label: String,
+        shows_add: bool,
+        shown: bool,
+    }
+
+    /// A dot for a space, or for a profile that lists all its spaces (`profile_dot`). `group` is
+    /// its profile; `gap` puts the room between two profiles before it; `label` is its tooltip,
+    /// which names its mark; `drags` when it can be dragged among its profile's spaces.
+    struct StripDot {
+        key: String,
+        group: String,
+        profile_dot: bool,
+        label: String,
+        current: bool,
+        mark: SidebarDot,
+        gap: bool,
+        drags: bool,
+    }
     }
 
     enums {
@@ -937,6 +963,8 @@ contract! {
         SlideSettle { from: f64, to: f64, old: Option<SidebarSnapshot>, duration: f64 },
         SlideShort { old: SidebarSnapshot, sign: f64, distance: f64, duration: f64 },
         SlideEnd,
+        /// Scrolls `space`'s header into view.
+        RevealSpace { space: String },
     }
 
     enum SidebarDot {
@@ -987,6 +1015,23 @@ contract! {
         Row { id: u64 },
         Folder { folder: String },
         End,
+    }
+
+    /// What a right-click on the row was on: a dot, the profile line, or the rest (with New Space).
+    enum StripTarget {
+        Dot { position: u32 },
+        Profile,
+        Empty,
+    }
+
+    enum SpaceStripAction {
+        /// The dot at `position` was clicked.
+        Press { position: u32 },
+        /// Opens the menu of `target` at `x`, `y` in the row's view (top-left origin).
+        Menu { target: StripTarget, x: f64, y: f64 },
+        NewSpace,
+        /// Moves `space` to `position` among its profile's spaces, if they are still `order`.
+        MoveSpace { space: String, position: u32, order: Vec<String> },
     }
 
     /// What the user did in a Swift screen.
@@ -1069,6 +1114,8 @@ contract! {
         Answer { request: u64, choice: u32, values: Vec<String> },
         /// Measures a round trip; does nothing.
         Ping { sequence: u64 },
+        /// An action of a window's row of space dots.
+        SpaceStrip { action: SpaceStripAction },
     }
     }
 }

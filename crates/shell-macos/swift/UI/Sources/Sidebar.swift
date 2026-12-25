@@ -351,6 +351,8 @@ final class SidebarModel {
             slide.short(old: copy(old), by: sign * distance, duration: duration)
         case .slideEnd:
             slide.end()
+        case .revealSpace:
+            break
         }
     }
 
@@ -595,6 +597,11 @@ final class SidebarModel {
     }
 
     var draggingHeader: Bool { header.space != nil }
+
+    /// A row's frame, as wide as the list.
+    func frame(of key: SidebarKey) -> CGRect? {
+        frames[key].map { CGRect(x: 0, y: $0.minY, width: 1, height: $0.height) }
+    }
 
     private func spacesOfProfile(of space: String) -> [String] {
         guard let profile = profileOfSpace[space] else { return [] }
@@ -979,7 +986,7 @@ private struct PressModifier: ViewModifier {
 
 /// Blends text and symbols with the sidebar's backdrop as AppKit's vibrant labels and images do,
 /// so they are as dark (in the light theme) or as light (in the dark theme) as theirs.
-private struct SidebarInk: ViewModifier {
+struct SidebarInk: ViewModifier {
     @Environment(\.colorScheme) private var scheme
 
     func body(content: Content) -> some View {
@@ -987,11 +994,13 @@ private struct SidebarInk: ViewModifier {
     }
 }
 
-private extension View {
+extension View {
     func sidebarInk() -> some View {
         modifier(SidebarInk())
     }
+}
 
+private extension View {
     func onPress(_ action: @escaping () -> Void) -> some View {
         modifier(PressModifier(action: action))
     }
@@ -1474,6 +1483,10 @@ final class SidebarHostingView: NSHostingView<SidebarList>, SnapshotReceiver {
         let height = model.height
         model.apply(update)
         if model.height != height { invalidateIntrinsicContentSize() }
+        if case let .revealSpace(space) = update, let frame = model.frame(of: .space(space)) {
+            superview?.layoutSubtreeIfNeeded()
+            scrollToVisible(isFlipped ? frame : CGRect(x: frame.minX, y: bounds.height - frame.maxY, width: frame.width, height: frame.height))
+        }
         // Rows that moved under the still pointer count as hovered once laid out.
         DispatchQueue.main.async { [weak self] in self?.refreshHover() }
     }

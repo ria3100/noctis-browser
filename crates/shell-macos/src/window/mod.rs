@@ -67,6 +67,7 @@ mod snapshot;
 mod space_dot;
 mod space_order;
 mod space_strip;
+mod space_strip_swift;
 mod space_swipe;
 mod space_switch;
 mod spaces;
@@ -521,6 +522,7 @@ pub(crate) struct Ivars {
     /// The new tab page opened for an empty space, closed if the space is left unused.
     auto_tab: Cell<Option<TabId>>,
     space_strip: OnceCell<space_strip::SpaceStrip>,
+    space_strip_swift: OnceCell<space_strip_swift::SpaceStripSwift>,
     space_swipe: space_swipe::SpaceSwipe,
     list_motion: RefCell<Option<list_motion::ListMotion>>,
     /// What the tab list showed when last laid out, and where lists were scrolled to (not saved).

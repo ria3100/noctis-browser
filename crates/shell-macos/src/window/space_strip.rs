@@ -33,7 +33,7 @@ use crate::space::{self, ProfileId, Space, SpaceId};
 use crate::ui::icon_button::IconButton;
 use crate::ui::tokens::spacing;
 
-const SPACE_STRIP_HEIGHT: f64 = 30.0;
+pub(super) const SPACE_STRIP_HEIGHT: f64 = 30.0;
 /// Side of New Space.
 const ADD_SIZE: f64 = 28.0;
 /// Space between the row and New Space after it.
@@ -47,7 +47,7 @@ const SMALL_MIN_CELL: f64 = 17.0;
 /// Extra space between the dots of two profiles.
 pub(super) const PROFILE_GAP: f64 = spacing::STANDARD;
 /// Height of the line naming the current profile above the row.
-const PROFILE_NAME_HEIGHT: f64 = 16.0;
+pub(super) const PROFILE_NAME_HEIGHT: f64 = 16.0;
 
 thread_local! {
     /// Spaces with site notifications posted while no watched window showed them; not saved.
@@ -136,7 +136,7 @@ fn dot_layout(width: f64, dots: usize, gaps: usize) -> DotLayout {
 }
 
 /// The entries the row shows: none when there would be a single dot.
-fn shown_entries(entries: Vec<StripEntry>) -> Vec<StripEntry> {
+pub(super) fn shown_entries(entries: Vec<StripEntry>) -> Vec<StripEntry> {
     let dots = entries
         .iter()
         .filter(|e| **e != StripEntry::Separator)
@@ -145,7 +145,7 @@ fn shown_entries(entries: Vec<StripEntry>) -> Vec<StripEntry> {
 }
 
 /// Whether the item for `entry` stands for `space`.
-fn entry_has(entry: &StripEntry, space: &SpaceId) -> bool {
+pub(super) fn entry_has(entry: &StripEntry, space: &SpaceId) -> bool {
     match entry {
         StripEntry::Space(id) => id == space,
         StripEntry::Profile(profile) => space::profile_of(space).as_ref() == Some(profile),
@@ -154,7 +154,7 @@ fn entry_has(entry: &StripEntry, space: &SpaceId) -> bool {
 }
 
 /// "Personal (Main and Work)": the profile's name and its spaces'.
-fn profile_label(profile: &ProfileId, spaces: &[Space]) -> String {
+pub(super) fn profile_label(profile: &ProfileId, spaces: &[Space]) -> String {
     let names: Vec<String> = spaces
         .iter()
         .filter(|s| s.profile == *profile)
@@ -426,6 +426,9 @@ impl WindowController {
     /// Rebuilds the row when spaces change and updates each dot's state.
     pub(crate) fn refresh_space_strip(&self) {
         self.note_space_seen();
+        if self.refresh_swift_space_strip() {
+            return;
+        }
         let Some(strip) = self.ivars().space_strip.get() else {
             return;
         };
@@ -595,22 +598,9 @@ impl WindowController {
 
     /// The dot's mark and the name VoiceOver reads, which includes it.
     fn show_strip_mark(&self, item: &Item, label: &str) {
-        let dot = match &item.entry {
-            StripEntry::Space(space) => self.space_mark(space),
-            StripEntry::Profile(profile) => space::spaces_of(profile)
-                .iter()
-                .map(|s| self.space_mark(&s.id))
-                .fold(Dot::Hidden, stronger),
-            StripEntry::Separator => Dot::Hidden,
-        };
+        let dot = self.entry_mark(&item.entry);
         item.dot.set_mark(dot);
-        let mark = match dot {
-            Dot::Hidden => "none",
-            Dot::Busy => "busy",
-            Dot::Attention => "attention",
-            Dot::Unread => "unread",
-        };
-        let description = tr!("spaces-strip-item", name = label, mark = mark);
+        let description = dot_description(label, dot);
         if *item.description.borrow() == description {
             return;
         }
@@ -621,6 +611,18 @@ impl WindowController {
             .button
             .setAccessibilityLabel(Some(&NSString::from_str(&description)));
         item.description.replace(description);
+    }
+
+    /// The mark of a space's dot, or the strongest of a profile's spaces.
+    pub(super) fn entry_mark(&self, entry: &StripEntry) -> Dot {
+        match entry {
+            StripEntry::Space(space) => self.space_mark(space),
+            StripEntry::Profile(profile) => space::spaces_of(profile)
+                .iter()
+                .map(|s| self.space_mark(&s.id))
+                .fold(Dot::Hidden, stronger),
+            StripEntry::Separator => Dot::Hidden,
+        }
     }
 
     /// Needing attention (a terminal, or an agent waiting for confirmation), else working (the
@@ -682,6 +684,9 @@ impl WindowController {
     /// Updates the dots' marks and the names that include them.
     pub(crate) fn refresh_space_strip_marks(&self) {
         self.refresh_space_header_marks();
+        if self.refresh_swift_space_strip() {
+            return;
+        }
         let Some(strip) = self.ivars().space_strip.get() else {
             return;
         };
@@ -710,7 +715,7 @@ impl WindowController {
     }
 
     /// The menu of the row's empty part and of New Space.
-    fn space_strip_menu(&self) -> Retained<NSMenu> {
+    pub(super) fn space_strip_menu(&self) -> Retained<NSMenu> {
         self.menu_from_lines(&[
             MenuLine::Command {
                 title: tr!("menu-new-space"),
@@ -743,10 +748,7 @@ impl WindowController {
     /// current space if it is in the profile, else the profile's last used space. In the
     /// all-spaces view the list then scrolls to that space's header.
     pub(crate) fn space_strip_pressed(&self, position: usize) {
-        let Some(strip) = self.ivars().space_strip.get() else {
-            return;
-        };
-        let entry = strip.items.borrow().get(position).map(|i| i.entry.clone());
+        let entry = self.strip_entry(position);
         let current = self.current_space();
         let target = match entry {
             Some(StripEntry::Space(space)) => Some(space),
@@ -765,6 +767,12 @@ impl WindowController {
         if !self.shows_all_spaces() {
             return;
         }
+        if self.sidebar_in_swift() {
+            self.update_swift_sidebar(&crate::swift_ui::contract::SidebarUpdate::RevealSpace {
+                space: target.as_str().to_owned(),
+            });
+            return;
+        }
         let headers = self.ivars().space_headers.borrow();
         if let Some(header) = headers.iter().find(|h| h.id == target) {
             if let Some(document) = self.ivars().tab_list_document.get() {
@@ -773,6 +781,17 @@ impl WindowController {
             header.view.scrollRectToVisible(header.view.bounds());
         }
     }
+}
+
+/// The tooltip and VoiceOver name of a dot labeled `label`, which names its mark.
+pub(super) fn dot_description(label: &str, dot: Dot) -> String {
+    let mark = match dot {
+        Dot::Hidden => "none",
+        Dot::Busy => "busy",
+        Dot::Attention => "attention",
+        Dot::Unread => "unread",
+    };
+    tr!("spaces-strip-item", name = label, mark = mark)
 }
 
 /// The look of the dot for `entry`; `None` for a separator or an entry no longer there.
