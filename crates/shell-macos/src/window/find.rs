@@ -25,6 +25,38 @@ pub(crate) enum FindMode {
     NewQuery,
 }
 
+/// The outcome of the find bar's search.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(super) enum FindResult {
+    /// No query.
+    #[default]
+    None,
+    NotFound,
+    /// The selected match's position (from 1) among `count`.
+    Match {
+        index: usize,
+        count: usize,
+    },
+}
+
+impl FindResult {
+    fn text(self) -> String {
+        match self {
+            Self::None => String::new(),
+            Self::NotFound => find_bar::NOT_FOUND_LABEL.to_owned(),
+            Self::Match { index, count } => format!("{index} / {count}"),
+        }
+    }
+}
+
+/// What the find bar shows apart from the query being typed.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) struct FindSnapshot {
+    pub(super) open: bool,
+    pub(super) result: FindResult,
+    pub(super) case_sensitive: bool,
+}
+
 impl WindowController {
     /// Selects the match in `direction` for the find bar's query in the active tab.
     pub(crate) fn find(&self, direction: Direction, mode: FindMode) {
@@ -38,9 +70,7 @@ impl WindowController {
         }
         let query = find_bar.field.stringValue();
         if query.length() == 0 {
-            ivars.find_index.set(0);
-            ivars.find_count.set(0);
-            find_bar.count.setStringValue(&NSString::from_str(""));
+            self.show_find_result(FindResult::None);
             return;
         }
         // Searches run on every keystroke and finish in any order; drop stale ones so a late result
@@ -106,15 +136,16 @@ impl WindowController {
             return;
         };
         if !found {
-            ivars.find_index.set(0);
-            ivars.find_count.set(0);
-            find_bar
-                .count
-                .setStringValue(&NSString::from_str(find_bar::NOT_FOUND_LABEL));
+            self.show_find_result(FindResult::NotFound);
             return;
         }
         if mode == FindMode::NewQuery {
-            ivars.find_index.set(1);
+            // At the first match until the count arrives; the shown count stays meanwhile.
+            let count = match ivars.find_result.get() {
+                FindResult::Match { count, .. } => count,
+                _ => 0,
+            };
+            ivars.find_result.set(FindResult::Match { index: 1, count });
             let Some(web_view) = self.active_web_view() else {
                 return;
             };
@@ -132,30 +163,49 @@ impl WindowController {
                 let count = unsafe { result.as_ref() }
                     .and_then(|r| r.downcast_ref::<NSNumber>())
                     .map_or(0, |n| usize::try_from(n.integerValue()).unwrap_or(0));
-                {
-                    let app = &this;
-                    // The script may count 0 (e.g. hidden text), but WebKit did find one.
-                    app.ivars().find_count.set(count.max(1));
-                    app.refresh_find_count();
-                }
+                // The script may count 0 (e.g. hidden text), but WebKit did find one.
+                this.show_find_result(FindResult::Match {
+                    index: 1,
+                    count: count.max(1),
+                });
             });
             web_view.evaluate_script(&script, Some(&counted));
             return;
         }
-        ivars.find_index.set(next_match_index(
-            ivars.find_index.get(),
-            ivars.find_count.get(),
-            direction,
-        ));
-        self.refresh_find_count();
+        if let FindResult::Match { index, count } = ivars.find_result.get() {
+            self.show_find_result(FindResult::Match {
+                index: next_match_index(index, count, direction),
+                count,
+            });
+        }
     }
 
-    pub(crate) fn refresh_find_count(&self) {
+    fn show_find_result(&self, result: FindResult) {
+        self.ivars().find_result.set(result);
+        self.draw_find_bar();
+    }
+
+    /// The find bar's snapshot; the query being typed stays in the field.
+    pub(super) fn find_snapshot(&self) -> FindSnapshot {
         let ivars = self.ivars();
-        if let Some(find_bar) = ivars.find_bar.get() {
-            let text = format!("{} / {}", ivars.find_index.get(), ivars.find_count.get());
-            find_bar.count.setStringValue(&NSString::from_str(&text));
+        FindSnapshot {
+            open: ivars.state.find_bar_open(),
+            result: ivars.find_result.get(),
+            case_sensitive: ivars.find_case_sensitive.get(),
         }
+    }
+
+    /// Sets the find bar's views from its snapshot.
+    pub(super) fn draw_find_bar(&self) {
+        let snapshot = self.find_snapshot();
+        let Some(find_bar) = self.ivars().find_bar.get() else {
+            return;
+        };
+        find_bar.view.setHidden(!snapshot.open);
+        find_bar
+            .count
+            .setStringValue(&NSString::from_str(&snapshot.result.text()));
+        find_bar::set_case_sensitive(&find_bar.case_sensitive, snapshot.case_sensitive);
     }
 
     /// Shows the find bar with `text` and searches for it.
@@ -179,5 +229,17 @@ impl WindowController {
         if let (Some(window), Some(web_view)) = (ivars.window.get(), self.active_web_view()) {
             window.makeFirstResponder(Some(&web_view));
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_count_reads_as_position_of_total() {
+        assert_eq!(FindResult::None.text(), "");
+        assert_eq!(FindResult::NotFound.text(), find_bar::NOT_FOUND_LABEL);
+        assert_eq!(FindResult::Match { index: 2, count: 7 }.text(), "2 / 7");
     }
 }

@@ -519,8 +519,7 @@ pub(crate) struct Ivars {
     /// Incremented per translation, to discard results for pages that changed meanwhile.
     translation_generation: Cell<u64>,
     /// Selected match (1-based) and match count.
-    find_index: Cell<usize>,
-    find_count: Cell<usize>,
+    find_result: Cell<find::FindResult>,
     find_case_sensitive: Cell<bool>,
     /// Incremented when the query changes, to discard results for old queries.
     find_generation: Cell<u64>,
@@ -2964,9 +2963,7 @@ define_class!(
         fn find_case_sensitive_changed(&self, _sender: Option<&AnyObject>) {
             let on = !self.ivars().find_case_sensitive.get();
             self.ivars().find_case_sensitive.set(on);
-            if let Some(find_bar) = self.ivars().find_bar.get() {
-                find_bar::set_case_sensitive(&find_bar.case_sensitive, on);
-            }
+            self.draw_find_bar();
             self.find(Direction::Forward, FindMode::NewQuery);
         }
 

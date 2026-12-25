@@ -28,9 +28,7 @@ impl WindowState {
 impl super::WindowController {
     pub(super) fn set_find_bar_open(&self, open: bool) {
         self.ivars().state.find_bar_open.set(open);
-        if let Some(find_bar) = self.ivars().find_bar.get() {
-            find_bar.view.setHidden(!open);
-        }
+        self.draw_find_bar();
     }
 
     pub(super) fn set_new_tab_page_shown(&self, shown: bool) {
