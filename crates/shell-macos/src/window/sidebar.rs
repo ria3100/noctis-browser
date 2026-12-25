@@ -26,9 +26,7 @@ use objc2_app_kit::{
     NSVisualEffectView,
 };
 use objc2_foundation::NSNumber;
-use objc2_foundation::{
-    NSObject, NSObjectProtocol, NSPoint, NSRect, NSSize, NSString, NSUserDefaults,
-};
+use objc2_foundation::{NSObject, NSObjectProtocol, NSPoint, NSRect, NSSize, NSString};
 
 use crate::ui::tokens::{color, fill, radius, spacing, text};
 use crate::ui::{self, FlippedView, symbol_image};
@@ -890,7 +888,7 @@ impl WindowController {
         } else {
             ivars.sidebar_width.get()
         };
-        NSUserDefaults::standardUserDefaults().setDouble_forKey(
+        crate::defaults::store().setDouble_forKey(
             width,
             &NSString::from_str(crate::window::settings::DEFAULTS_SIDEBAR_WIDTH),
         );

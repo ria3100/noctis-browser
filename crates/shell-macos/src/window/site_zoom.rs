@@ -10,7 +10,7 @@ use std::collections::BTreeMap;
 
 use objc2::rc::Retained;
 use objc2::{DefinedClass, MainThreadOnly, sel};
-use objc2_foundation::{NSString, NSUserDefaults};
+use objc2_foundation::NSString;
 use objc2_web_kit::WKWebView;
 
 use super::settings_window::{Pane, Row};
@@ -40,7 +40,7 @@ fn load() -> BTreeMap<String, f64> {
     if crate::profile::is_temporary() {
         return BTreeMap::new();
     }
-    NSUserDefaults::standardUserDefaults()
+    crate::defaults::store()
         .stringForKey(&NSString::from_str(DEFAULTS_SITES))
         .and_then(|json| serde_json::from_str(&json.to_string()).ok())
         .unwrap_or_default()
@@ -53,7 +53,7 @@ fn save(sites: &BTreeMap<String, f64>) {
     if let Ok(json) = serde_json::to_string(sites) {
         // SAFETY: Stores an NSString, a valid property list value.
         unsafe {
-            NSUserDefaults::standardUserDefaults().setObject_forKey(
+            crate::defaults::store().setObject_forKey(
                 Some(&NSString::from_str(&json)),
                 &NSString::from_str(DEFAULTS_SITES),
             );
@@ -62,7 +62,7 @@ fn save(sites: &BTreeMap<String, f64>) {
 }
 
 pub(crate) fn default_zoom() -> f64 {
-    let defaults = NSUserDefaults::standardUserDefaults();
+    let defaults = crate::defaults::store();
     let key = NSString::from_str(DEFAULTS_DEFAULT);
     if defaults.objectForKey(&key).is_some() {
         let zoom = defaults.doubleForKey(&key);
@@ -74,8 +74,7 @@ pub(crate) fn default_zoom() -> f64 {
 }
 
 pub(crate) fn set_default_zoom(zoom: f64) {
-    NSUserDefaults::standardUserDefaults()
-        .setDouble_forKey(zoom, &NSString::from_str(DEFAULTS_DEFAULT));
+    crate::defaults::store().setDouble_forKey(zoom, &NSString::from_str(DEFAULTS_DEFAULT));
     for controller in all_controllers() {
         controller.apply_zoom_to_all_tabs();
     }

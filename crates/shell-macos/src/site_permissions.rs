@@ -11,7 +11,7 @@ use std::cell::RefCell;
 use std::collections::HashMap;
 
 use objc2::sel;
-use objc2_foundation::{NSString, NSUserDefaults};
+use objc2_foundation::NSString;
 use objc2_web_kit::WKSecurityOrigin;
 use serde_json::{Value, json};
 
@@ -126,12 +126,11 @@ pub(crate) const WITH_DEFAULT: [Permission; 4] = [
 
 /// Whether sites without their own decision are denied `permission` without being asked.
 pub(crate) fn deny_by_default(permission: Permission) -> bool {
-    NSUserDefaults::standardUserDefaults().boolForKey(&NSString::from_str(&deny_key(permission)))
+    crate::defaults::store().boolForKey(&NSString::from_str(&deny_key(permission)))
 }
 
 pub(crate) fn set_deny_by_default(permission: Permission, deny: bool) {
-    NSUserDefaults::standardUserDefaults()
-        .setBool_forKey(deny, &NSString::from_str(&deny_key(permission)));
+    crate::defaults::store().setBool_forKey(deny, &NSString::from_str(&deny_key(permission)));
 }
 
 fn deny_key(permission: Permission) -> String {

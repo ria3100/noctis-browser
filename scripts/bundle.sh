@@ -6,7 +6,9 @@
 # Builds Noctis into target/<profile>/Noctis.app.
 # Some macOS features, such as notifications, only work when launched from the .app.
 #
-# Usage: scripts/bundle.sh [--release]
+# Usage: scripts/bundle.sh [--release] [--test]
+#   --test: bundle ID <ID>.test, in the .app and embedded in the executable, so a test build keeps
+#           its settings and website data apart from the installed app's.
 # Run: open target/debug/Noctis.app
 #      (run target/debug/Noctis.app/Contents/MacOS/noctis directly to see logs)
 set -euo pipefail
@@ -22,10 +24,23 @@ fi
 
 profile="debug"
 cargo_args=()
-if [[ "${1:-}" == "--release" ]]; then
-    profile="release"
-    cargo_args+=(--release)
-fi
+unset NOCTIS_BUNDLE_ID
+for arg in "$@"; do
+    case "$arg" in
+    --release)
+        profile="release"
+        cargo_args+=(--release)
+        ;;
+    --test)
+        BUNDLE_ID="$BUNDLE_ID.test"
+        export NOCTIS_BUNDLE_ID="$BUNDLE_ID"
+        ;;
+    *)
+        echo "error: unknown option $arg" >&2
+        exit 1
+        ;;
+    esac
+done
 
 cd "$root"
 scripts/licenses.sh --check

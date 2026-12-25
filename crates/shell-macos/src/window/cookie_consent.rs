@@ -11,7 +11,7 @@
 //! by cosmetic filters.
 
 use objc2::runtime::AnyObject;
-use objc2_foundation::{NSError, NSObjectProtocol, NSString, NSUserDefaults};
+use objc2_foundation::{NSError, NSObjectProtocol, NSString};
 use objc2_web_kit::WKWebView;
 
 use super::WindowController;
@@ -21,14 +21,13 @@ use crate::cocoa::WebViewExt;
 const DEFAULTS_ENABLED: &str = "RejectCookieConsent";
 
 pub(crate) fn enabled() -> bool {
-    let defaults = NSUserDefaults::standardUserDefaults();
+    let defaults = crate::defaults::store();
     let key = NSString::from_str(DEFAULTS_ENABLED);
     defaults.objectForKey(&key).is_none() || defaults.boolForKey(&key)
 }
 
 pub(crate) fn set_enabled(enabled: bool) {
-    NSUserDefaults::standardUserDefaults()
-        .setBool_forKey(enabled, &NSString::from_str(DEFAULTS_ENABLED));
+    crate::defaults::store().setBool_forKey(enabled, &NSString::from_str(DEFAULTS_ENABLED));
 }
 
 impl WindowController {

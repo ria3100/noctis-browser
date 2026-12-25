@@ -21,6 +21,7 @@ mod chat;
 mod cocoa;
 mod content_blocker;
 mod content_filters;
+mod defaults;
 mod downloads;
 mod extensions;
 mod favicon_cache;

@@ -16,7 +16,7 @@ use std::path::PathBuf;
 
 use block2::RcBlock;
 use objc2::rc::Retained;
-use objc2_foundation::{NSError, NSString, NSURL, NSUserDefaults};
+use objc2_foundation::{NSError, NSString, NSURL};
 use objc2_web_kit::{WKContentRuleList, WKContentRuleListStore, WKWebView};
 
 use crate::space::{DataScope, ProfileId};
@@ -200,14 +200,13 @@ pub(crate) fn site_domain(host: &str) -> String {
 }
 
 pub(crate) fn enabled() -> bool {
-    let defaults = NSUserDefaults::standardUserDefaults();
+    let defaults = crate::defaults::store();
     let key = NSString::from_str(DEFAULTS_ENABLED);
     defaults.objectForKey(&key).is_none() || defaults.boolForKey(&key)
 }
 
 pub(crate) fn set_enabled(enabled: bool) {
-    NSUserDefaults::standardUserDefaults()
-        .setBool_forKey(enabled, &NSString::from_str(DEFAULTS_ENABLED));
+    crate::defaults::store().setBool_forKey(enabled, &NSString::from_str(DEFAULTS_ENABLED));
     rebuild_all();
 }
 

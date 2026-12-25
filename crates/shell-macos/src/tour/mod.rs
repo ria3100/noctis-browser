@@ -24,7 +24,7 @@ use objc2_app_kit::{
     NSWindowButton, NSWindowDelegate, NSWindowStyleMask, NSWindowTitleVisibility,
 };
 use objc2_foundation::{
-    NSNotification, NSObject, NSObjectProtocol, NSPoint, NSRect, NSSize, NSString, NSUserDefaults,
+    NSNotification, NSObject, NSObjectProtocol, NSPoint, NSRect, NSSize, NSString,
 };
 use url::Url;
 
@@ -112,11 +112,11 @@ pub(crate) fn should_show_at_launch() -> bool {
 }
 
 fn seen_version() -> isize {
-    NSUserDefaults::standardUserDefaults().integerForKey(&NSString::from_str(DEFAULTS_TOUR_VERSION))
+    crate::defaults::store().integerForKey(&NSString::from_str(DEFAULTS_TOUR_VERSION))
 }
 
 fn mark_seen() {
-    NSUserDefaults::standardUserDefaults()
+    crate::defaults::store()
         .setInteger_forKey(TOUR_VERSION, &NSString::from_str(DEFAULTS_TOUR_VERSION));
 }
 
@@ -584,7 +584,7 @@ impl TourController {
 
 /// Whether "Use terminal" was ever saved (it is on when unset).
 fn terminal_setting_saved() -> bool {
-    NSUserDefaults::standardUserDefaults()
+    crate::defaults::store()
         .objectForKey(&NSString::from_str("UseTerminal"))
         .is_some()
 }

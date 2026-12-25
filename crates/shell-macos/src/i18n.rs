@@ -11,7 +11,7 @@ use std::sync::OnceLock;
 
 use fluent_bundle::concurrent::FluentBundle;
 use fluent_bundle::{FluentArgs, FluentResource};
-use objc2_foundation::{NSBundle, NSString, NSUserDefaults};
+use objc2_foundation::{NSBundle, NSString};
 
 include!(concat!(env!("OUT_DIR"), "/locales.rs"));
 
@@ -125,9 +125,9 @@ pub(crate) fn restart_needed() -> bool {
 
 /// The language chosen in settings, or `None` to follow the system.
 pub(crate) fn chosen_language() -> Option<&'static str> {
-    let defaults = NSUserDefaults::standardUserDefaults();
+    let defaults = crate::defaults::store();
     // Only the app's own domain: a value from the global domain is the system setting.
-    let domain = NSBundle::mainBundle().bundleIdentifier()?;
+    let domain = NSString::from_str(&crate::defaults::domain());
     let settings = defaults.persistentDomainForName(&domain)?;
     let list = settings.objectForKey(&NSString::from_str(APPLE_LANGUAGES))?;
     let list = list.downcast::<objc2_foundation::NSArray>().ok()?;
@@ -138,7 +138,7 @@ pub(crate) fn chosen_language() -> Option<&'static str> {
 /// Saves the language for the next launch (`None` follows the system), the same setting as
 /// System Settings > General > Language & Region > Applications.
 pub(crate) fn choose_language(language: Option<&str>) {
-    let defaults = NSUserDefaults::standardUserDefaults();
+    let defaults = crate::defaults::store();
     let key = NSString::from_str(APPLE_LANGUAGES);
     match language {
         Some(code) => {
