@@ -308,16 +308,34 @@ private struct StripDotCell: View {
     let dot: StripDot
     let layout: StripDotLayout
     var copy = false
+    @FocusState private var focused: Bool
 
     var body: some View {
         let hovered = !copy && model.hovered == index
         let pressed = copy || model.pressed == index
+        let shape = RoundedRectangle.rounded(Radius.button)
         StripDotMark(dot: dot, large: layout.large)
             .frame(width: layout.cell, height: StripLayout.rowHeight)
             .background {
-                let shape = RoundedRectangle.rounded(Radius.button)
                 if pressed { shape.fill(Fill.selected) }
                 if hovered { shape.fill(Fill.hover) }
+            }
+            // Like a button: in the key view loop with Full Keyboard Access, Space or Return
+            // switches, and the ring follows the background. The ring stays inside it, since the
+            // row clips anything above and below.
+            .focusable(!copy, interactions: .activate)
+            .focused($focused)
+            .focusEffectDisabled()
+            .overlay {
+                if focused {
+                    shape
+                        .strokeBorder(ColorRole.focusRing, lineWidth: Sizing.focusRing)
+                        .allowsHitTesting(false)
+                }
+            }
+            .onKeyPress(keys: [.space, .return]) { _ in
+                model.press(dot)
+                return .handled
             }
             .help(dot.label)
             .accessibilityElement(children: .ignore)
@@ -382,6 +400,7 @@ final class SpaceStripHostingView: NSHostingView<SpaceStripView>, SnapshotReceiv
     private var press: (key: String, x: CGFloat)?
     private var escapeMonitor: Any?
     private var observers: [NSObjectProtocol] = []
+    private var windowObservers: [NSObjectProtocol] = []
 
     init(viewID: UInt64, model: SpaceStripModel) {
         self.viewID = viewID
@@ -409,7 +428,39 @@ final class SpaceStripHostingView: NSHostingView<SpaceStripView>, SnapshotReceiv
     isolated deinit {
         stopWatchingEscape()
         observers.forEach(NotificationCenter.default.removeObserver)
+        windowObservers.forEach(NotificationCenter.default.removeObserver)
         noctis_ui_view_closed(viewID)
+    }
+
+    override func viewWillMove(toWindow newWindow: NSWindow?) {
+        super.viewWillMove(toWindow: newWindow)
+        guard newWindow !== window else { return }
+        endPress()
+        windowObservers.forEach(NotificationCenter.default.removeObserver)
+        windowObservers = []
+        guard let newWindow else { return }
+        let center = NotificationCenter.default
+        for name in [NSWindow.willCloseNotification, NSWindow.didMiniaturizeNotification] {
+            windowObservers.append(center.addObserver(forName: name, object: newWindow, queue: .main) { [weak self] _ in
+                MainActor.assumeIsolated { self?.endPress() }
+            })
+        }
+        windowObservers.append(center.addObserver(forName: NSApplication.didHideNotification, object: nil, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated { self?.endPress() }
+        })
+    }
+
+    override func viewDidHide() {
+        super.viewDidHide()
+        endPress()
+    }
+
+    /// Ends a press or drag the window can no longer finish.
+    private func endPress() {
+        press = nil
+        model.pressed = nil
+        stopWatchingEscape()
+        if model.drag != nil { model.cancelDrag() }
     }
 
     func receive(_ json: UnsafePointer<UInt8>?, _ len: Int) {
@@ -510,6 +561,8 @@ final class SpaceStripHostingView: NSHostingView<SpaceStripView>, SnapshotReceiv
             showMenu(for: event)
             return
         }
+        // A drag whose release never came ends before a new press.
+        if let drag = model.drag, !drag.dropped { endPress() }
         let point = topLeft(event)
         guard let index = dot(at: point) else {
             press = nil
