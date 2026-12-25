@@ -215,3 +215,33 @@ private struct SampleText: View {
         .padding(Spacing.large)
     }
 }
+
+/// Shows a screen as with Increase Contrast, Reduce Transparency or Reduce Motion on, without
+/// changing the system's settings, for screenshots of a running app.
+public struct AccessibilityPreview: Sendable {
+    let settings: GallerySettings
+
+    /// Reads a comma-separated list of `contrast`, `opaque` and `still`; nil when empty.
+    public init?(_ list: String?) {
+        let parts = Set((list ?? "").split(separator: ",").map { $0.trimmingCharacters(in: .whitespaces) })
+        guard !parts.isEmpty else { return nil }
+        settings = GallerySettings(
+            increaseContrast: parts.contains("contrast"),
+            reduceTransparency: parts.contains("opaque"),
+            reduceMotion: parts.contains("still")
+        )
+    }
+}
+
+extension View {
+    /// Applies `preview` when there is one.
+    @ViewBuilder public func accessibilityPreview(_ preview: AccessibilityPreview?) -> some View {
+        if let preview {
+            environment(\._colorSchemeContrast, preview.settings.increaseContrast ? .increased : .standard)
+                .environment(\._accessibilityReduceTransparency, preview.settings.reduceTransparency)
+                .environment(\._accessibilityReduceMotion, preview.settings.reduceMotion)
+        } else {
+            self
+        }
+    }
+}

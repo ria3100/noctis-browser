@@ -22,6 +22,8 @@ public enum Motion: CaseIterable, Sendable {
     /// Short and standard durations of the scale.
     public static let short: Double = 0.15
     public static let standard: Double = 0.25
+    /// How long an item that was searched for or linked to stays highlighted before it fades.
+    public static let highlightHold: Double = 1.2
     /// How much springs overshoot. Low: shapes settle without wobbling.
     static let bounce: Double = 0.15
 

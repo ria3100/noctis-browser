@@ -306,7 +306,11 @@ private struct FormsPage: View {
                             Text("Dark").tag(2)
                         }
                     }
-                    SettingsRow("Show the sidebar", description: "Tabs and spaces on the leading side.") {
+                    SettingsRow(
+                        "Show the sidebar",
+                        description: "Tabs and spaces on the leading side.",
+                        help: Help(label: "Help for Show the sidebar", text: "A longer explanation goes behind the question mark: its tooltip, and a popover when pressed. Esc closes only the popover.")
+                    ) {
                         Toggle("Show the sidebar", isOn: $toggle).toggleStyle(.switch)
                     }
                     SettingsRow("A setting with a long name that wraps onto a second line in narrow windows", description: "And a description that is longer than one short line should be.") {

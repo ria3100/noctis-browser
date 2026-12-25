@@ -65,6 +65,7 @@ The system font only; monospaced only for code. Set text apart by color first (t
 | `focusRing` | 3 |
 | `disabledOpacity` / `pressedOpacity` | 0.4 / 0.75 |
 | `tile` / `tileIcon` | 120 / 56: a shortcut tile's width and its icon square |
+| `helpText` | 260: the text of a help popover |
 | `formField` | 240: a field in a form row |
 | `sidebar` | 240: a sidebar, or a list of categories beside content |
 | `searchWidth` | 640: the column of a screen built around one search |
@@ -108,12 +109,13 @@ Every part has these states, each visible without color: normal; hover; pressed;
 | `.buttonStyle(.normal)` | every other action | the hover fill; the selected fill under the pointer |
 | `.buttonStyle(.destructive)` | deleting or removing | red title on the normal fill; an irreversible action still asks first |
 | `.controlSize(.large)` | large buttons | 32 tall instead of 24 |
-| `IconButton` | an action shown as a symbol | always has a label (VoiceOver and tooltip); `isOn` shows the selected fill and the filled symbol; `.toolbar` size in toolbars |
+| `IconButton` | an action shown as a symbol | always has a label (VoiceOver and tooltip; `tooltip` replaces the latter when it says more, such as a shortcut); `isOn` shows the selected fill and the filled symbol; `.toolbar` size in toolbars |
 | `InputField` | a line of text | `error:` turns the border red and shows the reason below with a symbol |
 | `SearchField` | searching a list as you type | `.large` for a screen built around one search; it searches on Return. `onCommand` sees keys first (arrows through results, Esc on an empty field to leave); `onMake` hands over the field to focus it |
 | `TextInput` | the base of fields, for fields a part draws itself | AppKit's field editor, so input methods, undo and services behave as in any Mac field; Return, Esc and arrows reach `onCommand` only when no text is being composed |
 | `Badge` | a count or a status beside something | status badges add a symbol in the status color |
 | `Card`, `SectionHeader`, `FormSection`, `SettingsRow` | settings and other forms | a heading, then a card of rows with lines between them; the heading starts where the row titles start |
+| `HelpButton` (`Help`) | a longer explanation of a setting | a muted "?" after the name; tooltip and, when pressed, a popover `helpText` wide that Esc closes on its own; VoiceOver reads its label |
 | `ListRow` | a clickable row in a list | one button for VoiceOver, named with the title and the detail |
 | `FloatingList` | suggestions or results floating under the control they belong to | reading glass; see "Lists in floating parts" |
 | `Tile` | a page to open with one click, in a grid of shortcuts | the site's icon, else the title's first letter; `symbol:` for an add tile |
@@ -179,7 +181,7 @@ A scrolling list stops at a row boundary (`n × Sizing.row`) and gets the same i
 
 Two screens show how the parts make a whole window; the prototype app on the `swift-ui-prototype` branch has both.
 
-- **Settings**: the categories where the sidebar is (`Sizing.sidebar`): a heading with a close button, a `SearchField`, then a `ListRow` per category. The chosen category fills the page panel on the page surface: its title in `title`, then `FormSection`s `section` apart, at most `formWidth` wide and centered, starting two `section`s from the top. Rows hold system controls (`Toggle` as a switch, `Picker`), text buttons, or an `InputField` `formField` wide whose error shows under it. Typing in the search field replaces the category with the matching rows of every category, each section named with its category; with none, an `EmptyState`. An irreversible action (clearing data) asks in a system alert whose default button (Return and Esc) is Cancel.
+- **Settings**: the categories where the sidebar is (`Sizing.sidebar`): a heading with a close button, a `SearchField`, then a `ListRow` per category. The chosen category fills the page panel on the page surface: its title in `title`, then `FormSection`s `section` apart, at most `formWidth` wide and centered, starting two `section`s from the top. Rows hold system controls (`Toggle` as a switch, `Picker`), text buttons, or an `InputField` `formField` wide whose error shows under it; a longer explanation goes behind a `HelpButton` after the row's name, a short one under it. Typing in the search field lists the matching rows of every category as `ListRow`s (the row's name, its section as the detail) grouped by category, and hides the categories without matches; choosing one, or Return in the field, opens its category, scrolls to the row and highlights it briefly (at once with Reduce Motion). With no match, an `EmptyState`. An irreversible action (clearing data) asks in a system alert whose default button (Return and Esc) is Cancel.
 - **New tab**: a large `SearchField` `searchWidth` wide, 18% of the way down (two `section`s at least); under it a grid of `Tile`s and the recently closed tabs as `ListRow`s under a `SectionHeader`. With text in the field, a `FloatingList` hangs from the field's bottom edge and grows down from it (the only glass on the page); the first row opens or searches for the text, Return opens the highlighted one. With no shortcuts and no closed tabs, an `EmptyState` with the action that adds one.
 
 ## Motion (`Motion`)
@@ -191,6 +193,8 @@ Two screens show how the parts make a whole window; the prototype app on the `sw
 | `fade` | ease in and out, 0.15 s | the same | content appearing in place |
 | `slide` | ease in and out, 0.25 s | at once | rows sliding, a sidebar opening |
 | `morph` | spring, 0.25 s, bounce 0.15 | ease in and out, 0.15 s, without moving | glass shapes turning into each other; floating parts showing and hiding |
+
+An item that was searched for or linked to gets the selected fill, holds it for `Motion.highlightHold` (1.2 s) and fades it out with `fade`; with Reduce Motion it appears and goes at once.
 
 Apply a role with `.animation(.morph, value:)` (it follows Reduce Motion by itself) or `withMotion(_:reduceMotion:)` from code. `moves(reduceMotion:)` says whether a role still moves things; when it does not, parts swap with a fade instead of changing shape.
 
@@ -214,3 +218,5 @@ When a screen needs something these rules do not cover:
 ## Gallery
 
 `DesignGallery` shows every part in every state, in light and dark side by side, with glass over a light, a dark and a saturated background, and switches for Increase Contrast, Reduce Transparency and Reduce Motion. `GalleryWindowController.export(to:)` writes one image per page and setting (`<page>.png`, `<page>-contrast.png`, `<page>-opaque.png`) for regression checks; it captures a window kept behind the others.
+
+The same switches apply to a running screen with `NOCTIS_DEBUG_ACCESSIBILITY` (a comma-separated list of `contrast`, `opaque` and `still`; `accessibilityPreview`), for checking it without changing the system's settings.

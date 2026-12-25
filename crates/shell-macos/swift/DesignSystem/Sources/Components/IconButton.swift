@@ -18,10 +18,13 @@ public struct IconButton: View {
     let label: String
     let isOn: Bool
     let size: Size
+    let tooltip: String?
     let action: () -> Void
 
-    public init(_ label: String, symbol: String, isOn: Bool = false, size: Size = .standard, action: @escaping () -> Void) {
+    /// - Parameter tooltip: When it says more than the label (a shortcut); the label otherwise.
+    public init(_ label: String, symbol: String, isOn: Bool = false, size: Size = .standard, tooltip: String? = nil, action: @escaping () -> Void) {
         self.label = label
+        self.tooltip = tooltip
         self.symbol = symbol
         self.isOn = isOn
         self.size = size
@@ -34,7 +37,7 @@ public struct IconButton: View {
                 .font(TextRole.body.font(.medium))
         }
         .buttonStyle(IconButtonStyle(isOn: isOn, side: size == .toolbar ? Sizing.toolbarButton : Sizing.iconButton))
-        .help(label)
+        .help(tooltip ?? label)
         .accessibilityLabel(label)
         .accessibilityAddTraits(isOn ? .isSelected : [])
     }

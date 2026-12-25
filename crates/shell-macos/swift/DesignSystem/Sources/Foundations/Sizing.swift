@@ -31,6 +31,8 @@ public enum Sizing {
     public static let tile: CGFloat = 120
     /// The icon square at the top of a tile.
     public static let tileIcon: CGFloat = 56
+    /// The width a help popover's text wraps at.
+    public static let helpText: CGFloat = 260
     /// A field in a form row.
     public static let formField: CGFloat = 240
     /// A sidebar, or a list of categories beside a screen's content.
@@ -54,6 +56,6 @@ public enum Sizing {
     ]
 
     static let widths: [(String, CGFloat)] = [
-        ("formField", formField), ("sidebar", sidebar), ("searchWidth", searchWidth), ("formWidth", formWidth),
+        ("helpText", helpText), ("formField", formField), ("sidebar", sidebar), ("searchWidth", searchWidth), ("formWidth", formWidth),
     ]
 }
