@@ -22,7 +22,8 @@ struct LinkStatusScreen: View {
     var body: some View {
         Text(model.snapshot.text)
             .textRole(.caption)
-            .foregroundStyle(ColorRole.secondaryText)
+            // Read to check where a link goes, so in the text color.
+            .foregroundStyle(ColorRole.text)
             .lineLimit(1)
             .padding(.horizontal, Spacing.medium)
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)

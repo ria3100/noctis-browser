@@ -71,7 +71,7 @@ public struct ListRow: View {
                         titleText
                         Text(detail)
                             .textRole(.caption)
-                            .foregroundStyle(ColorRole.secondaryText)
+                            .foregroundStyle(.readableSecondary)
                             .lineLimit(1)
                             .truncationMode(.middle)
                     }

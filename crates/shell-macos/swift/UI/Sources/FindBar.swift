@@ -67,7 +67,7 @@ struct FindBarScreen: View {
                 Text(model.snapshot.count)
                     .textRole(.caption)
                     .monospacedDigit()
-                    .foregroundStyle(ColorRole.secondaryText)
+                    .foregroundStyle(.readableSecondary)
                     .lineLimit(1)
                     .fixedSize()
             }

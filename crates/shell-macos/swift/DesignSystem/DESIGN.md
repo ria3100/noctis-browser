@@ -191,6 +191,7 @@ Shapes in one `GlassEffectContainer` melt together when they come within the con
 - **Increase Contrast**: reading glass carries more window color (+0.2), glass shapes get a border, the fills double and placeholders darken.
 - **Light theme**: glass gets the same border, since against a white page it has no edge of its own.
 - **Dark theme**: reading glass gets it too, since its layer matches a dark page.
+- **Secondary text on reading glass**: `.readableSecondary` (white at 0.78 in dark, black at 0.65 in light), which is `secondaryText` everywhere else. The system color falls below 4.5:1 there.
 - **Theme**: everything follows the system's appearance. Small glass parts may switch between light and dark glass on their own to stand out from what is behind them; text inside follows.
 - **Theme changes while running**: glass in an `NSHostingView` keeps the look it was first drawn with when the window's appearance changes, while colors around it follow. A host that holds glass watches its window's `effectiveAppearance` and makes its SwiftUI view again when the name changes; keep the view's state outside it so nothing is lost.
 

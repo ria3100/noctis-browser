@@ -114,7 +114,7 @@ struct PaletteScreen: View {
             if model.snapshot.opensPages {
                 Text(L10n.windowPaletteOpenHint)
                     .textRole(.caption)
-                    .foregroundStyle(ColorRole.secondaryText)
+                    .foregroundStyle(.readableSecondary)
                     .lineLimit(1)
                     .padding(.horizontal, Spacing.medium)
                     .frame(height: PaletteLayout.hint, alignment: .top)
