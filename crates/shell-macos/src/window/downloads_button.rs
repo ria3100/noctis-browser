@@ -519,6 +519,51 @@ fn close_private_confirmation(count: usize) -> crate::sheet::Confirmation {
 
 #[cfg(test)]
 mod tests {
+    use crate::downloads::{Entry, Status};
+
+    fn entry(status: Status, url: &str) -> Entry {
+        Entry {
+            id: 1,
+            name: "file.zip".into(),
+            url: url.into(),
+            path: None,
+            status,
+            started: 0,
+            ended: None,
+        }
+    }
+
+    fn offered(status: Status, url: &str) -> Vec<&'static str> {
+        super::row_actions(&entry(status, url))
+            .into_iter()
+            .map(|(identifier, _, _)| identifier)
+            .collect()
+    }
+
+    #[test]
+    fn rows_offer_only_what_their_download_can_do() {
+        let running = Status::Running {
+            completed: 1,
+            total: 2,
+        };
+        let paused = Status::Paused {
+            completed: 1,
+            total: 2,
+            retrying: false,
+        };
+        let url = "https://example.com/file.zip";
+        assert_eq!(offered(running, url), [super::ROW_PAUSE, super::ROW_CANCEL]);
+        assert_eq!(offered(paused, url), [super::ROW_RESUME, super::ROW_CANCEL]);
+        assert_eq!(offered(Status::Failed, url), [super::ROW_RETRY]);
+        assert_eq!(offered(Status::Failed, ""), [] as [&str; 0]);
+        assert_eq!(offered(Status::Cancelled, url), [] as [&str; 0]);
+        let gone = Status::Finished {
+            bytes: 2,
+            exists: false,
+        };
+        assert_eq!(offered(gone, url), [] as [&str; 0]);
+    }
+
     #[test]
     fn closing_private_downloads_is_irreversible_and_counts_them() {
         let c = super::close_private_confirmation(3);
