@@ -422,6 +422,54 @@ nonisolated public struct TourSnapshot: Codable, Hashable, Sendable {
     }
 }
 
+nonisolated public struct LibraryRow: Codable, Hashable, Sendable {
+    public var url: String
+    public var title: String
+    public var time: Int64
+
+    public init(url: String, title: String, time: Int64) {
+        self.url = url
+        self.title = title
+        self.time = time
+    }
+}
+
+nonisolated public struct LibrarySite: Codable, Hashable, Sendable {
+    public var site: String
+    public var rows: [LibraryRow]
+
+    public init(site: String, rows: [LibraryRow]) {
+        self.site = site
+        self.rows = rows
+    }
+}
+
+nonisolated public struct LibrarySnapshot: Codable, Hashable, Sendable {
+    public var kind: LibraryKind
+    public var rows: [LibraryRow]
+    public var sites: [LibrarySite]
+    public var grouped: Bool
+    public var period: HistoryPeriod
+    public var complete: Bool
+    public var generation: UInt64
+    public var shown: UInt64
+    public var locale: String
+    public var columns: String?
+
+    public init(kind: LibraryKind, rows: [LibraryRow], sites: [LibrarySite], grouped: Bool, period: HistoryPeriod, complete: Bool, generation: UInt64, shown: UInt64, locale: String, columns: String?) {
+        self.kind = kind
+        self.rows = rows
+        self.sites = sites
+        self.grouped = grouped
+        self.period = period
+        self.complete = complete
+        self.generation = generation
+        self.shown = shown
+        self.locale = locale
+        self.columns = columns
+    }
+}
+
 nonisolated public struct PermissionDefaultRow: Codable, Hashable, Sendable {
     public var permission: PermissionKind
     public var deny: Bool
@@ -1296,6 +1344,164 @@ nonisolated public enum ThemeChoice: Codable, Hashable, Sendable {
     }
 }
 
+nonisolated public enum LibraryKind: Codable, Hashable, Sendable {
+    case history
+    case bookmarks
+
+    private enum CodingKeys: String, CodingKey {
+        case type
+    }
+
+    public init(from decoder: any Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        switch try container.decode(String.self, forKey: .type) {
+        case "history":
+            self = .history
+        case "bookmarks":
+            self = .bookmarks
+        case let other:
+            throw DecodingError.dataCorruptedError(forKey: .type, in: container, debugDescription: "unknown \(other)")
+        }
+    }
+
+    public func encode(to encoder: any Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        switch self {
+        case .history:
+            try container.encode("history", forKey: .type)
+        case .bookmarks:
+            try container.encode("bookmarks", forKey: .type)
+        }
+    }
+}
+
+nonisolated public enum HistoryPeriod: Codable, Hashable, Sendable {
+    case today
+    case yesterday
+    case lastWeek
+    case all
+
+    private enum CodingKeys: String, CodingKey {
+        case type
+    }
+
+    public init(from decoder: any Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        switch try container.decode(String.self, forKey: .type) {
+        case "today":
+            self = .today
+        case "yesterday":
+            self = .yesterday
+        case "lastWeek":
+            self = .lastWeek
+        case "all":
+            self = .all
+        case let other:
+            throw DecodingError.dataCorruptedError(forKey: .type, in: container, debugDescription: "unknown \(other)")
+        }
+    }
+
+    public func encode(to encoder: any Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        switch self {
+        case .today:
+            try container.encode("today", forKey: .type)
+        case .yesterday:
+            try container.encode("yesterday", forKey: .type)
+        case .lastWeek:
+            try container.encode("lastWeek", forKey: .type)
+        case .all:
+            try container.encode("all", forKey: .type)
+        }
+    }
+}
+
+nonisolated public enum LibraryAction: Codable, Hashable, Sendable {
+    case search(query: String)
+    case setPeriod(period: HistoryPeriod)
+    case setGroupedBySite(on: Bool)
+    case loadMore(loaded: UInt32)
+    case open(urls: [String])
+    case delete(urls: [String])
+    case deleteSite(site: String)
+    case deleteSiteOfPage(url: String)
+    case rename(url: String)
+    case clearHistory
+    case saveColumns(columns: String)
+
+    private enum CodingKeys: String, CodingKey {
+        case type, columns, loaded, on, period, query, site, url, urls
+    }
+
+    public init(from decoder: any Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        switch try container.decode(String.self, forKey: .type) {
+        case "search":
+            self = .search(query: try container.decode(String.self, forKey: .query))
+        case "setPeriod":
+            self = .setPeriod(period: try container.decode(HistoryPeriod.self, forKey: .period))
+        case "setGroupedBySite":
+            self = .setGroupedBySite(on: try container.decode(Bool.self, forKey: .on))
+        case "loadMore":
+            self = .loadMore(loaded: try container.decode(UInt32.self, forKey: .loaded))
+        case "open":
+            self = .open(urls: try container.decode([String].self, forKey: .urls))
+        case "delete":
+            self = .delete(urls: try container.decode([String].self, forKey: .urls))
+        case "deleteSite":
+            self = .deleteSite(site: try container.decode(String.self, forKey: .site))
+        case "deleteSiteOfPage":
+            self = .deleteSiteOfPage(url: try container.decode(String.self, forKey: .url))
+        case "rename":
+            self = .rename(url: try container.decode(String.self, forKey: .url))
+        case "clearHistory":
+            self = .clearHistory
+        case "saveColumns":
+            self = .saveColumns(columns: try container.decode(String.self, forKey: .columns))
+        case let other:
+            throw DecodingError.dataCorruptedError(forKey: .type, in: container, debugDescription: "unknown \(other)")
+        }
+    }
+
+    public func encode(to encoder: any Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        switch self {
+        case let .search(query):
+            try container.encode("search", forKey: .type)
+            try container.encode(query, forKey: .query)
+        case let .setPeriod(period):
+            try container.encode("setPeriod", forKey: .type)
+            try container.encode(period, forKey: .period)
+        case let .setGroupedBySite(on):
+            try container.encode("setGroupedBySite", forKey: .type)
+            try container.encode(on, forKey: .on)
+        case let .loadMore(loaded):
+            try container.encode("loadMore", forKey: .type)
+            try container.encode(loaded, forKey: .loaded)
+        case let .open(urls):
+            try container.encode("open", forKey: .type)
+            try container.encode(urls, forKey: .urls)
+        case let .delete(urls):
+            try container.encode("delete", forKey: .type)
+            try container.encode(urls, forKey: .urls)
+        case let .deleteSite(site):
+            try container.encode("deleteSite", forKey: .type)
+            try container.encode(site, forKey: .site)
+        case let .deleteSiteOfPage(url):
+            try container.encode("deleteSiteOfPage", forKey: .type)
+            try container.encode(url, forKey: .url)
+        case let .rename(url):
+            try container.encode("rename", forKey: .type)
+            try container.encode(url, forKey: .url)
+        case .clearHistory:
+            try container.encode("clearHistory", forKey: .type)
+        case let .saveColumns(columns):
+            try container.encode("saveColumns", forKey: .type)
+            try container.encode(columns, forKey: .columns)
+        }
+    }
+}
+
 nonisolated public enum Action: Codable, Hashable, Sendable {
     case selectSettingsPane(pane: SettingsPane)
     case closeSettings
@@ -1360,12 +1566,13 @@ nonisolated public enum Action: Codable, Hashable, Sendable {
     case restart
     case setCloseWindowShortcut(on: Bool)
     case showTour
+    case library(action: LibraryAction)
     case run(command: Command)
     case answer(request: UInt64, choice: UInt32)
     case ping(sequence: UInt64)
 
     private enum CodingKeys: String, CodingKey {
-        case type, choice, client, code, command, deny, domain, engine, family, host, id, key, limited, megabytes, minutes, name, on, origin, pane, path, permission, points, profile, request, sequence, source, space, theme, zoom
+        case type, action, choice, client, code, command, deny, domain, engine, family, host, id, key, limited, megabytes, minutes, name, on, origin, pane, path, permission, points, profile, request, sequence, source, space, theme, zoom
     }
 
     public init(from decoder: any Decoder) throws {
@@ -1497,6 +1704,8 @@ nonisolated public enum Action: Codable, Hashable, Sendable {
             self = .setCloseWindowShortcut(on: try container.decode(Bool.self, forKey: .on))
         case "showTour":
             self = .showTour
+        case "library":
+            self = .library(action: try container.decode(LibraryAction.self, forKey: .action))
         case "run":
             self = .run(command: try container.decode(Command.self, forKey: .command))
         case "answer":
@@ -1696,6 +1905,9 @@ nonisolated public enum Action: Codable, Hashable, Sendable {
             try container.encode(on, forKey: .on)
         case .showTour:
             try container.encode("showTour", forKey: .type)
+        case let .library(action):
+            try container.encode("library", forKey: .type)
+            try container.encode(action, forKey: .action)
         case let .run(command):
             try container.encode("run", forKey: .type)
             try container.encode(command, forKey: .command)

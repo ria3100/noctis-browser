@@ -467,6 +467,41 @@ contract! {
         terminal_enabled: bool,
     }
 
+    /// A page in history (`time` is the last visit) or a bookmark (`time` is when it was added),
+    /// in Unix seconds.
+    struct LibraryRow {
+        url: String,
+        title: String,
+        time: i64,
+    }
+
+    /// History grouped by site: the site without `www.` and its pages, newest first.
+    struct LibrarySite {
+        site: String,
+        rows: Vec<LibraryRow>,
+    }
+
+    /// The History or Bookmarks window: the loaded rows for the current search, period and
+    /// grouping. History loads in pages as the list scrolls; grouping loads it all.
+    struct LibrarySnapshot {
+        kind: LibraryKind,
+        rows: Vec<LibraryRow>,
+        /// Set instead of `rows` when grouping by site.
+        sites: Vec<LibrarySite>,
+        grouped: bool,
+        period: HistoryPeriod,
+        /// Every row for the search and period is loaded.
+        complete: bool,
+        /// Changes when a new search, period or grouping starts the list again from the top.
+        generation: u64,
+        /// Changes each time the window is shown, which focuses the search field.
+        shown: u64,
+        /// The UI language with the user's region, for dates.
+        locale: String,
+        /// The saved column widths and order, as the screen wrote them.
+        columns: Option<String>,
+    }
+
     struct PermissionDefaultRow {
         permission: PermissionKind,
         deny: bool,
@@ -672,6 +707,37 @@ contract! {
         Dark,
     }
 
+    enum LibraryKind {
+        History,
+        Bookmarks,
+    }
+
+    /// Which history the History window lists.
+    enum HistoryPeriod {
+        Today,
+        Yesterday,
+        LastWeek,
+        All,
+    }
+
+    /// What the user did in the History or Bookmarks window.
+    enum LibraryAction {
+        Search { query: String },
+        SetPeriod { period: HistoryPeriod },
+        SetGroupedBySite { on: bool },
+        /// The list shows its last rows: loads the next page of history after the `loaded` rows.
+        LoadMore { loaded: u32 },
+        Open { urls: Vec<String> },
+        Delete { urls: Vec<String> },
+        /// Asks, then deletes the history of `site`.
+        DeleteSite { site: String },
+        /// Asks, then deletes the history of the site `url` is on.
+        DeleteSiteOfPage { url: String },
+        Rename { url: String },
+        ClearHistory,
+        SaveColumns { columns: String },
+    }
+
     /// What the user did in a Swift screen.
     enum Action {
         SelectSettingsPane { pane: SettingsPane },
@@ -740,6 +806,8 @@ contract! {
         Restart,
         SetCloseWindowShortcut { on: bool },
         ShowTour,
+        /// An action of the History or Bookmarks window.
+        Library { action: LibraryAction },
         Run { command: Command },
         /// The answer to a request: the index of the chosen button.
         Answer { request: u64, choice: u32 },

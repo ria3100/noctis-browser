@@ -7,6 +7,8 @@
 //! Stored per profile in `library.sqlite3` in the profile's folder. With NOCTIS_TEMPORARY_PROFILE
 //! the data lives in memory only.
 
+mod swift;
+
 use crate::cocoa::{TargetAction, button, menu_item};
 use crate::space::{ProfileId, SpaceId};
 use crate::ui::tokens::{color, spacing};
@@ -352,6 +354,13 @@ pub struct Ivars {
     complete: Cell<bool>,
     /// The library changed while the window was hidden.
     stale: Cell<bool>,
+    /// The Swift screen, which then fills the window instead of the AppKit views.
+    swift: OnceCell<crate::swift_ui::SwiftView>,
+    /// The Swift screen's search.
+    query: RefCell<String>,
+    /// See `LibrarySnapshot::generation` and `shown`.
+    generation: Cell<u64>,
+    shown: Cell<u64>,
 }
 
 define_class!(
@@ -478,70 +487,92 @@ define_class!(
                     .filter_map(|i| rows.get(i).map(|r| r.url.clone()))
                     .collect()
             };
-            let kind = self.ivars().kind;
-            self.with_library(|s| {
-                for url in &urls {
-                    let _ = match kind {
-                        Kind::History => s.delete_history(url),
-                        Kind::Bookmarks => s.remove_bookmark(url),
-                    };
-                }
-            });
-            match kind {
-                Kind::History => self.reload_in_place(),
-                Kind::Bookmarks => bookmarks_changed(),
-            }
+            self.delete_urls(&urls);
         }
 
         #[unsafe(method(renameRow:))]
         fn rename_row(&self, _sender: Option<&AnyObject>) {
-            let (Some(window), Some(&index)) =
-                (self.ivars().window.get(), self.target_rows().first())
-            else {
-                return;
-            };
-            let Some((url, title)) = self
-                .ivars()
-                .rows
-                .borrow()
-                .get(index)
-                .map(|r| (r.url.clone(), r.title.clone()))
-            else {
-                return;
-            };
-            let mtm = self.mtm();
-            let alert = NSAlert::new(mtm);
-            alert.setMessageText(&NSString::from_str(&tr!("library-rename-bookmark")));
-            let field = NSTextField::textFieldWithString(&NSString::from_str(&title), mtm);
-            field.setFrameSize(NSSize::new(280.0, 22.0));
-            alert.setAccessoryView(Some(&field));
-            alert.addButtonWithTitle(&NSString::from_str(&tr!("library-rename")));
-            crate::ui::add_cancel_button(&alert, &tr!("library-cancel"));
-            alert.window().setInitialFirstResponder(Some(&field));
-            let this = self.retain();
-            let handler = RcBlock::new(move |response: NSModalResponse| {
-                if response != 1000 {
-                    return;
-                }
-                let title = field.stringValue().to_string();
-                this.with_library(|s| s.add_bookmark(&url, title.trim(), now()));
-                bookmarks_changed();
-            });
-            alert.beginSheetModalForWindow_completionHandler(window, Some(&handler));
+            let url = self
+                .target_rows()
+                .first()
+                .and_then(|&index| self.ivars().rows.borrow().get(index).map(|r| r.url.clone()));
+            if let Some(url) = url {
+                self.rename(&url);
+            }
         }
 
         /// Opens Clear Browsing Data with History checked.
         #[unsafe(method(clearHistory:))]
         fn clear_history(&self, _sender: Option<&AnyObject>) {
-            let controller = crate::window::all_controllers()
-                .into_iter()
-                .find(|c| !c.is_private());
-            if let (Some(window), Some(controller)) = (self.ivars().window.get(), controller) {
-                controller.confirm_clear_browsing_data(window, crate::site_data::Selection::HISTORY);
-            }
+            self.open_clear_history();
         }
     }
 );
+
+impl LibraryWindow {
+    fn delete_urls(&self, urls: &[String]) {
+        let kind = self.ivars().kind;
+        self.with_library(|s| {
+            for url in urls {
+                let _ = match kind {
+                    Kind::History => s.delete_history(url),
+                    Kind::Bookmarks => s.remove_bookmark(url),
+                };
+            }
+        });
+        match kind {
+            Kind::History => self.reload_in_place(),
+            Kind::Bookmarks => bookmarks_changed(),
+        }
+    }
+
+    /// Asks for a new name for the bookmark of `url`.
+    fn rename(&self, url: &str) {
+        let Some(window) = self.ivars().window.get() else {
+            return;
+        };
+        let Some(title) = self
+            .ivars()
+            .rows
+            .borrow()
+            .iter()
+            .find(|r| r.url == url)
+            .map(|r| r.title.clone())
+        else {
+            return;
+        };
+        let url = url.to_owned();
+        let mtm = self.mtm();
+        let alert = NSAlert::new(mtm);
+        alert.setMessageText(&NSString::from_str(&tr!("library-rename-bookmark")));
+        let field = NSTextField::textFieldWithString(&NSString::from_str(&title), mtm);
+        field.setFrameSize(NSSize::new(280.0, 22.0));
+        alert.setAccessoryView(Some(&field));
+        alert.addButtonWithTitle(&NSString::from_str(&tr!("library-rename")));
+        crate::ui::add_cancel_button(&alert, &tr!("library-cancel"));
+        alert.window().setInitialFirstResponder(Some(&field));
+        let this = self.retain();
+        let handler = RcBlock::new(move |response: NSModalResponse| {
+            if response != 1000 {
+                return;
+            }
+            let title = field.stringValue().to_string();
+            this.with_library(|s| s.add_bookmark(&url, title.trim(), now()));
+            bookmarks_changed();
+        });
+        alert.beginSheetModalForWindow_completionHandler(window, Some(&handler));
+    }
+
+    /// Opens Clear Browsing Data with History checked.
+    fn open_clear_history(&self) {
+        let controller = crate::window::all_controllers()
+            .into_iter()
+            .find(|c| !c.is_private());
+        if let (Some(window), Some(controller)) = (self.ivars().window.get(), controller) {
+            controller.confirm_clear_browsing_data(window, crate::site_data::Selection::HISTORY);
+        }
+    }
+}
 
 impl LibraryWindow {
     fn cell_view(
@@ -604,6 +635,7 @@ impl LibraryWindow {
         *self.ivars().space.borrow_mut() = Some(space.clone());
         let window = self.ivars().window.get_or_init(|| self.make_window());
         self.refresh_title();
+        self.ivars().shown.set(self.ivars().shown.get() + 1);
         self.reload();
         window.makeKeyAndOrderFront(None);
         if let Some(search) = self.ivars().search.get() {
@@ -644,6 +676,11 @@ impl LibraryWindow {
     /// Reloads after a change made elsewhere (a visit, a deletion), keeping the loaded rows, the
     /// selection and the scroll position.
     fn reload_in_place(&self) {
+        // The Swift list keeps its selection and scroll position by itself.
+        if self.ivars().swift.get().is_some() {
+            self.load_rows(self.ivars().rows.borrow().len());
+            return;
+        }
         let Some(table) = self.ivars().table.get() else {
             return;
         };
@@ -671,24 +708,22 @@ impl LibraryWindow {
 
     /// Reloads for a new search, period or grouping: back to the top.
     fn reload(&self) {
-        let Some(table) = self.ivars().table.get() else {
-            return;
-        };
+        self.ivars()
+            .generation
+            .set(self.ivars().generation.get() + 1);
         self.load_rows(0);
-        table.scrollRowToVisible(0);
+        if let Some(table) = self.ivars().table.get() {
+            table.scrollRowToVisible(0);
+        }
     }
 
     /// Loads the rows; history loads at least `at_least` entries (whole pages).
     fn load_rows(&self, at_least: usize) {
-        let Some(table) = self.ivars().table.get() else {
+        if self.ivars().table.get().is_none() && self.ivars().swift.get().is_none() {
             return;
-        };
-        let query = self
-            .ivars()
-            .search
-            .get()
-            .map_or_default(|s| s.stringValue().to_string());
-        let query = query.trim();
+        }
+        let query = self.search_query();
+        let query = query.as_str();
         self.ivars().complete.set(false);
         self.ivars().stale.set(false);
         let rows = match self.ivars().kind {
@@ -717,10 +752,16 @@ impl LibraryWindow {
                 .collect(),
         };
         *self.ivars().rows.borrow_mut() = rows;
-        table.reloadData();
+        if let Some(table) = self.ivars().table.get() {
+            table.reloadData();
+        }
+        self.update_swift();
     }
 
     fn search_query(&self) -> String {
+        if self.ivars().swift.get().is_some() {
+            return self.ivars().query.borrow().trim().to_owned();
+        }
         self.ivars()
             .search
             .get()
@@ -786,7 +827,14 @@ impl LibraryWindow {
 
     /// Asks, then deletes every history entry for the clicked row's site.
     fn confirm_delete_site_history(&self) {
-        let (Some(window), Some(site)) = (self.ivars().window.get(), self.clicked_site()) else {
+        if let Some(site) = self.clicked_site() {
+            self.confirm_delete_site(site);
+        }
+    }
+
+    /// Asks, then deletes every history entry for `site`.
+    fn confirm_delete_site(&self, site: String) {
+        let Some(window) = self.ivars().window.get() else {
             return;
         };
         let alert = NSAlert::new(self.mtm());
@@ -833,22 +881,29 @@ impl LibraryWindow {
             let all = self.ivars().rows.borrow();
             rows.iter()
                 .filter_map(|&i| all.get(i).map(|r| r.url.clone()))
-                .filter(|url| !url.is_empty())
                 .collect()
         };
-        if urls.is_empty() {
-            return;
+        open_urls(urls);
+    }
+}
+
+/// Opens `urls` in new tabs of the front window and brings it forward.
+fn open_urls(urls: Vec<String>) {
+    let urls: Vec<String> = urls.into_iter().filter(|url| !url.is_empty()).collect();
+    if urls.is_empty() {
+        return;
+    }
+    if let Some(app) = crate::window::front_controller() {
+        for url in urls {
+            app.open_in_new_tab(&url);
         }
-        if let Some(app) = crate::window::front_controller() {
-            for url in urls {
-                app.open_in_new_tab(&url);
-            }
-            if let Some(window) = app.window() {
-                window.makeKeyAndOrderFront(None);
-            }
+        if let Some(window) = app.window() {
+            window.makeKeyAndOrderFront(None);
         }
     }
+}
 
+impl LibraryWindow {
     fn format_time(&self, time: i64) -> String {
         let formatter = self.ivars().date_formatter.get_or_init(|| {
             let formatter = NSDateFormatter::new();
@@ -943,15 +998,9 @@ impl LibraryWindow {
         window.setMinSize(NSSize::new(360.0, 240.0));
         window.center();
         autosave_frame(&window, autosave);
-        // SAFETY: The library window object lives until exit, so the observer never dangles;
-        // windowDeminiaturized: takes the notification.
-        unsafe {
-            NSNotificationCenter::defaultCenter().addObserver_selector_name_object(
-                self,
-                sel!(windowDeminiaturized:),
-                Some(NSWindowDidDeminiaturizeNotification),
-                Some(&window),
-            );
+        self.observe_deminiaturize(&window);
+        if crate::swift_ui::enabled() && self.build_swift(&window) {
+            return window;
         }
         let content = window.contentView().expect("window has a content view");
         let size = content.bounds().size;
@@ -1021,6 +1070,20 @@ impl LibraryWindow {
         );
         content.addSubview(&clear);
         window
+    }
+
+    /// Reloads a list that went stale while the window was minimized.
+    fn observe_deminiaturize(&self, window: &NSWindow) {
+        // SAFETY: The library window object lives until exit, so the observer never dangles;
+        // windowDeminiaturized: takes the notification.
+        unsafe {
+            NSNotificationCenter::defaultCenter().addObserver_selector_name_object(
+                self,
+                sel!(windowDeminiaturized:),
+                Some(NSWindowDidDeminiaturizeNotification),
+                Some(window),
+            );
+        }
     }
 
     /// The period menu, Group by Site and loading more history while scrolling.
