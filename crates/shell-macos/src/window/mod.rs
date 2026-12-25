@@ -2259,7 +2259,7 @@ define_class!(
         /// The tag is the space index.
         #[unsafe(method(newFolderInSpace:))]
         fn new_folder_in_space(&self, sender: Option<&AnyObject>) {
-            if let Some(space) = self.space_for_tag(sender_tag(sender)) {
+            if let Some(space) = self.space_for_sender(sender) {
                 self.new_folder(space.id, None);
             }
         }
@@ -2279,7 +2279,7 @@ define_class!(
         /// The New Space sheet with the profile of the space whose index is the tag.
         #[unsafe(method(newSpaceInProfile:))]
         fn new_space_in_profile(&self, sender: Option<&AnyObject>) {
-            if let Some(space) = self.space_for_tag(sender_tag(sender)) {
+            if let Some(space) = self.space_for_sender(sender) {
                 self.present_new_space(Some(space.profile));
             }
         }
@@ -2324,7 +2324,7 @@ define_class!(
         /// The same for the profile of the space whose index is the tag.
         #[unsafe(method(toggleProfileSidebarMode:))]
         fn toggle_profile_sidebar_mode_action(&self, sender: Option<&AnyObject>) {
-            if let Some(space) = self.space_for_tag(sender_tag(sender)) {
+            if let Some(space) = self.space_for_sender(sender) {
                 self.toggle_sidebar_mode(&space.id);
             }
         }
@@ -2333,7 +2333,7 @@ define_class!(
         /// place toward the start of its profile's spaces.
         #[unsafe(method(moveSpaceUp:))]
         fn move_space_up(&self, sender: Option<&AnyObject>) {
-            if let Some(space) = self.space_for_tag(sender_tag(sender)).filter(|_| !self.is_private()) {
+            if let Some(space) = self.space_for_sender(sender).filter(|_| !self.is_private()) {
                 space_order::move_space_by(&space.id, space::Direction::Previous);
             }
         }
@@ -2341,7 +2341,7 @@ define_class!(
         /// The same toward the end.
         #[unsafe(method(moveSpaceDown:))]
         fn move_space_down(&self, sender: Option<&AnyObject>) {
-            if let Some(space) = self.space_for_tag(sender_tag(sender)).filter(|_| !self.is_private()) {
+            if let Some(space) = self.space_for_sender(sender).filter(|_| !self.is_private()) {
                 space_order::move_space_by(&space.id, space::Direction::Next);
             }
         }
@@ -2349,7 +2349,7 @@ define_class!(
         /// The tag is the space index.
         #[unsafe(method(newTabInSpace:))]
         fn new_tab_in_space_action(&self, sender: Option<&AnyObject>) {
-            if let Some(space) = self.space_for_tag(sender_tag(sender)) {
+            if let Some(space) = self.space_for_sender(sender) {
                 self.new_tab_in_space(&space);
             }
         }
@@ -2357,7 +2357,7 @@ define_class!(
         /// From the menu bar, edits the active tab's space.
         #[unsafe(method(editSpace:))]
         fn edit_space(&self, sender: Option<&AnyObject>) {
-            if let Some(space) = self.space_for_tag(sender_tag(sender)) {
+            if let Some(space) = self.space_for_sender(sender) {
                 self.present_edit_space(&space);
             }
         }
@@ -2365,7 +2365,7 @@ define_class!(
         /// From the menu bar, deletes the active tab's space.
         #[unsafe(method(deleteSpace:))]
         fn delete_space(&self, sender: Option<&AnyObject>) {
-            if let Some(space) = self.space_for_tag(sender_tag(sender)) {
+            if let Some(space) = self.space_for_sender(sender) {
                 self.confirm_delete_space(space);
             }
         }
@@ -2373,7 +2373,7 @@ define_class!(
         /// From the menu bar, edits the profile of the active tab's space.
         #[unsafe(method(editProfile:))]
         fn edit_profile(&self, sender: Option<&AnyObject>) {
-            if let Some(space) = self.space_for_tag(sender_tag(sender)) {
+            if let Some(space) = self.space_for_sender(sender) {
                 self.present_edit_profile(&space.profile);
             }
         }
@@ -2381,7 +2381,7 @@ define_class!(
         /// From the menu bar, deletes the profile of the active tab's space.
         #[unsafe(method(deleteProfile:))]
         fn delete_profile(&self, sender: Option<&AnyObject>) {
-            if let Some(space) = self.space_for_tag(sender_tag(sender)) {
+            if let Some(space) = self.space_for_sender(sender) {
                 self.confirm_delete_profile(&space.profile);
             }
         }
@@ -2395,7 +2395,7 @@ define_class!(
         /// Opens the space's working folder in Finder, creating it first if needed.
         #[unsafe(method(showWorkingFolder:))]
         fn show_working_folder(&self, sender: Option<&AnyObject>) {
-            if let Some(space) = self.space_for_tag(sender_tag(sender)) {
+            if let Some(space) = self.space_for_sender(sender) {
                 self.show_working_folder_of(&space.id);
             }
         }
@@ -3556,7 +3556,7 @@ impl WindowController {
 
 /// Tag of the sending menu item or button (`None` otherwise). Menu bar items have tag 0, so
 /// space menu bar items use -1 to tell them apart.
-fn sender_tag(sender: Option<&AnyObject>) -> Option<isize> {
+pub(super) fn sender_tag(sender: Option<&AnyObject>) -> Option<isize> {
     let sender = sender?;
     let tag = if let Some(item) = sender.downcast_ref::<NSMenuItem>() {
         item.tag()

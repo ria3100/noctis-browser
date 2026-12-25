@@ -194,7 +194,7 @@ impl WindowController {
             } else {
                 Direction::Next
             };
-            let space = self.space_for_tag(Some(item.tag()));
+            let space = self.space_for_item(item);
             Some(
                 !self.is_private()
                     && space.is_some_and(|s| super::space_order::can_move(&s.id, direction)),
@@ -206,7 +206,7 @@ impl WindowController {
                     .is_some_and(|current| space::can_show_all(&current)),
             )
         } else if action == objc2::sel!(toggleProfileSidebarMode:) {
-            let space = self.space_for_tag(Some(item.tag()));
+            let space = self.space_for_item(item);
             state(
                 space
                     .as_ref()

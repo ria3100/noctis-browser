@@ -11,7 +11,7 @@
 //! While there are several profiles, the current space's profile is named in a line above it.
 
 use noctis_core::space_nav::StripEntry;
-use objc2::rc::Retained;
+use objc2::rc::{Retained, Weak};
 use objc2::runtime::Sel;
 use objc2::{DefinedClass, MainThreadOnly, Message, sel};
 use objc2_app_kit::{
@@ -68,6 +68,8 @@ pub(super) struct Item {
     description: RefCell<String>,
     /// The look last drawn.
     shown: RefCell<Option<DotLook>>,
+    /// Made when it opens, since it lists the space's recipes and depends on the profiles.
+    _menu: Option<crate::ui::live_menu::LiveMenu>,
 }
 
 /// What a dot shows apart from its mark.
@@ -79,15 +81,7 @@ struct DotLook {
     /// `DotLayout::cell`, compared by bits.
     cell: u64,
     large: bool,
-    /// The space or profile whose menu it has: the index of the space, or of the profile's first.
-    menu: DotMenu,
     label: String,
-}
-
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum DotMenu {
-    Space(usize),
-    Profile(usize),
 }
 
 pub(crate) struct SpaceStrip {
@@ -382,11 +376,9 @@ impl WindowController {
                 "spaces-profile-name-accessibility",
                 name = name.as_str()
             ))));
-        let first = spaces
-            .iter()
-            .position(|s| s.profile == profile)
-            .unwrap_or(0);
-        let menu = self.profile_context_menu(first);
+        let Some(menu) = self.profile_context_menu(&profile) else {
+            return;
+        };
         // SAFETY: The views retain the menu; item targets reference the controller weakly.
         unsafe {
             strip.profile.view.setMenu(Some(&menu));
@@ -407,12 +399,28 @@ impl WindowController {
             .heightAnchor()
             .constraintEqualToConstant(SPACE_STRIP_HEIGHT)
             .setActive(true);
+        let menu = match entry {
+            StripEntry::Space(id) => Some(self.live_space_menu(id, true)),
+            StripEntry::Profile(profile) => {
+                let this = Weak::from(self);
+                let profile = profile.clone();
+                Some(crate::ui::live_menu::LiveMenu::new(self.mtm(), move || {
+                    this.load()?.profile_context_menu(&profile)
+                }))
+            }
+            StripEntry::Separator => None,
+        };
+        if let Some(menu) = &menu {
+            // SAFETY: The button retains the menu; item targets reference the controller weakly.
+            unsafe { dot.button.setMenu(Some(&menu.menu)) };
+        }
         Item {
             entry: entry.clone(),
             dot,
             width,
             description: RefCell::default(),
             shown: RefCell::default(),
+            _menu: menu,
         }
     }
 
@@ -545,13 +553,8 @@ impl WindowController {
         item.dot
             .button
             .setTag(isize::try_from(look.position).unwrap_or(isize::MAX));
-        let menu = match look.menu {
-            DotMenu::Space(index) => self.space_context_menu(index, true),
-            DotMenu::Profile(first) => self.profile_context_menu(first),
-        };
         self.finish_strip_item(
             item,
-            &menu,
             look.current,
             DotLayout {
                 cell: f64::from_bits(look.cell),
@@ -561,39 +564,26 @@ impl WindowController {
         );
     }
 
-    /// The menu of a profile's dot and header; `first` is the index of its first space.
-    pub(crate) fn profile_context_menu(&self, first: usize) -> Retained<NSMenu> {
-        let tag = isize::try_from(first).unwrap_or(isize::MAX);
-        let menu = NSMenu::new(self.mtm());
-        super::spaces::add_groups(
-            &menu,
-            self,
-            &[
-                vec![
-                    (tr!("menu-new-space"), sel!(newSpaceInProfile:)),
-                    (tr!("menu-show-all-spaces"), sel!(toggleProfileSidebarMode:)),
-                ],
-                vec![(tr!("menu-edit-profile"), sel!(editProfile:))],
-                vec![(tr!("menu-delete-profile"), sel!(deleteProfile:))],
-            ],
-            Some(tag),
-        );
-        menu
+    /// The menu of a profile's dot and name; its items act on the profile's first space.
+    pub(crate) fn profile_context_menu(&self, profile: &ProfileId) -> Option<Retained<NSMenu>> {
+        let first = space::spaces_of(profile).into_iter().next()?;
+        let item = |title: String, action: Sel| super::spaces::MenuLine::Item {
+            title,
+            action: Some(action),
+            id: Some(first.id.as_str().to_owned()),
+        };
+        Some(self.menu_from_lines(&[
+            item(tr!("menu-new-space"), sel!(newSpaceInProfile:)),
+            item(tr!("menu-show-all-spaces"), sel!(toggleProfileSidebarMode:)),
+            super::spaces::MenuLine::Separator,
+            item(tr!("menu-edit-profile"), sel!(editProfile:)),
+            super::spaces::MenuLine::Separator,
+            item(tr!("menu-delete-profile"), sel!(deleteProfile:)),
+        ]))
     }
 
-    fn finish_strip_item(
-        &self,
-        item: &Item,
-        menu: &NSMenu,
-        is_current: bool,
-        layout: DotLayout,
-        label: &str,
-    ) {
+    fn finish_strip_item(&self, item: &Item, is_current: bool, layout: DotLayout, label: &str) {
         item.dot.button.setAccessibilitySelected(is_current);
-        // SAFETY: The button retains the menu; item targets reference the controller weakly.
-        unsafe {
-            item.dot.button.setMenu(Some(menu));
-        }
         item.dot.set_look((is_current, layout.large));
         self.show_strip_mark(item, label);
     }
@@ -785,14 +775,11 @@ fn dot_look(
     current: bool,
     layout: DotLayout,
 ) -> Option<DotLook> {
-    let (menu, label) = match entry {
-        StripEntry::Space(id) => {
-            let index = spaces.iter().position(|s| s.id == *id)?;
-            (DotMenu::Space(index), space::space_label(&spaces[index]))
-        }
+    let label = match entry {
+        StripEntry::Space(id) => space::space_label(spaces.iter().find(|s| s.id == *id)?),
         StripEntry::Profile(profile) => {
-            let first = spaces.iter().position(|s| s.profile == *profile)?;
-            (DotMenu::Profile(first), profile_label(profile, spaces))
+            spaces.iter().find(|s| s.profile == *profile)?;
+            profile_label(profile, spaces)
         }
         StripEntry::Separator => return None,
     };
@@ -801,7 +788,6 @@ fn dot_look(
         current,
         cell: layout.cell.to_bits(),
         large: layout.large,
-        menu,
         label,
     })
 }

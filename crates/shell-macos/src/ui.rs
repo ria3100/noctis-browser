@@ -12,6 +12,7 @@ pub(crate) mod help_button;
 pub(crate) mod hover;
 pub(crate) mod icon_button;
 pub(crate) mod list_row;
+pub(crate) mod live_menu;
 pub(crate) mod multiline_field;
 pub(crate) mod reveal;
 pub(crate) mod row;

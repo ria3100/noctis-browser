@@ -7,7 +7,7 @@
 use std::cell::{Cell, RefCell};
 
 use objc2::rc::{Retained, Weak};
-use objc2::runtime::{ProtocolObject, Sel};
+use objc2::runtime::{AnyObject, ProtocolObject, Sel};
 use objc2::{
     ClassType, DefinedClass, MainThreadMarker, MainThreadOnly, Message, define_class, msg_send, sel,
 };
@@ -20,7 +20,7 @@ use objc2_app_kit::{
 };
 use objc2_foundation::{NSObject, NSObjectProtocol, NSPoint, NSRect, NSSize, NSString, NSURL};
 
-use crate::cocoa::{TargetAction, menu_item};
+use crate::cocoa::{TargetAction, menu_item, set_represented_object};
 use crate::library;
 use crate::space::{
     self, NewSpaceProfile, NewTabChoice, Profile, ProfileId, Scope, Space, SpaceId,
@@ -597,6 +597,7 @@ pub(crate) struct SpaceHeader {
     /// Blinking yellow dot shown while the space's terminal is running.
     busy: Retained<NSBox>,
     press: Cell<HeaderPress>,
+    _menu: crate::ui::live_menu::LiveMenu,
 }
 
 impl SpaceHeader {
@@ -705,6 +706,9 @@ impl WindowController {
             .constraintEqualToAnchor_constant(&content.trailingAnchor(), -DOT_CENTER_TRAILING);
         dot_trailing.setPriority(500.0);
         dot_trailing.setActive(true);
+        let menu = self.live_space_menu(id, false);
+        // SAFETY: The header retains the menu; item targets reference the controller weakly.
+        unsafe { view.setMenu(Some(&menu.menu)) };
         SpaceHeader {
             id: id.to_owned(),
             view,
@@ -714,6 +718,7 @@ impl WindowController {
             chevron,
             busy,
             press: Cell::new(HeaderPress::Nothing),
+            _menu: menu,
         }
     }
 
@@ -736,13 +741,7 @@ impl WindowController {
         }
     }
 
-    fn refresh_space_header(
-        &self,
-        header: &SpaceHeader,
-        space: &Space,
-        index: usize,
-        role: HeaderRole,
-    ) {
+    fn refresh_space_header(&self, header: &SpaceHeader, space: &Space, role: HeaderRole) {
         let (all_spaces, current) = match role {
             HeaderRole::Only => (false, true),
             HeaderRole::Listed { current } => (true, current),
@@ -799,12 +798,6 @@ impl WindowController {
                 name = space.name.as_str()
             ))));
         header.view.setAccessibilitySelected(current);
-        // SAFETY: The header retains the menu; item targets reference the controller weakly.
-        unsafe {
-            header
-                .view
-                .setMenu(Some(&self.space_context_menu(index, false)));
-        };
     }
 
     /// Menu for empty space in the tab list. Rows and headers have their own menus.
@@ -837,63 +830,74 @@ impl WindowController {
             ],
         ];
         add_groups(&menu, self, &groups, isize::try_from(index).ok());
+        if let Some(space) = space {
+            for item in menu.itemArray() {
+                set_represented_object(&item, &NSString::from_str(space.as_str()));
+            }
+        }
         menu
     }
 
     /// The menu of space `index`'s header, or with `on_dot` of its dot, which adds the items for
     /// the profile and all its spaces.
-    pub(crate) fn space_context_menu(&self, index: usize, on_dot: bool) -> Retained<NSMenu> {
+    /// The menu of a space's header (`on_dot` false) or dot, made from the state when it opens.
+    pub(crate) fn live_space_menu(
+        &self,
+        space: &SpaceId,
+        on_dot: bool,
+    ) -> crate::ui::live_menu::LiveMenu {
+        let this = Weak::from(self);
+        let space = space.clone();
+        crate::ui::live_menu::LiveMenu::new(self.mtm(), move || {
+            this.load()?.space_context_menu(&space, on_dot)
+        })
+    }
+
+    pub(crate) fn space_context_menu(
+        &self,
+        space: &SpaceId,
+        on_dot: bool,
+    ) -> Option<Retained<NSMenu>> {
+        space::get(space)?;
+        let recipes: Vec<(String, String)> = crate::agent_recipes::recipes()
+            .into_iter()
+            .filter(|r| r.space == *space)
+            .map(|r| (r.id, r.name))
+            .collect();
+        let lines = space_menu_lines(&SpaceMenuState {
+            space: space.as_str(),
+            recipes: &recipes,
+            several_profiles: space::has_several_profiles(),
+            on_dot,
+        });
+        Some(self.menu_from_lines(&lines))
+    }
+
+    /// The AppKit menu for `lines`, its items targeting this window.
+    pub(crate) fn menu_from_lines(&self, lines: &[MenuLine]) -> Retained<NSMenu> {
         let mtm = self.mtm();
         let menu = NSMenu::new(mtm);
-        let tag = isize::try_from(index).unwrap_or(isize::MAX);
-        let item = |title: String, action: Sel| {
-            let item = menu_item(mtm, &title, None, "");
-            item.set_target_action(self, action);
-            item.setTag(tag);
-            item
-        };
-        menu.addItem(&item(tr!("menu-new-tab"), sel!(newTabInSpace:)));
-        if let Some(space) = space::all().into_iter().nth(index) {
-            let recipes = NSMenu::new(mtm);
-            super::recipes::fill_recipe_menu(&recipes, Some(&space.id), mtm);
-            for item in recipes.itemArray() {
-                if let Some(action) = item.action() {
-                    item.set_target_action(self, action);
+        for line in lines {
+            match line {
+                MenuLine::Separator => menu.addItem(&NSMenuItem::separatorItem(mtm)),
+                MenuLine::Item { title, action, id } => {
+                    let item = menu_item(mtm, title, None, "");
+                    match action {
+                        Some(action) => item.set_target_action(self, *action),
+                        None => item.setEnabled(false),
+                    }
+                    if let Some(id) = id {
+                        set_represented_object(&item, &NSString::from_str(id));
+                    }
+                    menu.addItem(&item);
+                }
+                MenuLine::Submenu { title, lines } => {
+                    let item = menu_item(mtm, title, None, "");
+                    item.setSubmenu(Some(&self.menu_from_lines(lines)));
+                    menu.addItem(&item);
                 }
             }
-            let item = menu_item(mtm, &tr!("menu-run-recipe"), None, "");
-            item.setSubmenu(Some(&recipes));
-            menu.addItem(&item);
         }
-        menu.addItem(&NSMenuItem::separatorItem(mtm));
-        menu.addItem(&item(tr!("menu-edit-space"), sel!(editSpace:)));
-        menu.addItem(&item(
-            tr!("spaces-show-working-folder"),
-            sel!(showWorkingFolder:),
-        ));
-        menu.addItem(&NSMenuItem::separatorItem(mtm));
-        menu.addItem(&item(tr!("menu-move-space-up"), sel!(moveSpaceUp:)));
-        menu.addItem(&item(tr!("menu-move-space-down"), sel!(moveSpaceDown:)));
-        // The dots also stand for the profile and its spaces as a whole.
-        if on_dot {
-            menu.addItem(&NSMenuItem::separatorItem(mtm));
-            menu.addItem(&item(tr!("menu-new-space"), sel!(newSpace:)));
-            menu.addItem(&item(
-                tr!("menu-show-all-spaces"),
-                sel!(toggleProfileSidebarMode:),
-            ));
-            if space::has_several_profiles() {
-                let profile = NSMenu::new(mtm);
-                profile.addItem(&item(tr!("menu-edit-profile"), sel!(editProfile:)));
-                profile.addItem(&item(tr!("menu-delete-profile"), sel!(deleteProfile:)));
-                let parent = menu_item(mtm, &tr!("spaces-profile-menu"), None, "");
-                parent.setSubmenu(Some(&profile));
-                menu.addItem(&NSMenuItem::separatorItem(mtm));
-                menu.addItem(&parent);
-            }
-        }
-        menu.addItem(&NSMenuItem::separatorItem(mtm));
-        menu.addItem(&item(tr!("menu-delete-space"), sel!(deleteSpace:)));
         menu
     }
 
@@ -1044,7 +1048,7 @@ impl WindowController {
         let all_spaces = self.shows_all_spaces();
         let current = self.listed_space();
         let headers = self.ivars().space_headers.borrow();
-        for (index, (space, header)) in spaces.iter().zip(headers.iter()).enumerate() {
+        for (space, header) in spaces.iter().zip(headers.iter()) {
             let role = if all_spaces {
                 HeaderRole::Listed {
                     current: current.as_ref() == Some(&space.id),
@@ -1052,7 +1056,7 @@ impl WindowController {
             } else {
                 HeaderRole::Only
             };
-            self.refresh_space_header(header, space, index, role);
+            self.refresh_space_header(header, space, role);
         }
     }
 
@@ -1097,7 +1101,26 @@ impl WindowController {
         }
     }
 
-    pub(crate) fn space_for_tag(&self, tag: Option<isize>) -> Option<Space> {
+    /// The space a menu item or button stands for: by the space ID it carries, else by its tag
+    /// as an index, else the window's space (the menu bar).
+    pub(crate) fn space_for_sender(&self, sender: Option<&AnyObject>) -> Option<Space> {
+        if let Some(item) = sender.and_then(|s| s.downcast_ref::<NSMenuItem>()) {
+            return self.space_for_item(item);
+        }
+        self.space_at(super::sender_tag(sender))
+    }
+
+    pub(crate) fn space_for_item(&self, item: &NSMenuItem) -> Option<Space> {
+        if let Some(id) = item
+            .representedObject()
+            .and_then(|object| object.downcast::<NSString>().ok())
+        {
+            return space::get(&SpaceId::new(id.to_string()));
+        }
+        self.space_at((item.tag() >= 0).then_some(item.tag()))
+    }
+
+    fn space_at(&self, tag: Option<isize>) -> Option<Space> {
         match tag.and_then(|tag| usize::try_from(tag).ok()) {
             Some(index) => space::all().into_iter().nth(index),
             None => space::get(&self.library_space()),
@@ -1816,6 +1839,98 @@ fn note_height(note: &NSTextField) -> f64 {
 }
 
 /// Adds `groups` of (title, action) items to `menu`, separated by lines, each item tagged with `tag`.
+/// One line of a menu described as a value, so what a menu lists can be tested without AppKit.
+#[derive(Debug, PartialEq)]
+pub(crate) enum MenuLine {
+    /// `action` `None` is a disabled item; `id` is the space or recipe the item acts on.
+    Item {
+        title: String,
+        action: Option<Sel>,
+        id: Option<String>,
+    },
+    Separator,
+    Submenu {
+        title: String,
+        lines: Vec<MenuLine>,
+    },
+}
+
+/// What a space's context menu depends on.
+pub(crate) struct SpaceMenuState<'a> {
+    pub(crate) space: &'a str,
+    /// The space's recipes as (ID, name).
+    pub(crate) recipes: &'a [(String, String)],
+    pub(crate) several_profiles: bool,
+    /// The dots also stand for the profile and its spaces as a whole.
+    pub(crate) on_dot: bool,
+}
+
+/// The lines of a space's context menu. Items carry the space's or recipe's ID, so what they
+/// do does not depend on positions when the menu was made.
+pub(crate) fn space_menu_lines(state: &SpaceMenuState<'_>) -> Vec<MenuLine> {
+    let item = |title: String, action: Sel| MenuLine::Item {
+        title,
+        action: Some(action),
+        id: Some(state.space.to_owned()),
+    };
+    let mut recipes: Vec<MenuLine> = state
+        .recipes
+        .iter()
+        .map(|(id, name)| MenuLine::Item {
+            title: name.clone(),
+            action: Some(sel!(runRecipe:)),
+            id: Some(id.clone()),
+        })
+        .collect();
+    if recipes.is_empty() {
+        recipes.push(MenuLine::Item {
+            title: tr!("recipes-menu-none"),
+            action: None,
+            id: None,
+        });
+    }
+    recipes.push(MenuLine::Separator);
+    recipes.push(MenuLine::Item {
+        title: tr!("recipes-menu-manage"),
+        action: Some(sel!(showRecipeSettings:)),
+        id: None,
+    });
+    let mut lines = vec![
+        item(tr!("menu-new-tab"), sel!(newTabInSpace:)),
+        MenuLine::Submenu {
+            title: tr!("menu-run-recipe"),
+            lines: recipes,
+        },
+        MenuLine::Separator,
+        item(tr!("menu-edit-space"), sel!(editSpace:)),
+        item(tr!("spaces-show-working-folder"), sel!(showWorkingFolder:)),
+        MenuLine::Separator,
+        item(tr!("menu-move-space-up"), sel!(moveSpaceUp:)),
+        item(tr!("menu-move-space-down"), sel!(moveSpaceDown:)),
+    ];
+    if state.on_dot {
+        lines.push(MenuLine::Separator);
+        lines.push(item(tr!("menu-new-space"), sel!(newSpace:)));
+        lines.push(item(
+            tr!("menu-show-all-spaces"),
+            sel!(toggleProfileSidebarMode:),
+        ));
+        if state.several_profiles {
+            lines.push(MenuLine::Separator);
+            lines.push(MenuLine::Submenu {
+                title: tr!("spaces-profile-menu"),
+                lines: vec![
+                    item(tr!("menu-edit-profile"), sel!(editProfile:)),
+                    item(tr!("menu-delete-profile"), sel!(deleteProfile:)),
+                ],
+            });
+        }
+    }
+    lines.push(MenuLine::Separator);
+    lines.push(item(tr!("menu-delete-space"), sel!(deleteSpace:)));
+    lines
+}
+
 pub(super) fn add_groups(
     menu: &NSMenu,
     target: &WindowController,
@@ -1844,6 +1959,104 @@ mod tests {
     use super::{
         COLLAPSED_SPACE_GAP, FIRST_HEADER_TOP_GAP, ListView, SPACE_GAP, first_character, gaps_after,
     };
+
+    fn recipe_titles(lines: &[super::MenuLine]) -> Vec<(String, Option<String>)> {
+        lines
+            .iter()
+            .find_map(|line| match line {
+                super::MenuLine::Submenu { title, lines } if *title == tr!("menu-run-recipe") => {
+                    Some(lines)
+                }
+                _ => None,
+            })
+            .into_iter()
+            .flatten()
+            .filter_map(|line| match line {
+                super::MenuLine::Item {
+                    title,
+                    action: Some(action),
+                    id,
+                } if *action == objc2::sel!(runRecipe:) => Some((title.clone(), id.clone())),
+                _ => None,
+            })
+            .collect()
+    }
+
+    fn has_profile_submenu(lines: &[super::MenuLine]) -> bool {
+        lines.iter().any(|line| {
+            matches!(line, super::MenuLine::Submenu { title, .. } if *title == tr!("spaces-profile-menu"))
+        })
+    }
+
+    #[test]
+    fn a_space_menu_lists_the_recipes_and_profiles_of_the_moment() {
+        let state = |recipes, several_profiles| super::SpaceMenuState {
+            space: "work",
+            recipes,
+            several_profiles,
+            on_dot: true,
+        };
+        let one = [("r1".to_owned(), "Digest".to_owned())];
+        let two = [
+            ("r2".to_owned(), "Triage".to_owned()),
+            ("r1".to_owned(), "Digest".to_owned()),
+        ];
+        let before = super::space_menu_lines(&state(&one, false));
+        assert_eq!(
+            recipe_titles(&before),
+            [("Digest".into(), Some("r1".into()))]
+        );
+        assert!(!has_profile_submenu(&before));
+        let after = super::space_menu_lines(&state(&two, true));
+        assert_eq!(
+            recipe_titles(&after),
+            [
+                ("Triage".into(), Some("r2".into())),
+                ("Digest".into(), Some("r1".into()))
+            ]
+        );
+        assert!(has_profile_submenu(&after));
+        let header = super::space_menu_lines(&super::SpaceMenuState {
+            on_dot: false,
+            ..state(&[], true)
+        });
+        assert!(!has_profile_submenu(&header));
+    }
+
+    #[test]
+    fn space_menu_items_act_on_the_space_by_its_id() {
+        fn ids(lines: &[super::MenuLine], out: &mut Vec<(objc2::runtime::Sel, Option<String>)>) {
+            for line in lines {
+                match line {
+                    super::MenuLine::Item {
+                        action: Some(action),
+                        id,
+                        ..
+                    } => out.push((*action, id.clone())),
+                    super::MenuLine::Submenu { lines, .. } => ids(lines, out),
+                    _ => {}
+                }
+            }
+        }
+        let lines = super::space_menu_lines(&super::SpaceMenuState {
+            space: "work",
+            recipes: &[],
+            several_profiles: true,
+            on_dot: true,
+        });
+        let mut items = Vec::new();
+        ids(&lines, &mut items);
+        let space_items: Vec<_> = items
+            .iter()
+            .filter(|(action, _)| *action != objc2::sel!(showRecipeSettings:))
+            .collect();
+        assert!(space_items.len() > 5);
+        assert!(
+            space_items
+                .iter()
+                .all(|(_, id)| id.as_deref() == Some("work"))
+        );
+    }
 
     /// Two spaces in the all-spaces view: header, tab, New Tab, header, tab, New Tab.
     fn two_spaces(first_open: bool) -> Vec<(ListView, bool)> {

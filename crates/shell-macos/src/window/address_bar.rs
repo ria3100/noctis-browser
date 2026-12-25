@@ -450,7 +450,7 @@ impl WindowController {
             .centerYAnchor()
             .constraintEqualToAnchor(&content.centerYAnchor())
             .setActive(true);
-        // The field's leading edge depends on whether the lock is shown (refresh_security_button).
+        // The field's leading edge depends on whether the lock is shown (draw_security_button).
         let leading_plain = address_bar
             .leadingAnchor()
             .constraintEqualToAnchor_constant(&content.leadingAnchor(), ADDRESS_BAR_PADDING);
