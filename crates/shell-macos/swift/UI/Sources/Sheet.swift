@@ -51,11 +51,13 @@ final class SheetModel: ObservableObject {
 }
 
 /// The sheet's window. Return, Enter and Esc press the buttons Rust chose for them, whatever has
-/// focus (except while an input method is composing text in the field), and keys pressed before
-/// the sheet appeared are dropped.
+/// focus (except while an input method is composing text in the field). Keys pressed before the
+/// sheet could take them (it became key) are dropped, and so are repeats of a key held down from
+/// before, so a Return typed into the page does not answer a dialog that appears meanwhile.
 final class SheetWindow: NSPanel {
     private let model: SheetModel
-    private let shownAt = ProcessInfo.processInfo.systemUptime
+    /// When the sheet first became key; until then every key is dropped.
+    private var shownAt = TimeInterval.infinity
     private let host: SwiftScreenHost<SheetModel, AnyView>
 
     init(model: SheetModel, host: SwiftScreenHost<SheetModel, AnyView>) {
@@ -79,9 +81,14 @@ final class SheetWindow: NSPanel {
 
     override var canBecomeKey: Bool { true }
 
+    override func becomeKey() {
+        super.becomeKey()
+        if shownAt == .infinity { shownAt = ProcessInfo.processInfo.systemUptime }
+    }
+
     override func sendEvent(_ event: NSEvent) {
         if event.type == .keyDown {
-            if event.timestamp < shownAt { return }
+            if event.timestamp < shownAt || event.isARepeat { return }
             if (firstResponder as? NSTextView)?.hasMarkedText() == true {
                 super.sendEvent(event)
                 return
