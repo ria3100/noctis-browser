@@ -218,6 +218,16 @@ pub(crate) fn reset_site(host: &str) {
     }
 }
 
+/// Sets the default zoom to one of `noctis_core::zoom::LEVELS`; other values are ignored.
+pub(crate) fn choose_default_zoom(zoom: f64) {
+    if let Some(&level) = noctis_core::zoom::LEVELS
+        .iter()
+        .find(|&&level| (level - zoom).abs() <= TOLERANCE)
+    {
+        set_default_zoom(level);
+    }
+}
+
 /// Handles the default zoom popup; the index is into `noctis_core::zoom::LEVELS`.
 pub(crate) fn choose_default(index: isize) {
     if let Some(&zoom) = usize::try_from(index)

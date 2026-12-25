@@ -63,6 +63,8 @@ struct SettingsItem: Identifiable {
     var help: String?
     /// The choices of a popup, which search also matches.
     var choices: [String] = []
+    /// A row of a list whose control shows on hover or focus.
+    var reveals = false
     let control: AnyView
 
     init(
@@ -72,6 +74,7 @@ struct SettingsItem: Identifiable {
         description: String? = nil,
         help: String? = nil,
         choices: [String] = [],
+        reveals: Bool = false,
         @ViewBuilder control: () -> some View
     ) {
         id = "\(section.pane)/\(section.id)/\(key)"
@@ -81,6 +84,7 @@ struct SettingsItem: Identifiable {
         self.description = description
         self.help = help
         self.choices = choices
+        self.reveals = reveals
         self.control = AnyView(control())
     }
 
@@ -313,7 +317,7 @@ private struct SettingsItemRow: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
-        SettingsRow(item.title, description: item.description, help: item.helpButton) {
+        SettingsRow(item.title, description: item.description, help: item.helpButton, revealsControl: item.reveals) {
             item.control
         }
         .background {

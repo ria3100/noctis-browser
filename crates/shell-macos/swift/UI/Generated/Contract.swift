@@ -58,6 +58,66 @@ nonisolated public struct TabsSnapshot: Codable, Hashable, Sendable {
     }
 }
 
+nonisolated public struct SearchEngineChoice: Codable, Hashable, Sendable {
+    public var key: String
+    public var name: String
+
+    public init(key: String, name: String) {
+        self.key = key
+        self.name = name
+    }
+}
+
+nonisolated public struct ModelChoice: Codable, Hashable, Sendable {
+    public var id: String
+    public var name: String
+
+    public init(id: String, name: String) {
+        self.id = id
+        self.name = name
+    }
+}
+
+nonisolated public struct SiteZoom: Codable, Hashable, Sendable {
+    public var host: String
+    public var zoom: Double
+
+    public init(host: String, zoom: Double) {
+        self.host = host
+        self.zoom = zoom
+    }
+}
+
+nonisolated public struct BrowsingSnapshot: Codable, Hashable, Sendable {
+    public var searchEngines: [SearchEngineChoice]
+    public var searchEngine: String
+    public var searchSuggestions: Bool
+    public var downloadFolder: String
+    public var askWhereToSave: Bool
+    public var translationEngine: TranslationEngineChoice
+    public var translationModels: [ModelChoice]
+    public var translationModel: String
+    public var zoomLevels: [Double]
+    public var defaultZoom: Double
+    public var siteZooms: [SiteZoom]
+    public var autoPictureInPicture: Bool
+
+    public init(searchEngines: [SearchEngineChoice], searchEngine: String, searchSuggestions: Bool, downloadFolder: String, askWhereToSave: Bool, translationEngine: TranslationEngineChoice, translationModels: [ModelChoice], translationModel: String, zoomLevels: [Double], defaultZoom: Double, siteZooms: [SiteZoom], autoPictureInPicture: Bool) {
+        self.searchEngines = searchEngines
+        self.searchEngine = searchEngine
+        self.searchSuggestions = searchSuggestions
+        self.downloadFolder = downloadFolder
+        self.askWhereToSave = askWhereToSave
+        self.translationEngine = translationEngine
+        self.translationModels = translationModels
+        self.translationModel = translationModel
+        self.zoomLevels = zoomLevels
+        self.defaultZoom = defaultZoom
+        self.siteZooms = siteZooms
+        self.autoPictureInPicture = autoPictureInPicture
+    }
+}
+
 nonisolated public struct SettingsReveal: Codable, Hashable, Sendable {
     public var section: String
     public var nonce: UInt64
@@ -75,14 +135,16 @@ nonisolated public struct SettingsSnapshot: Codable, Hashable, Sendable {
     public var general: GeneralSnapshot
     public var appearance: AppearanceSnapshot
     public var tabs: TabsSnapshot
+    public var browsing: BrowsingSnapshot
 
-    public init(pane: SettingsPane, navWidth: Double, reveal: SettingsReveal?, general: GeneralSnapshot, appearance: AppearanceSnapshot, tabs: TabsSnapshot) {
+    public init(pane: SettingsPane, navWidth: Double, reveal: SettingsReveal?, general: GeneralSnapshot, appearance: AppearanceSnapshot, tabs: TabsSnapshot, browsing: BrowsingSnapshot) {
         self.pane = pane
         self.navWidth = navWidth
         self.reveal = reveal
         self.general = general
         self.appearance = appearance
         self.tabs = tabs
+        self.browsing = browsing
     }
 }
 
@@ -361,6 +423,42 @@ nonisolated public enum SettingsPane: Codable, Hashable, Sendable {
     }
 }
 
+nonisolated public enum TranslationEngineChoice: Codable, Hashable, Sendable {
+    case system
+    case claudeCode
+    case agy
+
+    private enum CodingKeys: String, CodingKey {
+        case type
+    }
+
+    public init(from decoder: any Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        switch try container.decode(String.self, forKey: .type) {
+        case "system":
+            self = .system
+        case "claudeCode":
+            self = .claudeCode
+        case "agy":
+            self = .agy
+        case let other:
+            throw DecodingError.dataCorruptedError(forKey: .type, in: container, debugDescription: "unknown \(other)")
+        }
+    }
+
+    public func encode(to encoder: any Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        switch self {
+        case .system:
+            try container.encode("system", forKey: .type)
+        case .claudeCode:
+            try container.encode("claudeCode", forKey: .type)
+        case .agy:
+            try container.encode("agy", forKey: .type)
+        }
+    }
+}
+
 nonisolated public enum ThemeChoice: Codable, Hashable, Sendable {
     case system
     case light
@@ -405,6 +503,14 @@ nonisolated public enum Action: Codable, Hashable, Sendable {
     case setSiteStacks(on: Bool)
     case clearNeverStacked
     case setNewTabOpensAgent(on: Bool)
+    case setSearchEngine(key: String)
+    case setSearchSuggestions(on: Bool)
+    case chooseDownloadFolder
+    case setAskWhereToSave(on: Bool)
+    case setTranslationEngine(engine: TranslationEngineChoice)
+    case setTranslationModel(id: String)
+    case setDefaultZoom(zoom: Double)
+    case setAutoPictureInPicture(on: Bool)
     case makeDefaultBrowser
     case setLanguage(code: String?)
     case restart
@@ -415,7 +521,7 @@ nonisolated public enum Action: Codable, Hashable, Sendable {
     case ping(sequence: UInt64)
 
     private enum CodingKeys: String, CodingKey {
-        case type, choice, code, command, minutes, on, pane, request, sequence, theme
+        case type, choice, code, command, engine, id, key, minutes, on, pane, request, sequence, theme, zoom
     }
 
     public init(from decoder: any Decoder) throws {
@@ -435,6 +541,22 @@ nonisolated public enum Action: Codable, Hashable, Sendable {
             self = .clearNeverStacked
         case "setNewTabOpensAgent":
             self = .setNewTabOpensAgent(on: try container.decode(Bool.self, forKey: .on))
+        case "setSearchEngine":
+            self = .setSearchEngine(key: try container.decode(String.self, forKey: .key))
+        case "setSearchSuggestions":
+            self = .setSearchSuggestions(on: try container.decode(Bool.self, forKey: .on))
+        case "chooseDownloadFolder":
+            self = .chooseDownloadFolder
+        case "setAskWhereToSave":
+            self = .setAskWhereToSave(on: try container.decode(Bool.self, forKey: .on))
+        case "setTranslationEngine":
+            self = .setTranslationEngine(engine: try container.decode(TranslationEngineChoice.self, forKey: .engine))
+        case "setTranslationModel":
+            self = .setTranslationModel(id: try container.decode(String.self, forKey: .id))
+        case "setDefaultZoom":
+            self = .setDefaultZoom(zoom: try container.decode(Double.self, forKey: .zoom))
+        case "setAutoPictureInPicture":
+            self = .setAutoPictureInPicture(on: try container.decode(Bool.self, forKey: .on))
         case "makeDefaultBrowser":
             self = .makeDefaultBrowser
         case "setLanguage":
@@ -477,6 +599,29 @@ nonisolated public enum Action: Codable, Hashable, Sendable {
             try container.encode("clearNeverStacked", forKey: .type)
         case let .setNewTabOpensAgent(on):
             try container.encode("setNewTabOpensAgent", forKey: .type)
+            try container.encode(on, forKey: .on)
+        case let .setSearchEngine(key):
+            try container.encode("setSearchEngine", forKey: .type)
+            try container.encode(key, forKey: .key)
+        case let .setSearchSuggestions(on):
+            try container.encode("setSearchSuggestions", forKey: .type)
+            try container.encode(on, forKey: .on)
+        case .chooseDownloadFolder:
+            try container.encode("chooseDownloadFolder", forKey: .type)
+        case let .setAskWhereToSave(on):
+            try container.encode("setAskWhereToSave", forKey: .type)
+            try container.encode(on, forKey: .on)
+        case let .setTranslationEngine(engine):
+            try container.encode("setTranslationEngine", forKey: .type)
+            try container.encode(engine, forKey: .engine)
+        case let .setTranslationModel(id):
+            try container.encode("setTranslationModel", forKey: .type)
+            try container.encode(id, forKey: .id)
+        case let .setDefaultZoom(zoom):
+            try container.encode("setDefaultZoom", forKey: .type)
+            try container.encode(zoom, forKey: .zoom)
+        case let .setAutoPictureInPicture(on):
+            try container.encode("setAutoPictureInPicture", forKey: .type)
             try container.encode(on, forKey: .on)
         case .makeDefaultBrowser:
             try container.encode("makeDefaultBrowser", forKey: .type)

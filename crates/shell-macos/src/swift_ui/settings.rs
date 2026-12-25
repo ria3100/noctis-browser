@@ -12,13 +12,16 @@ use objc2::MainThreadMarker;
 use objc2::rc::Weak;
 
 use super::contract::{
-    Action, AppearanceSnapshot, GeneralSnapshot, LanguageChoice, SettingsPane, SettingsReveal,
-    SettingsSnapshot, TabsSnapshot, ThemeChoice,
+    Action, AppearanceSnapshot, BrowsingSnapshot, GeneralSnapshot, LanguageChoice, ModelChoice,
+    SearchEngineChoice, SettingsPane, SettingsReveal, SettingsSnapshot, SiteZoom, TabsSnapshot,
+    ThemeChoice, TranslationEngineChoice,
 };
 use super::{CommandOwner, SwiftView, ffi, make_view, register_view};
-use crate::window::settings::{self, Theme};
+use crate::window::settings::{self, Theme, TranslationEngine};
 use crate::window::settings_window::Pane;
-use crate::window::{WindowController, all_controllers, site_stacks, tab_sleep};
+use crate::window::{
+    WindowController, all_controllers, picture_in_picture, site_stacks, site_zoom, tab_sleep,
+};
 
 thread_local! {
     static NEXT_REVEAL: Cell<u64> = const { Cell::new(1) };
@@ -44,6 +47,7 @@ pub(crate) fn snapshot(
             },
         },
         tabs: tabs(),
+        browsing: browsing(),
     }
 }
 
@@ -75,6 +79,54 @@ fn tabs() -> TabsSnapshot {
         site_stacks: site_stacks::enabled(),
         never_stacked: site_stacks::never_stacked(),
         new_tab_opens_agent: settings::new_tab_opens_agent(),
+    }
+}
+
+fn browsing() -> BrowsingSnapshot {
+    let folder = settings::download_folder();
+    let engine = settings::translation_engine();
+    let models = engine.agent().map(|kind| (kind, kind.models()));
+    BrowsingSnapshot {
+        search_engines: noctis_core::SearchEngine::ALL
+            .iter()
+            .map(|engine| SearchEngineChoice {
+                key: engine.key().to_owned(),
+                name: engine.name().to_owned(),
+            })
+            .collect(),
+        search_engine: settings::search_engine().key().to_owned(),
+        search_suggestions: settings::search_suggestions_enabled(),
+        download_folder: objc2_foundation::NSString::from_str(&folder.to_string_lossy())
+            .stringByAbbreviatingWithTildeInPath()
+            .to_string(),
+        ask_where_to_save: settings::ask_where_to_save(),
+        translation_engine: contract_engine(engine),
+        translation_models: models.map_or_else(Vec::new, |(_, models)| {
+            models
+                .iter()
+                .map(|choice| ModelChoice {
+                    id: choice.id.to_owned(),
+                    name: choice.title.to_owned(),
+                })
+                .collect()
+        }),
+        translation_model: models
+            .map_or_else(String::new, |(kind, _)| settings::translation_model(kind)),
+        zoom_levels: noctis_core::zoom::LEVELS.to_vec(),
+        default_zoom: site_zoom::default_zoom(),
+        site_zooms: site_zoom::sites()
+            .into_iter()
+            .map(|(host, zoom)| SiteZoom { host, zoom })
+            .collect(),
+        auto_picture_in_picture: picture_in_picture::auto_enabled(),
+    }
+}
+
+fn contract_engine(engine: TranslationEngine) -> TranslationEngineChoice {
+    match engine {
+        TranslationEngine::System => TranslationEngineChoice::System,
+        TranslationEngine::ClaudeCode => TranslationEngineChoice::ClaudeCode,
+        TranslationEngine::Agy => TranslationEngineChoice::Agy,
     }
 }
 
@@ -166,6 +218,50 @@ fn perform(mtm: MainThreadMarker, controller: &WindowController, action: Action)
             settings::set_new_tab_opens_agent(on);
             refresh_all();
         }
+        Action::SetSearchEngine { key } => {
+            if let Some(engine) = noctis_core::SearchEngine::ALL
+                .iter()
+                .find(|engine| engine.key() == key)
+            {
+                settings::save_search_engine(*engine);
+                // The new tab page's placeholder names the engine.
+                crate::window::shortcuts_changed();
+            }
+            refresh_all();
+        }
+        Action::SetSearchSuggestions { on } => {
+            settings::set_search_suggestions_enabled(on);
+            refresh_all();
+        }
+        Action::ChooseDownloadFolder => controller.choose_download_folder(),
+        Action::SetAskWhereToSave { on } => {
+            settings::set_ask_where_to_save(on);
+            refresh_all();
+        }
+        Action::SetTranslationEngine { engine } => {
+            settings::save_translation_engine(match engine {
+                TranslationEngineChoice::System => TranslationEngine::System,
+                TranslationEngineChoice::ClaudeCode => TranslationEngine::ClaudeCode,
+                TranslationEngineChoice::Agy => TranslationEngine::Agy,
+            });
+            refresh_all();
+        }
+        Action::SetTranslationModel { id } => {
+            if let Some(kind) = settings::translation_engine().agent()
+                && kind.models().iter().any(|choice| choice.id == id)
+            {
+                settings::save_translation_model(kind, &id);
+            }
+            refresh_all();
+        }
+        Action::SetDefaultZoom { zoom } => {
+            site_zoom::choose_default_zoom(zoom);
+            refresh_all();
+        }
+        Action::SetAutoPictureInPicture { on } => {
+            picture_in_picture::set_auto_enabled(on);
+            refresh_all();
+        }
         // The bridge runs commands in the view's window and answers requests itself.
         Action::Run { .. } | Action::Answer { .. } | Action::Ping { .. } => {}
     }
@@ -201,6 +297,29 @@ pub(crate) fn sample_snapshot() -> SettingsSnapshot {
             site_stacks: true,
             never_stacked: vec!["example.com".to_owned()],
             new_tab_opens_agent: false,
+        },
+        browsing: BrowsingSnapshot {
+            search_engines: vec![SearchEngineChoice {
+                key: "google".to_owned(),
+                name: "Google".to_owned(),
+            }],
+            search_engine: "google".to_owned(),
+            search_suggestions: false,
+            download_folder: "~/Downloads".to_owned(),
+            ask_where_to_save: true,
+            translation_engine: TranslationEngineChoice::ClaudeCode,
+            translation_models: vec![ModelChoice {
+                id: "haiku".to_owned(),
+                name: "Haiku".to_owned(),
+            }],
+            translation_model: "haiku".to_owned(),
+            zoom_levels: vec![0.9, 1.0, 1.1],
+            default_zoom: 1.0,
+            site_zooms: vec![SiteZoom {
+                host: "example.com".to_owned(),
+                zoom: 1.25,
+            }],
+            auto_picture_in_picture: false,
         },
     }
 }

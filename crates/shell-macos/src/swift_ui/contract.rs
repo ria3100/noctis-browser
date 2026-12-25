@@ -251,6 +251,41 @@ contract! {
         new_tab_opens_agent: bool,
     }
 
+    /// A search engine: its key and its name (a proper name, not translated).
+    struct SearchEngineChoice {
+        key: String,
+        name: String,
+    }
+
+    /// A model an agent can translate with: its ID and its name (a proper name).
+    struct ModelChoice {
+        id: String,
+        name: String,
+    }
+
+    struct SiteZoom {
+        host: String,
+        zoom: f64,
+    }
+
+    struct BrowsingSnapshot {
+        search_engines: Vec<SearchEngineChoice>,
+        search_engine: String,
+        search_suggestions: bool,
+        /// The folder, abbreviated with a tilde.
+        download_folder: String,
+        ask_where_to_save: bool,
+        translation_engine: TranslationEngineChoice,
+        /// Empty unless an agent translates.
+        translation_models: Vec<ModelChoice>,
+        translation_model: String,
+        zoom_levels: Vec<f64>,
+        default_zoom: f64,
+        /// Sites with their own zoom, by host.
+        site_zooms: Vec<SiteZoom>,
+        auto_picture_in_picture: bool,
+    }
+
     /// Scrolls to a section of the shown pane (a `noctis://settings/<pane>#<section>` link).
     /// `nonce` changes for each request, so the same section can be revealed again.
     struct SettingsReveal {
@@ -267,6 +302,7 @@ contract! {
         general: GeneralSnapshot,
         appearance: AppearanceSnapshot,
         tabs: TabsSnapshot,
+        browsing: BrowsingSnapshot,
     }
     }
 
@@ -326,6 +362,12 @@ contract! {
         SitePermissions,
     }
 
+    enum TranslationEngineChoice {
+        System,
+        ClaudeCode,
+        Agy,
+    }
+
     enum ThemeChoice {
         System,
         Light,
@@ -341,6 +383,14 @@ contract! {
         SetSiteStacks { on: bool },
         ClearNeverStacked,
         SetNewTabOpensAgent { on: bool },
+        SetSearchEngine { key: String },
+        SetSearchSuggestions { on: bool },
+        ChooseDownloadFolder,
+        SetAskWhereToSave { on: bool },
+        SetTranslationEngine { engine: TranslationEngineChoice },
+        SetTranslationModel { id: String },
+        SetDefaultZoom { zoom: f64 },
+        SetAutoPictureInPicture { on: bool },
         MakeDefaultBrowser,
         SetLanguage { code: Option<String> },
         Restart,

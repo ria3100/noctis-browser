@@ -131,7 +131,10 @@ impl Pane {
 
     /// Whether the SwiftUI screen draws this pane (with `NOCTIS_SWIFT_UI=1`).
     pub(crate) fn in_swift(self) -> bool {
-        matches!(self, Self::General | Self::Appearance | Self::Tabs)
+        matches!(
+            self,
+            Self::General | Self::Appearance | Self::Tabs | Self::Browsing
+        )
     }
 
     /// Pane name in the URL (`noctis://settings/<slug>`).
