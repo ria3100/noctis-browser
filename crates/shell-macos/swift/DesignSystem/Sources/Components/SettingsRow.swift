@@ -83,11 +83,22 @@ private struct SettingsRowStyle: LabeledContentStyle {
 public struct FormLinkRow: View {
     let title: String
     let detail: String?
+    let label: String
     let action: () -> Void
 
-    public init(_ title: String, detail: String? = nil, action: @escaping () -> Void) {
+    public init(_ title: String, action: @escaping () -> Void) {
+        self.title = title
+        self.detail = nil
+        self.label = title
+        self.action = action
+    }
+
+    /// `label` is what VoiceOver reads: the title and the detail, put together by the caller in
+    /// the user's language.
+    public init(_ title: String, detail: String, label: String, action: @escaping () -> Void) {
         self.title = title
         self.detail = detail
+        self.label = label
         self.action = action
     }
 
@@ -114,7 +125,7 @@ public struct FormLinkRow: View {
         }
         .buttonStyle(.row(selected: false))
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel(detail.map { "\(title), \($0)" } ?? title)
+        .accessibilityLabel(label)
         .accessibilityAddTraits(.isButton)
     }
 }

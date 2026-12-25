@@ -124,3 +124,4 @@ screenshot-failed = Impossibile scattare l’istantanea
 # File name of a screenshot; date and time come as 2026-12-19 and 16.40.12.
 screenshot-file-name = Istantanea { $date } alle { $time }
 window-search-field-clear = Cancella
+window-row-label = { $title }{ ", " }{ $detail }

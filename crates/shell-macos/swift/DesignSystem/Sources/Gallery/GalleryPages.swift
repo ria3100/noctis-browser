@@ -322,8 +322,8 @@ private struct FormsPage: View {
                     }
                 }
                 FormSection("Results") {
-                    FormLinkRow("Put unused tabs to sleep", detail: "Behavior") {}
-                    FormLinkRow("Open the agent", detail: "New Tab") {}
+                    FormLinkRow("Put unused tabs to sleep", detail: "Behavior", label: "Put unused tabs to sleep, Behavior") {}
+                    FormLinkRow("Open the agent", detail: "New Tab", label: "Open the agent, New Tab") {}
                 }
                 FormSection("Sites") {
                     VStack(spacing: 0) {
@@ -371,9 +371,9 @@ private struct RowsPage: View {
         LightAndDark(settings) {
             GallerySection("List rows", note: "Pressed and selected share the selected fill; a selected row under the pointer adds the hover fill.") {
                 StateGrid(rows: [
-                    ("Row", { AnyView(ListRow("Docs", symbol: "globe", detail: "2m") {}.frame(width: 96)) }),
-                    ("Selected", { AnyView(ListRow("Docs", symbol: "globe", detail: "2m", isSelected: true) {}.frame(width: 96)) }),
-                    ("Site icon", { AnyView(ListRow("Docs", image: Image(systemName: "swift"), detail: "2m") {}.frame(width: 96)) }),
+                    ("Row", { AnyView(ListRow("Docs", symbol: "globe", detail: "2m", label: "Docs, 2m") {}.frame(width: 96)) }),
+                    ("Selected", { AnyView(ListRow("Docs", symbol: "globe", detail: "2m", label: "Docs, 2m", isSelected: true) {}.frame(width: 96)) }),
+                    ("Site icon", { AnyView(ListRow("Docs", image: Image(systemName: "swift"), detail: "2m", label: "Docs, 2m") {}.frame(width: 96)) }),
                 ])
             }
             GallerySection("Tiles", note: "A shortcut in a grid: its icon, else the title's first letter; a symbol for an add tile.") {
@@ -384,7 +384,7 @@ private struct RowsPage: View {
             }
             GallerySection("Floating list", note: "Whole rows with an even inset; the row at an edge fades while more lie beyond it. Over a saturated page.") {
                 FloatingList(GallerySampleRow.samples, highlighted: 1, maxRows: 4) { row, highlighted in
-                    ListRow(row.title, symbol: "globe", detail: row.detail, isSelected: highlighted) {}
+                    ListRow(row.title, symbol: "globe", detail: row.detail, label: "\(row.title), \(row.detail)", isSelected: highlighted) {}
                 }
                 .frame(width: 320)
                 .padding(Spacing.large)
@@ -393,9 +393,9 @@ private struct RowsPage: View {
             }
             GallerySection("Long text", note: "Titles truncate at the end, details in the middle; the whole title is in the tooltip.") {
                 VStack(spacing: 0) {
-                    ListRow("A page with a very long title that does not fit in the row at all", symbol: "globe", detail: "https://example.com/a/long/path") {}
-                    ListRow("Selected row", symbol: "clock", detail: "Yesterday", isSelected: true) {}
-                    ListRow("日本語のタイトルが長いページの行の表示を確かめる", symbol: "star", detail: "3") {}
+                    ListRow("A page with a very long title that does not fit in the row at all", symbol: "globe", detail: "https://example.com/a/long/path", label: "A long title, https://example.com/a/long/path") {}
+                    ListRow("Selected row", symbol: "clock", detail: "Yesterday", label: "Selected row, Yesterday", isSelected: true) {}
+                    ListRow("日本語のタイトルが長いページの行の表示を確かめる", symbol: "star", detail: "3", label: "日本語のタイトル、3") {}
                 }
                 .padding(Spacing.standard)
                 .containerShape(.rounded(Radius.panel))

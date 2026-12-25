@@ -5,24 +5,36 @@
 import SwiftUI
 
 /// A clickable list row, 32 tall: a 16-point icon, the title, and a detail at the trailing end in
-/// the caption size and the secondary color. VoiceOver reads it as one button named with the title
-/// and the detail.
+/// the caption size and the secondary color. VoiceOver reads it as one button named with the title,
+/// or with `label` when it has a detail.
 public struct ListRow: View {
     let title: String
     let image: Image?
     let symbol: String?
     let detail: String?
     let isSelected: Bool
-    let label: String?
+    let label: String
     let tooltip: String?
     let action: () -> Void
 
     /// - Parameters:
     ///   - image: Drawn in place of `symbol` (a site's icon).
-    ///   - label: What VoiceOver reads, when the title and detail joined by a comma do not suit the
-    ///     language.
     ///   - tooltip: Shown under the pointer in place of the title (the page's URL).
-    public init(_ title: String, image: Image? = nil, symbol: String? = nil, detail: String? = nil, isSelected: Bool = false, label: String? = nil, tooltip: String? = nil, action: @escaping () -> Void) {
+    public init(_ title: String, image: Image? = nil, symbol: String? = nil, isSelected: Bool = false, tooltip: String? = nil, action: @escaping () -> Void) {
+        self.title = title
+        self.image = image
+        self.symbol = symbol
+        self.detail = nil
+        self.isSelected = isSelected
+        self.label = title
+        self.tooltip = tooltip
+        self.action = action
+    }
+
+    /// - Parameters:
+    ///   - label: What VoiceOver reads: the title and the detail, put together by the caller in
+    ///     the user's language.
+    public init(_ title: String, image: Image? = nil, symbol: String? = nil, detail: String, label: String, isSelected: Bool = false, tooltip: String? = nil, action: @escaping () -> Void) {
         self.title = title
         self.image = image
         self.symbol = symbol
@@ -66,7 +78,7 @@ public struct ListRow: View {
         }
         .buttonStyle(.row(selected: isSelected))
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel(label ?? detail.map { "\(title), \($0)" } ?? title)
+        .accessibilityLabel(label)
         .accessibilityAddTraits(isSelected ? [.isButton, .isSelected] : .isButton)
     }
 }

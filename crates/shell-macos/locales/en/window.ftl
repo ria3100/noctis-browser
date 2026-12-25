@@ -125,3 +125,5 @@ screenshot-failed = Couldn’t take a screenshot
 screenshot-file-name = Screenshot { $date } at { $time }
 # The button that empties a search field.
 window-search-field-clear = Clear
+# What VoiceOver reads for a row with a detail: the title, then the detail.
+window-row-label = { $title }{ ", " }{ $detail }

@@ -124,3 +124,4 @@ screenshot-failed = Impossible de prendre la capture
 # File name of a screenshot; date and time come as 2026-12-19 and 16.40.12.
 screenshot-file-name = Capture d’écran { $date } à { $time }
 window-search-field-clear = Effacer
+window-row-label = { $title }{ ", " }{ $detail }

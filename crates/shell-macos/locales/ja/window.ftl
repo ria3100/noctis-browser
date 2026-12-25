@@ -120,3 +120,4 @@ screenshot-failed = スクリーンショットを撮れませんでした
 # File name of a screenshot; date and time come as 2026-12-19 and 16.40.12.
 screenshot-file-name = スクリーンショット { $date } { $time }
 window-search-field-clear = 消去
+window-row-label = { $title }、{ $detail }

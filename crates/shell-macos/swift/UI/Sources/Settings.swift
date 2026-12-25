@@ -336,7 +336,7 @@ private struct SettingsPage: View {
             ForEach(SettingsPane.all.filter { pane in found.contains { $0.pane == pane } }, id: \.self) { pane in
                 FormSection(pane.title) {
                     ForEach(found.filter { $0.pane == pane }) { item in
-                        FormLinkRow(item.title, detail: item.heading) { model.open(item) }
+                        FormLinkRow(item.title, detail: item.heading, label: L10n.windowRowLabel(title: item.title, detail: item.heading)) { model.open(item) }
                     }
                 }
             }

@@ -124,3 +124,4 @@ screenshot-failed = Bildschirmfoto konnte nicht aufgenommen werden
 # File name of a screenshot; date and time come as 2026-12-19 and 16.40.12.
 screenshot-file-name = Bildschirmfoto { $date } um { $time }
 window-search-field-clear = Löschen
+window-row-label = { $title }{ ", " }{ $detail }

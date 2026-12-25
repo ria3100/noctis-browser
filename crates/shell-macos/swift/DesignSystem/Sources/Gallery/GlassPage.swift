@@ -66,8 +66,8 @@ private struct GlassSample: View {
                     .foregroundStyle(Color(nsColor: ColorRole.placeholder(increasedContrast: contrast == .increased)))
                     .padding(.horizontal, Spacing.standard)
                     .frame(height: Sizing.row)
-                ListRow("Liquid - Reference", symbol: "clock", detail: "example.org/liquid") {}
-                ListRow("Glass - Reference", symbol: "clock", detail: "example.org/glass", isSelected: true) {}
+                ListRow("Liquid - Reference", symbol: "clock", detail: "example.org/liquid", label: "Liquid - Reference, example.org/liquid") {}
+                ListRow("Glass - Reference", symbol: "clock", detail: "example.org/glass", label: "Glass - Reference, example.org/glass", isSelected: true) {}
             }
             .padding(Spacing.standard)
             .frame(width: 300)
