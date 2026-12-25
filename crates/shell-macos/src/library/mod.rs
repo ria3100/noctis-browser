@@ -26,7 +26,8 @@ use objc2_app_kit::{
     NSPasteboard, NSPasteboardTypeString, NSPopUpButton, NSScrollView, NSSearchField,
     NSTableColumn, NSTableView, NSTableViewDataSource, NSTableViewDelegate, NSTableViewStyle,
     NSTextField, NSUserInterfaceItemIdentification, NSView, NSViewBoundsDidChangeNotification,
-    NSWindow, NSWindowDidDeminiaturizeNotification, NSWindowStyleMask,
+    NSWindow, NSWindowDidChangeOcclusionStateNotification, NSWindowOcclusionState,
+    NSWindowStyleMask,
 };
 use objc2_foundation::{
     NSCalendar, NSDate, NSDateFormatter, NSDateFormatterStyle, NSIndexSet, NSInteger, NSLocale,
@@ -41,6 +42,8 @@ const SEARCH_HEIGHT: f64 = 24.0;
 const BOTTOM_BAR_HEIGHT: f64 = 44.0;
 /// History entries loaded at a time; more load when scrolling near the end.
 const HISTORY_PAGE: usize = 200;
+/// Visits within this many seconds refresh the History window once.
+const REFRESH_DELAY: f64 = 0.5;
 
 /// Points from the end of the list at which the next page loads.
 const LOAD_MORE_MARGIN: f64 = 400.0;
@@ -193,15 +196,22 @@ pub(crate) fn clear_history_in(profile: Option<&ProfileId>, since: Option<i64>) 
     refresh_history_window();
 }
 
-/// Reloads the History window if it is on screen; otherwise it reloads when shown again.
+/// Marks the History window stale and, if it is on screen, reloads it once after a short delay,
+/// so that a run of visits reloads it once; a window off screen reloads when it is seen again.
 fn refresh_history_window() {
-    if let Some(window) = HISTORY_WINDOW.with(|cell| cell.get().cloned()) {
-        if window.ivars().window.get().is_some_and(|w| w.isVisible()) {
-            window.reload_in_place();
-        } else {
-            window.ivars().stale.set(true);
-        }
+    let Some(window) = HISTORY_WINDOW.with(|cell| cell.get().cloned()) else {
+        return;
+    };
+    window.ivars().stale.set(true);
+    if !window.is_on_screen() || window.ivars().refresh_pending.replace(true) {
+        return;
     }
+    crate::cocoa::after(REFRESH_DELAY, move || {
+        window.ivars().refresh_pending.set(false);
+        if window.ivars().stale.get() && window.is_on_screen() {
+            window.reload_in_place();
+        }
+    });
 }
 
 fn bookmarks_changed() {
@@ -355,8 +365,10 @@ pub struct Ivars {
     grouped: Cell<bool>,
     /// All history for the current search and period is loaded.
     complete: Cell<bool>,
-    /// The library changed while the window was hidden.
+    /// The library changed since the list was last loaded.
     stale: Cell<bool>,
+    /// A reload after a change is scheduled.
+    refresh_pending: Cell<bool>,
     /// The Swift screen, which then fills the window instead of the AppKit views.
     swift: OnceCell<crate::swift_ui::SwiftView>,
     /// The Swift screen's search.
@@ -436,9 +448,9 @@ define_class!(
             self.reload();
         }
 
-        #[unsafe(method(windowDeminiaturized:))]
-        fn window_deminiaturized(&self, _notification: &NSNotification) {
-            if self.ivars().stale.get() {
+        #[unsafe(method(windowOcclusionChanged:))]
+        fn window_occlusion_changed(&self, _notification: &NSNotification) {
+            if self.ivars().stale.get() && self.is_on_screen() {
                 self.reload_in_place();
             }
         }
@@ -644,6 +656,13 @@ impl LibraryWindow {
         if let Some(search) = self.ivars().search.get() {
             window.makeFirstResponder(Some(search));
         }
+    }
+
+    /// Open, not minimized and at least partly visible.
+    fn is_on_screen(&self) -> bool {
+        self.ivars().window.get().is_some_and(|w| {
+            w.isVisible() && w.occlusionState().contains(NSWindowOcclusionState::Visible)
+        })
     }
 
     fn with_library<R>(&self, f: impl FnOnce(&Storage) -> R) -> Option<R> {
@@ -1002,7 +1021,7 @@ impl LibraryWindow {
         window.setMinSize(NSSize::new(360.0, 240.0));
         window.center();
         autosave_frame(&window, autosave);
-        self.observe_deminiaturize(&window);
+        self.observe_occlusion(&window);
         if crate::swift_ui::enabled() && self.build_swift(&window) {
             return window;
         }
@@ -1076,15 +1095,15 @@ impl LibraryWindow {
         window
     }
 
-    /// Reloads a list that went stale while the window was minimized.
-    fn observe_deminiaturize(&self, window: &NSWindow) {
+    /// Reloads a list that went stale while the window was minimized or covered.
+    fn observe_occlusion(&self, window: &NSWindow) {
         // SAFETY: The library window object lives until exit, so the observer never dangles;
-        // windowDeminiaturized: takes the notification.
+        // windowOcclusionChanged: takes the notification.
         unsafe {
             NSNotificationCenter::defaultCenter().addObserver_selector_name_object(
                 self,
-                sel!(windowDeminiaturized:),
-                Some(NSWindowDidDeminiaturizeNotification),
+                sel!(windowOcclusionChanged:),
+                Some(NSWindowDidChangeOcclusionStateNotification),
                 Some(window),
             );
         }
