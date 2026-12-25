@@ -322,7 +322,7 @@ impl Palette {
         // Collect menu items while the browser window is still frontmost, so validation reflects it.
         let commands = NSApplication::sharedApplication(self.mtm())
             .mainMenu()
-            .map_or_else(Vec::new, |menu| menu_commands(&menu, ""));
+            .map_or_else(Vec::new, |menu| menu_commands(&menu, "", self.is_private()));
         ivars.commands.replace(commands);
         let Some(field) = ivars.field.get() else {
             return self.show_swift(window, panel);
@@ -836,7 +836,14 @@ fn page_entry(symbol: &'static str, title: String, url: String) -> Option<Entry>
 }
 
 /// Currently enabled items in the menu; titles join the menu path with "›".
-fn menu_commands(menu: &NSMenu, prefix: &str) -> Vec<(String, Retained<NSMenuItem>)> {
+/// The commands of `menu` and its submenus, for a palette opened from a private window when
+/// `private`. The Window menu's items for browser windows of the other kind are left out, so their
+/// titles do not show.
+fn menu_commands(
+    menu: &NSMenu,
+    prefix: &str,
+    private: bool,
+) -> Vec<(String, Retained<NSMenuItem>)> {
     menu.update();
     let mut commands = Vec::new();
     for item in menu.itemArray() {
@@ -856,12 +863,30 @@ fn menu_commands(menu: &NSMenu, prefix: &str) -> Vec<(String, Retained<NSMenuIte
             } else {
                 path
             };
-            commands.extend(menu_commands(&submenu, &prefix));
-        } else if item.action().is_some() && item.isEnabled() && !title.is_empty() {
+            commands.extend(menu_commands(&submenu, &prefix, private));
+        } else if item.action().is_some()
+            && item.isEnabled()
+            && !title.is_empty()
+            && keeps_window_item(private, window_kind(&item))
+        {
             commands.push((path, item));
         }
     }
     commands
+}
+
+/// Whether the browser window an item stands for (its target, as in the Window menu) is private;
+/// `None` for any other item.
+fn window_kind(item: &NSMenuItem) -> Option<bool> {
+    let target = item.target()?;
+    let window = target.downcast::<objc2_app_kit::NSWindow>().ok()?;
+    crate::window::controller_for_window(&window).map(|controller| controller.is_private())
+}
+
+/// Whether a palette lists a menu item that stands for a browser window: only one of the same
+/// kind as the palette's window, as with tabs. Other items always.
+fn keeps_window_item(private: bool, window_private: Option<bool>) -> bool {
+    window_private.is_none_or(|other| other == private)
 }
 
 impl WindowController {
@@ -953,5 +978,16 @@ mod tests {
         assert_eq!(Scope::parse("/rust"), (Some(Scope::History), "rust"));
         assert_eq!(Scope::parse("rust"), (None, "rust"));
         assert_eq!(Scope::parse(""), (None, ""));
+    }
+
+    #[test]
+    fn lists_window_items_only_of_the_same_kind() {
+        use super::keeps_window_item;
+        assert!(keeps_window_item(false, None), "not a window's item");
+        assert!(keeps_window_item(true, None), "not a window's item");
+        assert!(keeps_window_item(false, Some(false)), "normal from normal");
+        assert!(keeps_window_item(true, Some(true)), "private from private");
+        assert!(!keeps_window_item(false, Some(true)), "private from normal");
+        assert!(!keeps_window_item(true, Some(false)), "normal from private");
     }
 }
