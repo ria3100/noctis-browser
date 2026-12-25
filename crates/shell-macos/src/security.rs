@@ -10,6 +10,7 @@ use crate::cocoa::{NavigationActionExt, WebViewExt};
 use std::cell::RefCell;
 use std::collections::HashMap;
 use std::ffi::c_void;
+use std::rc::Rc;
 
 use objc2::encode::{Encoding, RefEncode};
 use objc2::rc::{Retained, Weak};
@@ -444,25 +445,13 @@ impl WindowController {
         let host = current_url(web_view)
             .and_then(|url| url::Url::parse(&url).ok()?.host_str().map(str::to_owned))
             .unwrap_or_default();
-        let (title, message) = match state {
-            State::None => return,
-            State::Secure => (
-                tr!("privacy-security-secure", host = host),
-                tr!("privacy-security-secure-message"),
-            ),
-            State::NotEncrypted => (
-                tr!("privacy-security-not-secure", host = host),
-                tr!("privacy-security-not-encrypted-message"),
-            ),
-            State::MixedContent => (
-                tr!("privacy-security-mixed", host = host),
-                tr!("privacy-security-mixed-message"),
-            ),
-            State::CertificateError => (
-                tr!("privacy-security-not-secure", host = host),
-                tr!("privacy-security-certificate-message"),
-            ),
+        let Some((title, message)) = security_text(state, &host) else {
+            return;
         };
+        if crate::swift_ui::enabled() {
+            self.present_security_sheet(web_view, title, message, state);
+            return;
+        }
         let alert = NSAlert::new(self.mtm());
         alert.setAlertStyle(NSAlertStyle::Informational);
         alert.setMessageText(&NSString::from_str(&title));
@@ -472,9 +461,7 @@ impl WindowController {
         if let Some(controls) = self.site_permission_controls(web_view) {
             alert.setAccessoryView(Some(&controls));
         }
-        // SAFETY: WKWebView's serverTrust returns an unowned SecTrustRef, or NULL.
-        let trust: *const OpaqueSecTrust = unsafe { msg_send![web_view, serverTrust] };
-        let can_show_certificate = state != State::NotEncrypted && !trust.is_null();
+        let can_show_certificate = has_certificate(web_view, state);
         if can_show_certificate {
             alert.addButtonWithTitle(&NSString::from_str(&tr!("privacy-show-certificate")));
         }
@@ -486,6 +473,40 @@ impl WindowController {
                 this.show_certificate(&web_view);
             }
         });
+    }
+
+    /// The security info as a Swift sheet. It tells about the page shown when it opened, so it is
+    /// withdrawn once `web_view` shows another page, and its choices apply to that page's site.
+    fn present_security_sheet(
+        &self,
+        web_view: &WKWebView,
+        title: String,
+        message: String,
+        state: State,
+    ) {
+        forget_security_sheet(web_view);
+        let mut confirmation =
+            security_confirmation(title, message, has_certificate(web_view, state));
+        if let Some((profile, origin)) = self.site_permission_target(web_view) {
+            confirmation =
+                crate::window::site_info::with_permission_choices(confirmation, profile, origin);
+        }
+        let url = current_url(web_view);
+        let this = Weak::from_retained(&self.retain());
+        let page = Weak::new(web_view);
+        let shown = self.confirm(&confirmation, move |reply| {
+            if reply.alternate
+                && let (Some(this), Some(web_view)) = (this.load(), page.load())
+                && current_url(&web_view) == url
+            {
+                this.show_certificate(&web_view);
+            }
+        });
+        if let Some(shown) = shown {
+            SECURITY_SHEETS.with(|sheets| {
+                sheets.borrow_mut().insert(web_view_key(web_view), shown);
+            });
+        }
     }
 
     fn show_certificate(&self, web_view: &WKWebView) {
@@ -517,6 +538,63 @@ impl WindowController {
     }
 }
 
+thread_local! {
+    /// The security info sheet last opened for each web view.
+    static SECURITY_SHEETS: RefCell<HashMap<usize, Rc<crate::sheet::Shown>>> =
+        RefCell::new(HashMap::new());
+}
+
+/// `web_view` shows another page or is closing: what its security info sheet says no longer holds.
+pub(crate) fn forget_security_sheet(web_view: &WKWebView) {
+    let shown = SECURITY_SHEETS.with(|sheets| sheets.borrow_mut().remove(&web_view_key(web_view)));
+    if let Some(shown) = shown {
+        shown.withdraw();
+    }
+}
+
+/// The security info's title and explanation; `None` for pages that are not websites.
+fn security_text(state: State, host: &str) -> Option<(String, String)> {
+    Some(match state {
+        State::None => return None,
+        State::Secure => (
+            tr!("privacy-security-secure", host = host),
+            tr!("privacy-security-secure-message"),
+        ),
+        State::NotEncrypted => (
+            tr!("privacy-security-not-secure", host = host),
+            tr!("privacy-security-not-encrypted-message"),
+        ),
+        State::MixedContent => (
+            tr!("privacy-security-mixed", host = host),
+            tr!("privacy-security-mixed-message"),
+        ),
+        State::CertificateError => (
+            tr!("privacy-security-not-secure", host = host),
+            tr!("privacy-security-certificate-message"),
+        ),
+    })
+}
+
+fn has_certificate(web_view: &WKWebView, state: State) -> bool {
+    // SAFETY: WKWebView's serverTrust returns an unowned SecTrustRef, or NULL.
+    let trust: *const OpaqueSecTrust = unsafe { msg_send![web_view, serverTrust] };
+    state != State::NotEncrypted && !trust.is_null()
+}
+
+fn security_confirmation(
+    title: String,
+    message: String,
+    can_show_certificate: bool,
+) -> crate::sheet::Confirmation {
+    let confirmation =
+        crate::sheet::Confirmation::notice(title, tr!("privacy-ok")).message(message);
+    if can_show_certificate {
+        confirmation.alternate(tr!("privacy-show-certificate"))
+    } else {
+        confirmation
+    }
+}
+
 /// Trusting a certificate the system rejected, for `host`.
 fn exception_confirmation(host: &str) -> crate::sheet::Confirmation {
     crate::sheet::Confirmation::new(
@@ -538,6 +616,29 @@ mod tests {
     }
 
     use super::*;
+
+    #[test]
+    fn security_info_names_the_host_and_offers_the_certificate_only_with_one() {
+        let host = "a-very-long-label.example.com";
+        assert!(security_text(State::None, host).is_none());
+        for state in [
+            State::Secure,
+            State::NotEncrypted,
+            State::MixedContent,
+            State::CertificateError,
+        ] {
+            let (title, message) = security_text(state, host).expect("a website");
+            assert!(title.contains(host), "{title}");
+            let with = security_confirmation(title.clone(), message.clone(), true);
+            assert_eq!(with.kind, crate::sheet::Kind::Notice);
+            assert!(with.alternate.is_some());
+            assert!(
+                security_confirmation(title, message, false)
+                    .alternate
+                    .is_none()
+            );
+        }
+    }
 
     #[test]
     fn only_websites_get_a_lock_or_a_warning() {
