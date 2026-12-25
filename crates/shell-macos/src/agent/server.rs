@@ -388,3 +388,63 @@ fn serve(stream: UnixStream) {
         });
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use std::io::Read;
+    use std::os::unix::net::UnixStream;
+
+    use super::{
+        SessionId, SpaceId, connections, disconnect_client, register, set_external_allowed,
+    };
+
+    fn is_closed(peer: &mut UnixStream) -> bool {
+        let mut byte = [0_u8; 1];
+        matches!(peer.read(&mut byte), Ok(0))
+    }
+
+    fn is_registered(id: Option<u64>) -> bool {
+        connections().iter().any(|c| Some(c.id) == id)
+    }
+
+    /// One test, since the switch is shared by the whole process.
+    #[test]
+    fn turning_external_agents_off_refuses_and_drops_them_and_only_them() {
+        let (external, mut external_peer) = UnixStream::pair().unwrap();
+        let (own, own_peer) = UnixStream::pair().unwrap();
+        set_external_allowed(true);
+        let external_id = register(SessionId(9001), true, None, &external).unwrap();
+        let own_id = register(SessionId(9002), false, None, &own).unwrap();
+
+        set_external_allowed(false);
+        assert!(!is_registered(external_id));
+        assert!(is_closed(&mut external_peer));
+        assert!(is_registered(own_id));
+
+        let (late, _late_peer) = UnixStream::pair().unwrap();
+        assert!(register(SessionId(9003), true, None, &late).is_err());
+
+        set_external_allowed(true);
+        drop(own_peer);
+        connections().retain(|c| Some(c.id) != own_id);
+    }
+
+    #[test]
+    fn revoking_disconnects_only_that_program_in_that_space() {
+        let client = |key: &str, space: &str| Some((key.to_owned(), SpaceId::new(space)));
+        let (a_work, mut a_work_peer) = UnixStream::pair().unwrap();
+        let (a_home, _a_home_peer) = UnixStream::pair().unwrap();
+        let (b_work, _b_work_peer) = UnixStream::pair().unwrap();
+        let ids = [
+            register(SessionId(9101), false, client("revoke-a", "work"), &a_work).unwrap(),
+            register(SessionId(9102), false, client("revoke-a", "home"), &a_home).unwrap(),
+            register(SessionId(9103), false, client("revoke-b", "work"), &b_work).unwrap(),
+        ];
+        disconnect_client("revoke-a", &SpaceId::new("work"));
+        assert!(!is_registered(ids[0]));
+        assert!(is_closed(&mut a_work_peer));
+        assert!(is_registered(ids[1]));
+        assert!(is_registered(ids[2]));
+        connections().retain(|c| !ids.contains(&Some(c.id)));
+    }
+}

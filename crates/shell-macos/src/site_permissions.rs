@@ -370,11 +370,16 @@ fn forget_in(holder: &Holder, permission: Permission, origin: &str) {
 }
 
 fn forget_origin_in(holder: &Holder, origin: &str) {
-    with_holder(holder, |permissions| {
-        permissions.decisions.retain(|(_, o), _| o != origin);
-        permissions.last_used.remove(origin);
-    });
+    with_holder(holder, |permissions| permissions.forget_origin(origin));
     save(holder);
+}
+
+impl Permissions {
+    /// Every decision for exactly `origin` (scheme, host and port), and when it was last used.
+    fn forget_origin(&mut self, origin: &str) {
+        self.decisions.retain(|(_, o), _| o != origin);
+        self.last_used.remove(origin);
+    }
 }
 
 fn with_holder<R>(holder: &Holder, f: impl FnOnce(&mut Permissions) -> R) -> R {
@@ -444,6 +449,80 @@ fn save(holder: &Holder) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn keys_hold_the_scheme_host_and_port() {
+        assert_eq!(key_of("https", "example.com", 0), "https://example.com");
+        assert_eq!(
+            key_of("https", "example.com", 8443),
+            "https://example.com:8443"
+        );
+        let keys = [
+            key_of("https", "example.com", 0),
+            key_of("http", "example.com", 0),
+            key_of("https", "example.com", 8443),
+            key_of("https", "sub.example.com", 0),
+        ];
+        for (i, a) in keys.iter().enumerate() {
+            for b in &keys[i + 1..] {
+                assert_ne!(a, b);
+            }
+        }
+    }
+
+    #[test]
+    fn forgetting_an_origin_leaves_other_origins_alone() {
+        let mut permissions = Permissions::default();
+        let origins = [
+            "https://example.com",
+            "http://example.com",
+            "https://example.com:8443",
+            "https://sub.example.com",
+        ];
+        for origin in origins {
+            permissions
+                .decisions
+                .insert((Permission::Camera, origin.to_owned()), true);
+            permissions.last_used.insert(origin.to_owned(), 1);
+        }
+        permissions
+            .decisions
+            .insert((Permission::Notifications, origins[0].to_owned()), false);
+        permissions.forget_origin(origins[0]);
+        assert!(permissions.decisions.keys().all(|(_, o)| o != origins[0]));
+        assert!(!permissions.last_used.contains_key(origins[0]));
+        for origin in &origins[1..] {
+            assert_eq!(
+                permissions
+                    .decisions
+                    .get(&(Permission::Camera, (*origin).to_owned())),
+                Some(&true)
+            );
+            assert!(permissions.last_used.contains_key(*origin));
+        }
+    }
+
+    #[test]
+    fn profile_files_hold_site_decisions_and_space_files_agent_decisions() {
+        let data = json!({ "decisions": {
+            format!("{} https://a.example", Permission::Camera.key()): true,
+            format!("{} https://a.example", Permission::AgentActions.key()): false,
+        } });
+        let profile = parse(&data, false);
+        assert_eq!(
+            profile
+                .decisions
+                .keys()
+                .map(|(p, _)| *p)
+                .collect::<Vec<_>>(),
+            [Permission::Camera]
+        );
+        let space = parse(&data, true);
+        assert_eq!(
+            space.decisions.keys().map(|(p, _)| *p).collect::<Vec<_>>(),
+            [Permission::AgentActions]
+        );
+    }
 
     #[test]
     fn origins_without_a_host_are_not_remembered() {

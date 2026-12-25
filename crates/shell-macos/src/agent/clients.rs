@@ -963,14 +963,19 @@ fn save(list: Vec<Approved>) {
 
 /// Revokes a program's approval for a space and disconnects it there; the conversation is kept.
 pub(crate) fn revoke(key: &str, space: &SpaceId) {
-    let mut list = approved();
-    let before = list.len();
-    list.retain(|a| a.key != key || a.space != *space);
-    if list.len() == before {
+    let Some(list) = without_approval(approved(), key, space) else {
         return;
-    }
+    };
     save(list);
     super::server::disconnect_client(key, space);
+}
+
+/// `list` without the approval of program `key` for `space`; None if it has none. Approvals of
+/// the same program for other spaces, and of other programs, stay.
+fn without_approval(mut list: Vec<Approved>, key: &str, space: &SpaceId) -> Option<Vec<Approved>> {
+    let before = list.len();
+    list.retain(|a| a.key != key || a.space != *space);
+    (list.len() != before).then_some(list)
 }
 
 /// Removes approvals that connect to a deleted space.
@@ -1325,9 +1330,40 @@ fn ask(client: &Client, space: &SpaceId) -> bool {
 
 #[cfg(test)]
 mod tests {
+
+    fn approval(key: &str, space: &str) -> Approved {
+        Approved {
+            key: key.to_owned(),
+            name: key.to_owned(),
+            path: format!("/usr/bin/{key}"),
+            space: SpaceId::new(space),
+            session: format!("session-{key}-{space}"),
+        }
+    }
+
+    #[test]
+    fn revoking_removes_only_that_program_in_that_space() {
+        let list = vec![
+            approval("a", "work"),
+            approval("a", "home"),
+            approval("b", "work"),
+        ];
+        let left = without_approval(list, "a", &SpaceId::new("work")).expect("it was approved");
+        let pairs: Vec<(&str, &str)> = left
+            .iter()
+            .map(|a| (a.key.as_str(), a.space.as_str()))
+            .collect();
+        assert_eq!(pairs, [("a", "home"), ("b", "work")]);
+    }
+
+    #[test]
+    fn revoking_what_is_not_approved_changes_nothing() {
+        let list = vec![approval("a", "home")];
+        assert!(without_approval(list, "a", &SpaceId::new("work")).is_none());
+    }
     use super::{
-        Script, absolute, display_name, identity, interpreter, parse_hello, parse_procargs,
-        script_of, without_versions, working_folder,
+        Approved, Script, SpaceId, absolute, display_name, identity, interpreter, parse_hello,
+        parse_procargs, script_of, without_approval, without_versions, working_folder,
     };
 
     fn argv(args: &[&str]) -> Vec<String> {
