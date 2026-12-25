@@ -53,4 +53,9 @@ extension View {
     public func textRole(_ role: TextRole, weight: Font.Weight = .regular) -> some View {
         font(role.font(weight))
     }
+
+    /// A text role in the monospaced design, for text to copy as it is (a command, a variable).
+    public func codeText(_ role: TextRole = .caption) -> some View {
+        font(.system(size: role.size, design: .monospaced))
+    }
 }

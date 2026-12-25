@@ -52,7 +52,7 @@ Corners inside a rounded container are concentric with it: rows use `ConcentricR
 | `heading` | 17 | headings, large search fields, a palette's field |
 | `title` | 22 | page titles |
 
-The system font only; monospaced only for code. Set text apart by color first (text, secondary, tertiary), then weight, then size; at most three sizes on one screen. Text that can be cut off truncates (titles at the end, addresses in the middle) and shows the whole text in a tooltip.
+The system font only; monospaced only for code (`codeText()`). Set text apart by color first (text, secondary, tertiary), then weight, then size; at most three sizes on one screen. Text that can be cut off truncates (titles at the end, addresses in the middle) and shows the whole text in a tooltip.
 
 ### Sizing (`Sizing`)
 
