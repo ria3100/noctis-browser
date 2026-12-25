@@ -18,6 +18,10 @@ public enum TextRole: CaseIterable, Sendable {
     case heading
     /// Page titles.
     case title
+    /// Introductory text under a display title.
+    case lead
+    /// The title of a page that greets (the tour's first and last pages).
+    case display
 
     public var size: CGFloat {
         switch self {
@@ -26,6 +30,8 @@ public enum TextRole: CaseIterable, Sendable {
         case .listRow: 14
         case .heading: 17
         case .title: 22
+        case .lead: 14
+        case .display: 30
         }
     }
 
@@ -44,6 +50,8 @@ public enum TextRole: CaseIterable, Sendable {
         case .listRow: "List row"
         case .heading: "Heading"
         case .title: "Title"
+        case .lead: "Lead"
+        case .display: "Display"
         }
     }
 }

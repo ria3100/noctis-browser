@@ -24,6 +24,8 @@ The look is monochrome. Character comes from glass and motion, not from color: t
 | `medium` | 12 | padding of panels and form rows |
 | `large` | 16 | groups, window margins, indents |
 | `section` | 24 | sections |
+| `column` | 32 | columns of a page in a fixed window (the tour) |
+| `page` | 64 | the side inset of a page that fills a fixed window |
 
 The closer two things are related, the narrower the gap.
 
@@ -51,6 +53,8 @@ Corners inside a rounded container are concentric with it: rows use `ConcentricR
 | `listRow` | 14 | rows of a sidebar list |
 | `heading` | 17 | headings, large search fields, a palette's field |
 | `title` | 22 | page titles |
+| `lead` | 14 | introductory text under a display title |
+| `display` | 30 | the title of a page that greets (the tour's first and last pages) |
 
 The system font only; monospaced only for code (`codeText()`). Set text apart by color first (text, secondary, tertiary), then weight, then size; at most three sizes on one screen. Text that can be cut off truncates (titles at the end, addresses in the middle) and shows the whole text in a tooltip.
 
@@ -71,6 +75,10 @@ The system font only; monospaced only for code (`codeText()`). Set text apart by
 | `helpText` | 260: the text of a help popover |
 | `formField` | 240: a field in a form row |
 | `choiceCell` | 150: the narrowest cell of a `ChoiceGrid` |
+| `appIcon` | 112: the app's icon on a page that greets |
+| `barButton` / `largeButton` | 96 / 180: the narrowest buttons of a bar of steps and of a greeting page |
+| `previewWidth` / `previewHeight` | 340 / 230: a drawn preview of a browser window |
+| `stepDot` | 7: a dot of a `StepIndicator` |
 | `sidebar` | 240: a sidebar, or a list of categories beside content |
 | `searchWidth` | 640: the column of a screen built around one search |
 | `formWidth` | 720: the widest a form grows, centered in wider space |
@@ -120,6 +128,7 @@ Every part has these states, each visible without color: normal; hover; pressed;
 | `SearchField` | searching a list as you type | `.large` for a screen built around one search; it searches on Return. `onCommand` sees keys first (arrows through results, Esc on an empty field to leave); `onMake` hands over the field to focus it |
 | `TextInput` | the base of fields, for fields a part draws itself | AppKit's field editor, so input methods, undo and services behave as in any Mac field; Return, Esc and arrows reach `onCommand` only when no text is being composed |
 | `Badge` | a count or a status beside something | status badges add a symbol in the status color |
+| `StepIndicator` | where a sequence of pages is (the tour) | a dot per step `stepDot` wide, `standard` apart; the current one in the text color, the others in the tertiary text color; one element for VoiceOver that reads the given label ("Step 2 of 5") |
 | `ChoiceGrid` | many choices for one item (a site's permissions) | a captioned control per choice under a form row; cells at least `choiceCell` wide wrap onto more lines when narrow, so every choice stays in reach without scrolling sideways |
 | `FormTitle`, `Card`, `SectionHeader`, `FormSection`, `SettingsRow` | settings and other forms | a page title, then headings each over a card of rows with lines between them; the title, headings and row text start at `formInset`; a heading for an installed item (an extension) shows its icon `Sizing.icon` before the name; a list row's `revealsControl` shows its control on hover or focus, and always with VoiceOver or Full Keyboard Access on, since a transparent control leaves the accessibility tree |
 | `FormLinkRow` | a row in a form card that opens something (a search result, a sub-page) | title, detail and a chevron; its text starts where `SettingsRow` text does |

@@ -37,6 +37,17 @@ public enum Sizing {
     public static let formField: CGFloat = 240
     /// The narrowest cell of a `ChoiceGrid`; cells wrap onto more lines below it.
     public static let choiceCell: CGFloat = 150
+    /// The app's icon on a page that greets.
+    public static let appIcon: CGFloat = 112
+    /// The narrowest button in a bar of steps (Back, Skip, Continue), so they line up.
+    public static let barButton: CGFloat = 96
+    /// The narrowest main button of a page that greets.
+    public static let largeButton: CGFloat = 180
+    /// A drawn preview of a browser window.
+    public static let previewWidth: CGFloat = 340
+    public static let previewHeight: CGFloat = 230
+    /// A dot of a `StepIndicator`.
+    public static let stepDot: CGFloat = 7
     /// A sidebar, or a list of categories beside a screen's content.
     public static let sidebar: CGFloat = 240
     /// The widest a form grows; it is centered in wider space.
@@ -60,9 +71,11 @@ public enum Sizing {
         ("fieldLarge", fieldLarge), ("floatingBar", floatingBar), ("row", row),
         ("iconButton", iconButton), ("toolbarButton", toolbarButton), ("icon", icon),
         ("tile", tile), ("tileIcon", tileIcon), ("switchWidth", switchWidth), ("switchHeight", switchHeight),
+        ("appIcon", appIcon), ("stepDot", stepDot),
     ]
 
     static let widths: [(String, CGFloat)] = [
+        ("barButton", barButton), ("largeButton", largeButton), ("previewWidth", previewWidth),
         ("helpText", helpText), ("formField", formField), ("sidebar", sidebar), ("searchWidth", searchWidth), ("formWidth", formWidth),
     ]
 }

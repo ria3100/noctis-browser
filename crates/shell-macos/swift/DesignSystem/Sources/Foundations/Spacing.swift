@@ -22,9 +22,14 @@ public enum Spacing {
     /// Where text starts in a form: the page title, section headings and the text of rows, measured
     /// from the edge of the cards.
     public static let formInset: CGFloat = large
+    /// Between the columns of a page in a fixed window (the tour).
+    public static let column: CGFloat = 32
+    /// The side inset of a page that fills a fixed window (the tour).
+    public static let page: CGFloat = 64
 
     static let all: [(String, CGFloat)] = [
         ("tight", tight), ("small", small), ("standard", standard),
         ("medium", medium), ("large", large), ("section", section),
+        ("column", column), ("page", page),
     ]
 }
