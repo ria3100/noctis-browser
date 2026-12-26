@@ -734,6 +734,7 @@ impl WindowController {
     }
 
     pub(crate) fn refresh_tab_list(&self) {
+        self.refresh_palette_space();
         if self.sidebar_in_swift() {
             self.layout_content();
             self.refresh_swift_sidebar();

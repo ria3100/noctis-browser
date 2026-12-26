@@ -135,6 +135,8 @@ pub(crate) struct PaletteIvars {
     swift_query: RefCell<String>,
     generation: Cell<u64>,
     last_row: Cell<u64>,
+    /// The space the owner was in when the results were made.
+    listed_scope: RefCell<Option<crate::space::Scope>>,
 }
 
 define_class!(
@@ -353,6 +355,25 @@ impl Palette {
         self.close_swift();
     }
 
+    /// Makes the open palette's results again, keeping what is typed, once its window is in
+    /// another space than they were made for.
+    fn follow_space(&self) {
+        if !self.ivars().panel.get().is_some_and(|p| p.isVisible()) {
+            return;
+        }
+        let scope = self.owner().map(|o| o.current_scope());
+        if *self.ivars().listed_scope.borrow() == scope {
+            return;
+        }
+        if self.ivars().field.get().is_some() {
+            self.refresh();
+        } else {
+            let query = self.ivars().swift_query.borrow().clone();
+            let symbol = self.find(&query);
+            self.update_swift(symbol);
+        }
+    }
+
     fn refresh(&self) {
         let query = self
             .ivars()
@@ -377,6 +398,9 @@ impl Palette {
             None => self.collect(query),
         };
         entries.truncate(MAX_ROWS);
+        self.ivars()
+            .listed_scope
+            .replace(self.owner().map(|o| o.current_scope()));
         for entry in &mut entries {
             entry.id = self.ivars().last_row.get() + 1;
             self.ivars().last_row.set(entry.id);
@@ -899,6 +923,12 @@ impl WindowController {
             .palette
             .get_or_init(|| Palette::new(self.mtm(), self));
         palette.show(window);
+    }
+
+    pub(super) fn refresh_palette_space(&self) {
+        if let Some(palette) = self.ivars().palette.get() {
+            palette.follow_space();
+        }
     }
 
     /// Tabs for the palette: ID, title, URL, space.

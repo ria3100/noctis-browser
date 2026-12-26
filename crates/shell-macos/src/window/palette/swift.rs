@@ -175,7 +175,7 @@ impl Palette {
     }
 
     /// Sends the results and then sizes the panel to them, keeping its top edge.
-    fn update_swift(&self, symbol: &str) {
+    pub(super) fn update_swift(&self, symbol: &str) {
         let snapshot = self.swift_snapshot(symbol);
         let height = panel_height(snapshot.rows.len(), snapshot.opens_pages);
         if let Some(swift) = self.ivars().swift.borrow().as_ref() {
