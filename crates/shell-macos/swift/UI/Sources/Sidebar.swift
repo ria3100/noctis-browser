@@ -53,8 +53,11 @@ enum SidebarLayout {
     static let dwellSlop: CGFloat = 4
     /// The width at a row's trailing edge where a dragged tab is on its Split View button.
     static let splitZone: CGFloat = closeTrailing + Sizing.iconButton + Spacing.small
-    static let dropBorderWidth: CGFloat = 2
-    /// Opacity of the dragged copy over a row it can be dropped on, whose title shows through.
+    static let dropBorderWidth: CGFloat = 1
+    /// The least width of a drop target's title, its fade included, beside the word for the drop;
+    /// with less, the word is left out.
+    static let dropTitleMinWidth: CGFloat = 56
+    /// Opacity of the compact sidebar's dragged favicon over a row it can be dropped on.
     static let copyOpacityOnTarget: Double = 0.2
     /// Seconds a dropped tab waits for the list with its new folder before it settles anyway.
     static let settleLimit: TimeInterval = 1
@@ -146,8 +149,13 @@ final class SidebarDropCue {
     var kind: Kind = .none
     /// The row (or the pair's two) the cue is on.
     var frame: CGRect = .zero
+    /// The row the cue's icon and word are on, and how far its favicon is indented.
+    var row: CGRect = .zero
+    var indent: CGFloat = 0
     /// The Split View button shows.
     var button = false
+    /// The width at the row's trailing edge that its title stays out of.
+    var inset: CGFloat = 0
 }
 
 /// A folder's name being edited in its header.
@@ -714,12 +722,17 @@ final class SidebarModel {
             cueTab = tab
             if let tab { state(.tab(tab)).dropTarget = true }
         }
-        var frame = tab.flatMap { frames[.tab($0)] } ?? .zero
+        let row = tab.flatMap { frames[.tab($0)] } ?? .zero
+        let indent = tab.flatMap { tabs[$0]?.tab.indent }.map { CGFloat($0) } ?? 0
+        var frame = row
         if let tab, let partner = partnerOfTab[tab], let other = frames[.tab(partner)] { frame = frame.union(other) }
         let button = tab.map { !compact && partnerOfTab[$0] == nil } ?? false
         if cue.kind != kind { cue.kind = kind }
         if cue.frame != frame { cue.frame = frame }
         if cue.button != button { cue.button = button }
+        if cue.row != row { cue.row = row }
+        if cue.indent != indent { cue.indent = indent }
+        if !button && kind == .none && cue.inset != 0 { cue.inset = 0 }
     }
 
     /// The pointer left the list during the drag, at `point` in the window.
@@ -1067,7 +1080,7 @@ struct SidebarList: View {
     var body: some View {
         SidebarRows(model: model)
             .overlay(alignment: .topLeading) { DraggedTabRow(model: model, drag: model.drag) }
-            .overlay(alignment: .topLeading) { DropCue(cue: model.cue, compact: model.compact) }
+            .overlay(alignment: .topLeading) { DropCue(model: model, cue: model.cue, drag: model.drag) }
             .overlay(alignment: .topLeading) { DraggedSpaceHeader(model: model, drag: model.header) }
             .modifier(SlideOffset(slide: model.slide))
             .overlay(alignment: .topLeading) { SlidePanes(slide: model.slide) }
@@ -1135,8 +1148,9 @@ private struct DraggedTabRow: View {
 
     var body: some View {
         if let id = drag.id, let tab = model.tabs[id] {
+            // Over a target, the cue shows what is dragged, so the two titles never overlap.
             TabRow(model: model, tab: tab, state: state, copy: true)
-                .opacity(model.cue.kind == .none ? 1 : SidebarLayout.copyOpacityOnTarget)
+                .opacity(model.cue.kind == .none ? 1 : model.compact ? SidebarLayout.copyOpacityOnTarget : 0)
                 .offset(y: drag.top)
                 .allowsHitTesting(false)
                 .accessibilityHidden(true)
@@ -1321,14 +1335,17 @@ private struct TabRow: View {
         let busy = !hovered && content.busy && buttons
         let showsClose = (hovered || (content.pinned && !busy)) && buttons
         let showsAudio = (content.muted || content.playing) && buttons
-        let inset: CGFloat = showsAudio ? SidebarLayout.clearInsetWithAudio
+        // The dragged copy runs under the Split View button too.
+        let cued = copy ? model.cue.button : state.dropTarget
+        let inset: CGFloat = cued ? model.cue.inset
+            : showsAudio ? SidebarLayout.clearInsetWithAudio
             : (showsClose || busy) ? SidebarLayout.clearInset : 0
         ZStack(alignment: .leading) {
             Color.clear
                 .contentShape(Rectangle())
                 .onPress { model.rust.sidebar(.selectTab(id: content.id)) }
             HStack(spacing: SidebarLayout.titleGap) {
-                favicon(content)
+                TabFavicon(model: model, content: content)
                 if !compact {
                     FadingText(content.label, clearInset: inset)
                 }
@@ -1399,8 +1416,13 @@ private struct TabRow: View {
             }
         }
     }
+}
 
-    @ViewBuilder private func favicon(_ content: SidebarTab) -> some View {
+private struct TabFavicon: View {
+    let model: SidebarModel
+    let content: SidebarTab
+
+    var body: some View {
         Group {
             if let image = model.icon(content.icon) {
                 image.resizable().scaledToFit()
@@ -1700,43 +1722,61 @@ private struct FolderNameField: View {
 }
 
 /// What dropping the dragged tab would do, drawn over the list and the dragged copy: an outline
-/// around the row, the Split View button at its trailing edge and a word for the drop.
+/// around the row and, at its trailing edge, the dragged tab's favicon, a word for the drop and the
+/// Split View button.
 private struct DropCue: View {
+    let model: SidebarModel
     let cue: SidebarDropCue
-    let compact: Bool
+    let drag: SidebarDragState
 
     var body: some View {
         if cue.button || cue.kind != .none {
-            HStack(spacing: Spacing.small) {
-                if let label, !compact {
-                    ViewThatFits(in: .horizontal) {
-                        Text(label)
-                            .textRole(.caption, weight: .medium)
-                            .foregroundStyle(ColorRole.text)
-                            .lineLimit(1)
-                            .fixedSize()
-                            .padding(.horizontal, Spacing.small)
-                            .padding(.vertical, Spacing.tight)
-                            .background(ColorRole.window, in: RoundedRectangle.rounded(Radius.button))
-                        Color.clear.frame(width: 0, height: 0)
-                    }
-                }
-                if cue.button { button }
-            }
-            .padding(.leading, SidebarLayout.iconLeading + Sizing.icon + SidebarLayout.titleGap)
-            .padding(.trailing, SidebarLayout.closeTrailing)
-            .frame(maxWidth: .infinity, alignment: .trailing)
-            .frame(height: cue.frame.height)
-            .overlay {
+            ZStack(alignment: .topLeading) {
                 if cue.kind != .none {
                     RoundedRectangle.rounded(Radius.row)
-                        .strokeBorder(ColorRole.text, lineWidth: SidebarLayout.dropBorderWidth)
+                        .strokeBorder(ColorRole.secondaryText, lineWidth: SidebarLayout.dropBorderWidth)
+                        .frame(height: cue.frame.height)
+                        .offset(y: cue.frame.minY)
+                }
+                if !model.compact {
+                    content.offset(y: cue.row.minY)
                 }
             }
-            .offset(y: cue.frame.minY)
             .allowsHitTesting(false)
             .accessibilityHidden(true)
         }
+    }
+
+    private var content: some View {
+        let trailing = cue.button ? SidebarLayout.closeTrailing : Spacing.standard
+        let title = cue.indent + Sizing.icon + SidebarLayout.titleGap + SidebarLayout.dropTitleMinWidth
+        return HStack(spacing: Spacing.small) {
+            if let label, let id = drag.id, let dragged = model.tabs[id]?.tab {
+                TabFavicon(model: model, content: dragged)
+                ViewThatFits(in: .horizontal) {
+                    Text(label)
+                        .textRole(.caption)
+                        .foregroundStyle(ColorRole.secondaryText)
+                        .materialInk()
+                        .lineLimit(1)
+                        .fixedSize()
+                    Color.clear.frame(width: 0, height: 0)
+                }
+            }
+            if cue.button {
+                // Drawn as the row's own buttons are; the drop is what acts.
+                IconButton(SidebarText.splitView, symbol: "rectangle.split.2x1", isOn: cue.kind == .splitView) {}
+                    .materialInk()
+            }
+        }
+        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width in
+            cue.inset = width + trailing + Spacing.small
+        }
+        .padding(.leading, title + Spacing.small)
+        .padding(.trailing, trailing)
+        // In a row too narrow for the title's room, the button stays at the trailing edge.
+        .frame(minWidth: 0, maxWidth: .infinity, alignment: .trailing)
+        .frame(height: SidebarLayout.tabRowHeight)
     }
 
     private var label: String? {
@@ -1746,15 +1786,6 @@ private struct DropCue: View {
         case .newFolder: SidebarText.createFolder
         case .intoFolder: SidebarText.moveIntoFolder
         }
-    }
-
-    private var button: some View {
-        let on = cue.kind == .splitView
-        return Image(systemName: "rectangle.split.2x1")
-            .font(TextRole.body.font(.medium))
-            .foregroundStyle(on ? ColorRole.window : ColorRole.text)
-            .frame(width: Sizing.iconButton, height: Sizing.iconButton)
-            .background(on ? ColorRole.text : ColorRole.window, in: RoundedRectangle.rounded(Radius.button))
     }
 }
 
