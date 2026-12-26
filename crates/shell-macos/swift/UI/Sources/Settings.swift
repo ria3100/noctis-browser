@@ -198,16 +198,10 @@ struct SettingsScreen: View {
         HStack(spacing: 0) {
             SettingsCategories(model: model, found: found(in: sections))
                 .frame(width: model.snapshot.navWidth)
-            Group {
-                if SettingsPanes.builtIn(model.snapshot.pane) || !model.query.isEmpty {
-                    SettingsPage(model: model, sections: sections, found: found(in: sections))
-                        .surface(.page, in: .rect(cornerRadius: Radius.panel))
-                } else {
-                    Color.clear
-                }
-            }
-            .padding(.trailing, Spacing.standard)
-            .padding(.bottom, Spacing.standard)
+            SettingsPage(model: model, sections: sections, found: found(in: sections))
+                .surface(.page, in: .rect(cornerRadius: Radius.panel))
+                .padding(.trailing, Spacing.standard)
+                .padding(.bottom, Spacing.standard)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
     }

@@ -5,18 +5,10 @@
 import DesignSystem
 import SwiftUI
 
-/// The rows of the panes built in Swift. Controls show a change at once; Rust's next snapshot
+/// The rows of the panes. Controls show a change at once; Rust's next snapshot
 /// confirms or corrects it.
 @MainActor
 enum SettingsPanes {
-    /// Whether Swift draws `pane`; Rust's `Pane::in_swift` says the same.
-    static func builtIn(_ pane: SettingsPane) -> Bool {
-        switch pane {
-        case .general, .appearance, .tabs, .browsing, .terminal, .privacy, .agent, .extensions, .sitePermissions: true
-        default: false
-        }
-    }
-
     static func sections(model: SettingsModel) -> [SettingsPane: [SettingsSection]] {
         [
             .general: general(model),
