@@ -388,9 +388,8 @@ pub(crate) struct Ivars {
     /// Document view of the tab list.
     tab_list_document: OnceCell<Retained<FlippedView>>,
     tab_drag: RefCell<Option<TabDrag>>,
-    /// Hidden by the user, not for lack of room (`sidebar_shown`).
     sidebar_hidden: Cell<bool>,
-    /// Favicon-only narrow sidebar, toggled by dragging its right edge.
+    /// The user chose the icons-only sidebar; `sidebar_shows_compact` tells what shows.
     sidebar_compact: Cell<bool>,
     sidebar_width: Cell<f64>,
     sidebar_divider: OnceCell<Retained<NSView>>,
@@ -1801,28 +1800,33 @@ define_class!(
         #[unsafe(method(toggleTabSidebar:))]
         fn toggle_tab_sidebar(&self, _sender: Option<&AnyObject>) {
             let shown = !self.sidebar_shown();
-            if shown && self.question_needs_room(self.own_sidebar_width()) {
-                objc2_app_kit::NSBeep();
-            } else {
-                self.set_sidebar_shown(shown);
-                self.animate_sidebar();
+            if shown {
+                self.end_expanded_sidebar();
             }
+            self.set_sidebar_shown(shown);
+            self.animate_sidebar();
         }
 
         /// Toggles the favicon-only sidebar (showing the sidebar if hidden); same state as
         /// narrowing it by dragging its edge.
         #[unsafe(method(toggleCompactSidebar:))]
         fn toggle_compact_sidebar(&self, _sender: Option<&AnyObject>) {
-            let compact = &self.ivars().sidebar_compact;
-            compact.set(!compact.get());
-            if self.question_needs_room(self.own_sidebar_width()) {
-                compact.set(!compact.get());
+            let expands = self.sidebar_shows_compact();
+            if expands && self.question_needs_room() {
                 objc2_app_kit::NSBeep();
-            } else {
-                self.set_sidebar_shown(true);
-                self.save_sidebar_width();
-                self.animate_sidebar();
+                return;
             }
+            let chosen = self.ivars().sidebar_compact.get();
+            if expands {
+                self.expand_sidebar();
+            } else {
+                self.compact_sidebar();
+            }
+            self.set_sidebar_shown(true);
+            if self.ivars().sidebar_compact.get() != chosen {
+                self.save_sidebar_width();
+            }
+            self.animate_sidebar();
         }
 
         #[unsafe(method(toggleChat:))]
@@ -2136,7 +2140,7 @@ define_class!(
                 item.setTitle(&NSString::from_str(&title));
             }
             if action == Some(sel!(toggleCompactSidebar:)) {
-                item.setState(if self.ivars().sidebar_compact.get() {
+                item.setState(if self.sidebar_shows_compact() {
                     objc2_app_kit::NSControlStateValueOn
                 } else {
                     objc2_app_kit::NSControlStateValueOff
@@ -2535,14 +2539,14 @@ impl WindowController {
         }
     }
 
-    /// The user shows or hides the sidebar; one that was only out of room stays saved as shown.
+    /// The user shows or hides the sidebar.
     fn set_sidebar_shown(&self, shown: bool) {
         if self.ivars().sidebar_hidden.replace(!shown) == shown {
             crate::defaults::store()
                 .setBool_forKey(!shown, &NSString::from_str(DEFAULTS_SIDEBAR_HIDDEN));
             save_all_sessions();
         }
-        self.prefer_panel(shown);
+        self.note_panel_choice();
     }
 
     /// Reads sidebar visibility and terminal height preferences.

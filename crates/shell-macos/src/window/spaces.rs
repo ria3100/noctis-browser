@@ -94,7 +94,7 @@ struct Filled {
 impl WindowController {
     /// The dot by the chevron; the narrow sidebar shows the mark by the initial instead.
     pub(super) fn space_dot(&self, space_id: &SpaceId) -> super::tab_activity::Dot {
-        if self.ivars().sidebar_compact.get() {
+        if self.sidebar_shows_compact() {
             super::tab_activity::Dot::Hidden
         } else if self.terminals_working(space_id) {
             super::tab_activity::Dot::Busy
@@ -208,7 +208,7 @@ impl WindowController {
 
     /// Only in the narrow sidebar, where the row of dots is gone.
     pub(super) fn initial_mark(&self, space: &SpaceId) -> super::tab_activity::Dot {
-        if self.ivars().sidebar_compact.get() {
+        if self.sidebar_shows_compact() {
             self.space_mark(space)
         } else {
             super::tab_activity::Dot::Hidden

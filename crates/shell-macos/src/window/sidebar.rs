@@ -192,7 +192,7 @@ impl WindowController {
     /// The tab list's snapshot, read from the window's state; the views are set afterward.
     pub(super) fn sidebar_snapshot(&self) -> SidebarSnapshot {
         let active = self.active_tab();
-        let compact = self.ivars().sidebar_compact.get();
+        let compact = self.sidebar_shows_compact();
         let splits = self.split_sides();
         let rows = self.sidebar_rows(false);
         let tabs = self.ivars().tabs.borrow();
@@ -349,23 +349,25 @@ impl WindowController {
     /// favicon-only, animating the transition.
     pub(crate) fn resize_sidebar(&self, x: f64) {
         self.end_space_slide();
-        let ivars = self.ivars();
+        let own = &self.ivars().sidebar_width;
+        let was_compact = self.sidebar_shows_compact();
+        let shown = self.panel_fit().sidebar;
         // A sidebar shown narrower than its own width, which only a drag to less changes.
-        if self.panel_fit().sidebar.is_some_and(|shown| {
-            shown < self.own_sidebar_width() && x > shown - super::panel_fit::DRAG_TOLERANCE
-        }) {
+        if !was_compact && shown < own.get() && x > shown - super::panel_fit::DRAG_TOLERANCE {
             return;
         }
         let room = self.sidebar_room().min(SIDEBAR_MAX_WIDTH);
         let compact = x < SIDEBAR_COMPACT_THRESHOLD || room < SIDEBAR_MIN_WIDTH;
         if !compact {
-            ivars.sidebar_width.set(x.clamp(SIDEBAR_MIN_WIDTH, room));
+            own.set(x.clamp(SIDEBAR_MIN_WIDTH, room));
+            self.expand_sidebar();
+        } else if !was_compact {
+            self.compact_sidebar();
         }
-        if compact == ivars.sidebar_compact.get() {
+        if compact == was_compact {
             self.layout_content();
             self.refresh_space_strip();
         } else {
-            ivars.sidebar_compact.set(compact);
             self.animate_sidebar();
         }
     }

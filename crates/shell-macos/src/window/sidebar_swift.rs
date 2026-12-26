@@ -496,7 +496,7 @@ impl WindowController {
     fn private_new_tab_row(&self) -> PrivateNewTab {
         PrivateNewTab {
             title: tr!("menu-new-tab"),
-            compact: self.ivars().sidebar_compact.get(),
+            compact: self.sidebar_shows_compact(),
         }
     }
 

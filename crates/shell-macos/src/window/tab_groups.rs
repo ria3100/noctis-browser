@@ -247,7 +247,7 @@ impl WindowController {
     /// Turns the folder's name in the Swift list into a field. Returns false where the name does
     /// not show.
     fn edit_folder_name(&self, space: &SpaceId, folder: &str) -> bool {
-        let shown = !self.ivars().sidebar_compact.get();
+        let shown = !self.sidebar_shows_compact();
         if shown {
             self.update_swift_sidebar(&SidebarUpdate::EditFolderName {
                 space: space.as_str().to_owned(),

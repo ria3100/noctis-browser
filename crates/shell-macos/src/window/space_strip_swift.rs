@@ -144,7 +144,7 @@ impl WindowController {
                 drags,
             });
         }
-        let shown = !self.is_private() && !self.ivars().sidebar_compact.get();
+        let shown = !self.is_private() && !self.sidebar_shows_compact();
         let profile = current
             .as_ref()
             .and_then(space::profile_of)

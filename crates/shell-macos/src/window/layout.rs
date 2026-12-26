@@ -197,8 +197,8 @@ impl WindowController {
             return;
         };
         self.layout_settings_overlay(bounds.size.width, bounds.size.height - top);
-        let hidden = fit.sidebar.is_none();
-        let full_width = fit.sidebar.unwrap_or_else(|| self.own_sidebar_width());
+        let hidden = fit.sidebar_hidden;
+        let full_width = fit.sidebar;
         let sidebar_width = if hidden { 0.0 } else { full_width };
         let state = PanelState {
             width: bounds.size.width,
