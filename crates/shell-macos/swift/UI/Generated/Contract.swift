@@ -205,10 +205,12 @@ nonisolated public struct SpaceChoice: Codable, Hashable, Sendable {
 }
 
 nonisolated public struct ConnectTargetRow: Codable, Hashable, Sendable {
+    public var key: String
     public var target: ConnectTargetKind
     public var line: String
 
-    public init(target: ConnectTargetKind, line: String) {
+    public init(key: String, target: ConnectTargetKind, line: String) {
+        self.key = key
         self.target = target
         self.line = line
     }

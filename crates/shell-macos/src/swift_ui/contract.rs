@@ -337,6 +337,8 @@ contract! {
 
     /// A choice for the `NOCTIS_CONNECT_SPACE` line, and the line to copy.
     struct ConnectTargetRow {
+        /// Names the space, or the profile it would be created in, however the list changes.
+        key: String,
         target: ConnectTargetKind,
         line: String,
     }

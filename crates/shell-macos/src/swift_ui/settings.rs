@@ -735,6 +735,7 @@ fn sample_agent() -> AgentSettingsSnapshot {
         }],
         default_space: "space".to_owned(),
         connect_targets: vec![ConnectTargetRow {
+            key: "create:default".to_owned(),
             target: ConnectTargetKind::CreateAgents {
                 space: "Agents".to_owned(),
                 profile_name: None,

@@ -971,9 +971,10 @@ private struct ConnectSpaceControl: View {
 
     var body: some View {
         let targets = model.snapshot.agent.connectTargets
-        let selected = min(model.connectTarget ?? Int(model.snapshot.agent.connectTarget), max(targets.count - 1, 0))
+        let selected = targets.firstIndex { $0.key == model.connectTarget }
+            ?? min(Int(model.snapshot.agent.connectTarget), max(targets.count - 1, 0))
         VStack(alignment: .trailing, spacing: Spacing.standard) {
-            Picker(L10n.agentClientsConnectSpace, selection: Binding { selected } set: { model.connectTarget = $0 }) {
+            Picker(L10n.agentClientsConnectSpace, selection: Binding { selected } set: { model.connectTarget = targets[$0].key }) {
                 ForEach(targets.indices, id: \.self) { index in
                     Text(menuTitle(title(targets[index]))).tag(index)
                 }

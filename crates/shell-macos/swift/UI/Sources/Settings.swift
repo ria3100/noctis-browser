@@ -19,9 +19,9 @@ final class SettingsModel {
     var highlighted: String?
     /// Whether Privacy lists each filter list's status.
     var filterListDetailsShown = false
-    /// The space whose `NOCTIS_CONNECT_SPACE` line is shown (an index into `connectTargets`);
-    /// choosing one changes no setting.
-    var connectTarget: Int?
+    /// The key of the space whose `NOCTIS_CONNECT_SPACE` line is shown, or nil for the default
+    /// one; choosing one changes no setting.
+    var connectTarget: String?
     var siteOrder = SiteOrder.site
     var siteOrderReversed = false
     let rust: RustBridge
@@ -40,6 +40,11 @@ final class SettingsModel {
         if snapshot.opening != opening {
             opening = snapshot.opening
             query = ""
+            connectTarget = nil
+        }
+        // A chosen space that is gone stays gone: the line goes back to the default one.
+        if let chosen = connectTarget, !snapshot.agent.connectTargets.contains(where: { $0.key == chosen }) {
+            connectTarget = nil
         }
         if let reveal = snapshot.reveal, reveal.nonce != lastReveal {
             lastReveal = reveal.nonce
