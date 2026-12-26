@@ -10,9 +10,12 @@ use std::cell::{Cell, RefCell};
 
 use objc2::rc::Retained;
 use objc2::runtime::{AnyObject, NSObjectProtocol};
-use objc2::{DefinedClass, MainThreadOnly, define_class, msg_send};
-use objc2_app_kit::{NSResponder, NSView, NSVisualEffectView, NSWindow, NSWindowOrderingMode};
-use objc2_foundation::{NSObject, NSSize, NSString};
+use objc2::{DefinedClass, MainThreadMarker, MainThreadOnly, define_class, msg_send};
+use objc2_app_kit::{
+    NSAccessibilityUnignoredChildren, NSResponder, NSView, NSVisualEffectView, NSWindow,
+    NSWindowOrderingMode,
+};
+use objc2_foundation::{NSArray, NSObject, NSRect, NSSize, NSString};
 
 use super::WindowController;
 use super::sidebar::SIDEBAR_WIDTH;
@@ -137,6 +140,39 @@ define_class!(
         }
     }
 );
+
+define_class!(
+    /// A browser window's content. While settings are open, accessibility reaches only them and
+    /// what is in front of them; the toolbar is outside this view and stays reachable.
+    #[unsafe(super(NSView, NSResponder, NSObject))]
+    #[thread_kind = MainThreadOnly]
+    #[name = "NoctisWindowContent"]
+    pub(crate) struct WindowContent;
+
+    unsafe impl NSObjectProtocol for WindowContent {}
+
+    impl WindowContent {
+        #[unsafe(method_id(accessibilityChildren))]
+        fn accessibility_children(&self) -> Option<Retained<NSArray>> {
+            match super::controller_for_view(self).and_then(|c| c.uncovered_by_settings()) {
+                Some(views) => {
+                    // SAFETY: The array holds views, which are accessibility objects.
+                    Some(unsafe { NSAccessibilityUnignoredChildren(&views) })
+                }
+                // SAFETY: Calls NSView's own accessibilityChildren.
+                None => unsafe { msg_send![super(self), accessibilityChildren] },
+            }
+        }
+    }
+);
+
+impl WindowContent {
+    pub(super) fn new(mtm: MainThreadMarker, frame: NSRect) -> Retained<Self> {
+        // SAFETY: WindowContent is an NSView subclass without ivars; initWithFrame: is NSView's
+        // designated initializer.
+        unsafe { msg_send![Self::alloc(mtm), initWithFrame: frame] }
+    }
+}
 
 pub(crate) struct SettingsUi {
     overlay: Retained<SettingsOverlay>,
@@ -273,6 +309,22 @@ impl WindowController {
         self.layout_content();
         self.refresh_active_tab_info(super::tabs::AddressText::Replace);
         self.return_focus(ivars.settings_focus.take(), focus_was_in);
+    }
+
+    /// The open settings and the views in front of them; `None` while settings are closed.
+    fn uncovered_by_settings(&self) -> Option<Retained<NSArray>> {
+        if !self.settings_visible() {
+            return None;
+        }
+        let overlay = &self.ivars().settings_ui.get()?.overlay;
+        let root = self.ivars().window.get()?.contentView()?;
+        let views: Vec<Retained<AnyObject>> = root
+            .subviews()
+            .into_iter()
+            .skip_while(|view| !crate::ui::is_same_object(&**view, &**overlay))
+            .map(Into::into)
+            .collect();
+        Some(NSArray::from_retained_slice(&views))
     }
 
     /// Lays out the overlay below the toolbar (`height` is the height below the toolbar).

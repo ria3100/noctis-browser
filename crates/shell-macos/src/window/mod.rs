@@ -2519,6 +2519,10 @@ impl WindowController {
         };
         let window: Retained<NSWindow> = Retained::into_super(window);
         keep_when_closed(&window);
+        if let Some(plain) = window.contentView() {
+            let content = settings_window::WindowContent::new(self.mtm(), plain.frame());
+            window.setContentView(Some(&content));
+        }
         window.setTitle(&NSString::from_str(crate::app::APP_NAME));
         // Unified title bar and toolbar without visible title text (the title is still used by the
         // Window menu and Mission Control). Compact height (~38pt) is the thinnest NSToolbar allows.
