@@ -14,11 +14,6 @@ pub(crate) mod radius {
     pub(crate) const ROW: f64 = 8.0;
     /// Pages, panels and cards.
     pub(crate) const PANEL: f64 = 10.0;
-
-    /// A capsule `height` tall.
-    pub(crate) const fn capsule(height: f64) -> f64 {
-        height / 2.0
-    }
 }
 
 /// Gaps, padding and insets.
@@ -50,9 +45,6 @@ pub(crate) mod text {
     pub(crate) fn body() -> f64 {
         NSFont::systemFontSize()
     }
-
-    /// Headings of a window's or column's parts, and large search fields.
-    pub(crate) const HEADING: f64 = 17.0;
 }
 
 /// Colors by role. They are AppKit's semantic colors, so they follow the theme, the accent color
@@ -83,16 +75,6 @@ pub(crate) mod color {
 
     /// Floating surfaces: menus, suggestions, popovers and panels over the window.
     pub(crate) const FLOATING: NSVisualEffectMaterial = NSVisualEffectMaterial::Menu;
-
-    /// Something that needs a look or a decision.
-    pub(crate) fn warning() -> Retained<NSColor> {
-        NSColor::systemOrangeColor()
-    }
-
-    /// Done.
-    pub(crate) fn success() -> Retained<NSColor> {
-        NSColor::systemGreenColor()
-    }
 }
 
 /// Fills in the text color, as (light, dark) alpha; `color` resolves them by theme and makes
@@ -105,15 +87,9 @@ pub(crate) mod fill {
     pub(crate) const HOVER: (f64, f64) = (0.05, 0.09);
     /// Selected or current: the shown tab, the address bar, a pressed button.
     pub(crate) const SELECTED: (f64, f64) = (0.10, 0.18);
-    /// Borders of fields and cards, and separators, in both themes.
-    pub(crate) const BORDER: f64 = 0.14;
 
     pub(crate) fn color((light, dark): (f64, f64)) -> Retained<NSColor> {
         super::super::label_fill_color(light, dark)
-    }
-
-    pub(crate) fn border() -> Retained<NSColor> {
-        color((BORDER, BORDER))
     }
 }
 

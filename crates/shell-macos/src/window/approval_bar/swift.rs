@@ -2,7 +2,7 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-//! The confirmation bar drawn in Swift (`NOCTIS_SWIFT_UI=1`). The wait, whether allowing is
+//! The confirmation bar's screen. The wait, whether allowing is
 //! offered and what a press does are decided in Rust, which measures the text and titles to size
 //! the bar.
 
@@ -22,7 +22,7 @@ use crate::swift_ui::SwiftView;
 use crate::swift_ui::contract::{Action, ApprovalAction, ApprovalBarSnapshot, ApprovalChoice};
 use crate::window::WindowController;
 
-/// What the Swift bar said about the text of one confirmation.
+/// What the screen said about the text of one confirmation.
 #[derive(Clone, Copy)]
 pub(super) struct Report {
     shown: u64,
@@ -42,7 +42,7 @@ struct State {
 }
 
 impl State {
-    /// Allowing also needs Swift to have said, for this confirmation and this size, that the whole
+    /// Allowing also needs the screen to have said, for this confirmation and this size, that the whole
     /// text is on screen.
     fn whole_text_shown(&self) -> bool {
         !self.cut_off
@@ -116,8 +116,8 @@ impl Measure for Metrics {
 }
 
 impl super::ApprovalBar {
-    /// Whether the Swift bar last said this confirmation's text does not all show.
-    pub(super) fn swift_finds_cut_off(&self) -> bool {
+    /// Whether the screen last said this confirmation's text does not all show.
+    pub(super) fn screen_finds_cut_off(&self) -> bool {
         self.report
             .get()
             .is_some_and(|report| report.shown == self.confirmation.get() && !report.fits)
@@ -125,11 +125,7 @@ impl super::ApprovalBar {
 }
 
 impl WindowController {
-    /// The Swift bar, or `None` to use the AppKit one.
-    pub(super) fn make_swift_approval_bar(&self) -> Option<SwiftView> {
-        if !crate::swift_ui::enabled() {
-            return None;
-        }
+    pub(super) fn make_approval_bar_screen(&self) -> Option<SwiftView> {
         let controller = Weak::from_retained(&self.retain());
         let empty = ApprovalBarSnapshot {
             shown: 0,
@@ -148,11 +144,8 @@ impl WindowController {
         })
     }
 
-    pub(super) fn update_swift_approval_bar(&self) {
+    pub(super) fn update_approval_bar_screen(&self) {
         let Some(bar) = self.ivars().approval_bar.get() else {
-            return;
-        };
-        let super::Face::Swift(view) = &bar.face else {
             return;
         };
         let arrangement = bar.arrangement.get();
@@ -161,7 +154,7 @@ impl WindowController {
         } else {
             MAX_LINES
         };
-        view.update(&ApprovalBarSnapshot {
+        bar.screen.update(&ApprovalBarSnapshot {
             shown: bar.confirmation.get(),
             text: bar.text.borrow().clone(),
             per_site: bar.per_site.get(),

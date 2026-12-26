@@ -9,16 +9,15 @@ use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
 use objc2::rc::{Retained, Weak};
-use objc2::{DefinedClass, MainThreadOnly, Message};
+use objc2::{DefinedClass, Message};
 use objc2_app_kit::NSView;
-use objc2_foundation::{NSPoint, NSRect, NSSize, NSString};
+use objc2_foundation::{NSPoint, NSRect, NSSize};
 
-use self::layout::{Arrangement, MARGIN, MAX_LINES, MAX_WIDTH, Measure, STACKED_MIN_WIDTH, Second};
+use self::layout::{Arrangement, MARGIN, MAX_WIDTH, STACKED_MIN_WIDTH, Second};
 use super::WindowController;
 use crate::agent::SessionId;
 use crate::swift_ui::SwiftView;
 
-mod appkit;
 mod layout;
 mod swift;
 
@@ -45,14 +44,14 @@ thread_local! {
 }
 
 pub(crate) struct ApprovalBar {
-    face: Face,
+    screen: SwiftView,
     /// The confirmation shown, which the buttons answer.
     shown: Rc<RefCell<Option<(SessionId, String)>>>,
     /// Its text.
     text: RefCell<String>,
     /// The wait before the buttons take a click.
     hold: InputHold,
-    /// Counts the confirmations put in the bar, so the Swift bar can name the one it drew.
+    /// Counts the confirmations put in the bar, so the screen can name the one it drew.
     confirmation: Cell<u64>,
     /// The second button read "Read in Agent Column" when last looked at.
     reading: Reading,
@@ -64,23 +63,8 @@ pub(crate) struct ApprovalBar {
     /// Where the buttons were when last laid out: the bar's frame and arrangement.
     placed: Cell<(NSRect, Arrangement)>,
     arrangement: Cell<Arrangement>,
-    /// Whether the Swift bar showed the whole text, when it last said.
+    /// Whether the screen showed the whole text, when it last said.
     report: Cell<Option<swift::Report>>,
-}
-
-/// What draws the bar.
-enum Face {
-    AppKit(Box<appkit::Widgets>),
-    Swift(SwiftView),
-}
-
-impl Face {
-    fn view(&self) -> &NSView {
-        match self {
-            Self::AppKit(widgets) => &widgets.glass.view,
-            Self::Swift(swift) => &swift.view,
-        }
-    }
 }
 
 /// Shows a confirmation on `tab`'s page until it is answered or withdrawn.
@@ -128,17 +112,16 @@ fn refresh_all() {
 }
 
 impl WindowController {
-    fn approval_bar(&self) -> &ApprovalBar {
-        self.ivars().approval_bar.get_or_init(|| {
-            let face = match self.make_swift_approval_bar() {
-                Some(swift) => Face::Swift(swift),
-                None => Face::AppKit(Box::new(appkit::make(self.mtm(), self))),
-            };
+    /// The bar, made on first use; `None` when its screen cannot be made.
+    fn approval_bar(&self) -> Option<&ApprovalBar> {
+        if self.ivars().approval_bar.get().is_none() {
+            let screen = self.make_approval_bar_screen()?;
             if let Some(root) = self.ivars().window.get().and_then(|w| w.contentView()) {
-                root.addSubview(face.view());
+                root.addSubview(&screen.view);
             }
-            ApprovalBar::new(face)
-        })
+            let _ = self.ivars().approval_bar.set(ApprovalBar::new(screen));
+        }
+        self.ivars().approval_bar.get()
     }
 
     /// Shows the oldest confirmation for the active tab, if any.
@@ -154,7 +137,17 @@ impl WindowController {
         if current.is_none() && self.ivars().approval_bar.get().is_none() {
             return;
         }
-        let bar = self.approval_bar();
+        let Some(bar) = self.approval_bar() else {
+            if let Some((session, approval, ..)) = current {
+                // Nothing can be asked without the bar, so the action is denied. Later, as this
+                // runs while the confirmation is being added.
+                eprintln!("noctis: could not make the confirmation bar; denying the action");
+                crate::cocoa::after(0.0, move || {
+                    crate::agent::resolve_approval(session, &approval, false);
+                });
+            }
+            return;
+        };
         let key = current
             .as_ref()
             .map(|(session, approval, ..)| (*session, approval.clone()));
@@ -166,18 +159,12 @@ impl WindowController {
             self.hold_approval_input();
         }
         if let Some((_, _, text, per_site)) = current {
-            if let Face::AppKit(widgets) = &bar.face {
-                let text = NSString::from_str(&text);
-                widgets.label.setStringValue(&text);
-                widgets.label.setToolTip(Some(&text));
-                widgets.glass.refresh_theme();
-            }
             bar.text.replace(text);
             bar.per_site.set(per_site);
-            bar.face.view().setHidden(false);
+            bar.screen.view.setHidden(false);
             self.layout_approval_bar(self.page_area());
         } else {
-            bar.face.view().setHidden(true);
+            bar.screen.view.setHidden(true);
             self.layout_find_bar(self.page_area());
         }
     }
@@ -192,11 +179,7 @@ impl WindowController {
         let Some(bar) = self.ivars().approval_bar.get() else {
             return;
         };
-        let narrowest = match bar.face {
-            Face::Swift(_) => STACKED_MIN_WIDTH,
-            Face::AppKit(_) => 0.0,
-        };
-        let width = (page.size.width - MARGIN * 2.0).clamp(narrowest, MAX_WIDTH);
+        let width = (page.size.width - MARGIN * 2.0).clamp(STACKED_MIN_WIDTH, MAX_WIDTH);
         let height = bar.fit(width);
         let mut x = page.origin.x + (page.size.width - width) / 2.0;
         // A bar wider than its page stays inside the window and in front of the columns beside
@@ -209,22 +192,15 @@ impl WindowController {
         }
         let strip = self.responsive_bar_frame(page);
         let top = crate::find_bar::top_under(page, x, width, [strip, None]);
-        let place = |height: f64| {
-            let frame = NSRect::new(NSPoint::new(x, top - height), NSSize::new(width, height));
-            bar.face.view().setFrame(frame);
-            frame
-        };
-        let mut frame = place(height);
-        if let Some(height) = bar.height_if_narrower() {
-            frame = place(height);
-        }
+        let frame = NSRect::new(NSPoint::new(x, top - height), NSSize::new(width, height));
+        bar.screen.view.setFrame(frame);
         let placed = (frame, bar.arrangement.get());
         // The buttons are somewhere else from here on, so a click on its way must not land.
         if bar.placed.replace(placed) != placed && bar.shown.borrow().is_some() {
             self.hold_approval_input();
         }
         self.wait_again_if_allow_appeared();
-        self.update_swift_approval_bar();
+        self.update_approval_bar_screen();
         self.layout_find_bar(page);
     }
 
@@ -236,7 +212,7 @@ impl WindowController {
         let this = Weak::from_retained(&self.retain());
         bar.hold_input(move || {
             if let Some(this) = this.load() {
-                this.update_swift_approval_bar();
+                this.update_approval_bar_screen();
             }
         });
     }
@@ -249,50 +225,15 @@ impl WindowController {
         };
         if bar.reading.ended(bar.is_reading()) {
             self.hold_approval_input();
-            self.update_swift_approval_bar();
-        }
-    }
-
-    pub(super) fn refresh_approval_bar_theme(&self) {
-        if let Some(Face::AppKit(widgets)) = self.ivars().approval_bar.get().map(|bar| &bar.face) {
-            widgets.glass.refresh_theme();
-        }
-    }
-
-    /// The answer of an AppKit button.
-    pub(super) fn answer_approval_bar(&self, allow: bool) {
-        if self
-            .ivars()
-            .approval_bar
-            .get()
-            .is_none_or(|bar| !bar.hold.armed())
-        {
-            return;
-        }
-        let shown = self
-            .ivars()
-            .approval_bar
-            .get()
-            .and_then(|bar| bar.shown.borrow().clone());
-        let cut_off = self
-            .ivars()
-            .approval_bar
-            .get()
-            .is_some_and(|bar| bar.cut_off.get());
-        match shown {
-            Some((session, _)) if allow && cut_off => crate::chat::reveal(session),
-            Some((session, approval)) => {
-                crate::agent::resolve_approval(session, &approval, allow);
-            }
-            None => {}
+            self.update_approval_bar_screen();
         }
     }
 }
 
 impl ApprovalBar {
-    fn new(face: Face) -> Self {
+    fn new(screen: SwiftView) -> Self {
         Self {
-            face,
+            screen,
             shown: Rc::default(),
             text: RefCell::default(),
             hold: InputHold::default(),
@@ -308,7 +249,7 @@ impl ApprovalBar {
 
     /// Puts the bar in front of the other views of `root`.
     fn raise(&self, root: &NSView) {
-        let view = self.face.view();
+        let view: &NSView = &self.screen.view;
         if root
             .subviews()
             .lastObject()
@@ -320,64 +261,25 @@ impl ApprovalBar {
 
     /// Whether the second button reads "Read in Agent Column", by either side's finding.
     fn is_reading(&self) -> bool {
-        self.cut_off.get() || self.swift_finds_cut_off()
+        self.cut_off.get() || self.screen_finds_cut_off()
     }
 
-    /// Fits the text in a bar of `width`, titling the AppKit bar's second button for whether it
-    /// shows, and returns the bar's height.
+    /// Fits the text in a bar of `width` and returns the bar's height.
     fn fit(&self, width: f64) -> f64 {
         let allow = Second::allow(self.per_site.get());
-        let text = self.text.borrow();
-        let fit = match &self.face {
-            Face::AppKit(widgets) => {
-                let fit = layout::fit(&**widgets, &text, allow, width, false);
-                widgets.offer(if fit.cut_off { Second::Read } else { allow });
-                widgets.label.setPreferredMaxLayoutWidth(fit.text_width);
-                fit
-            }
-            Face::Swift(_) => layout::fit(&swift::Metrics, &text, allow, width, true),
-        };
+        let fit = layout::fit(&swift::Metrics, &self.text.borrow(), allow, width);
         self.cut_off.set(fit.cut_off);
         self.arrangement.set(fit.arrangement);
         fit.height
     }
 
-    /// After layout: if the AppKit label ended up narrower than measured and the text no longer
-    /// fits, sends it to the agent column too, and returns the height for that.
-    fn height_if_narrower(&self) -> Option<f64> {
-        let Face::AppKit(widgets) = &self.face else {
-            return None;
-        };
-        let width = widgets.laid_out_text_width();
-        if self.cut_off.get() || width <= 0.0 {
-            return None;
-        }
-        let lines = widgets.lines(&self.text.borrow(), width);
-        if lines <= MAX_LINES {
-            return None;
-        }
-        self.cut_off.set(true);
-        widgets.offer(Second::Read);
-        Some(layout::height_for(&**widgets, MAX_LINES, width))
-    }
-
     /// Disables the buttons for `INPUT_DELAY`, then enables them if nothing else was shown
     /// meanwhile.
     fn hold_input(&self, then: impl Fn() + 'static) {
-        let buttons = match &self.face {
-            Face::AppKit(widgets) => vec![widgets.deny.clone(), widgets.allow.clone()],
-            Face::Swift(_) => Vec::new(),
-        };
-        for button in &buttons {
-            button.setEnabled(false);
-        }
         let hold = self.hold.clone();
         let wait = hold.restart();
         crate::cocoa::after(INPUT_DELAY, move || {
             if hold.end(wait) {
-                for button in &buttons {
-                    button.setEnabled(true);
-                }
                 then();
             }
         });

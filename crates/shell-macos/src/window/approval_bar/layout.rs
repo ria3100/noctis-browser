@@ -5,7 +5,7 @@
 //! The confirmation bar's dimensions and how its size follows from the text, apart from what
 //! draws it.
 
-use crate::ui::tokens::{radius, spacing};
+use crate::ui::tokens::spacing;
 
 /// Height of the bar when its text fits on one line.
 pub(super) const HEIGHT: f64 = 40.0;
@@ -33,7 +33,6 @@ const TEXT_INSET: f64 = spacing::MEDIUM;
 pub(super) const MAX_WIDTH: f64 = 640.0;
 /// Inset from the page's top edge and sides.
 pub(super) const MARGIN: f64 = spacing::MEDIUM;
-pub(super) const CORNER_RADIUS: f64 = radius::capsule(HEIGHT);
 pub(super) const SYMBOL: &str = "hand.raised.fill";
 
 /// What the second button offers.
@@ -100,23 +99,15 @@ pub(super) trait Measure {
 #[derive(Debug)]
 pub(super) struct Fit {
     pub(super) height: f64,
-    /// Width the text wraps at.
-    pub(super) text_width: f64,
     /// The text does not all show, so the second button cannot allow.
     pub(super) cut_off: bool,
     pub(super) arrangement: Arrangement,
 }
 
 /// The bar of `width` for `text`, whose second button allows as `allow` if the text shows.
-pub(super) fn fit(
-    measure: &impl Measure,
-    text: &str,
-    allow: Second,
-    width: f64,
-    can_stack: bool,
-) -> Fit {
+pub(super) fn fit(measure: &impl Measure, text: &str, allow: Second, width: f64) -> Fit {
     let row = text_width(measure, width, allow);
-    if can_stack && row < STACK_TEXT_WIDTH {
+    if row < STACK_TEXT_WIDTH {
         return fit_stacked(measure, text, allow, width);
     }
     let lines = measure.lines(text, row);
@@ -128,7 +119,6 @@ pub(super) fn fit(
     };
     Fit {
         height: height_for(measure, lines, text_width),
-        text_width,
         cut_off,
         arrangement: Arrangement::default(),
     }
@@ -155,7 +145,6 @@ fn fit_stacked(measure: &impl Measure, text: &str, allow: Second, width: f64) ->
     Fit {
         height: (TEXT_INSET + text + spacing::STANDARD + buttons + STACK_INSET + STACK_SLACK)
             .ceil(),
-        text_width,
         cut_off: lines > STACKED_MAX_LINES,
         arrangement: Arrangement {
             stacked: true,
@@ -198,6 +187,7 @@ fn stack_buttons(inner: f64, deny: f64, other: f64) -> (bool, f64) {
 mod tests {
     use super::{
         BUTTON_HEIGHT, HEIGHT, MAX_LINES, Measure, STACKED_MAX_LINES, Second, fit, stack_buttons,
+        text_width,
     };
 
     /// Every character 10 wide and 14 high; buttons as wide as said.
@@ -236,32 +226,29 @@ mod tests {
             &"a".repeat(38 * MAX_LINES),
             Second::AllowOnce,
             640.0,
-            true,
         );
         assert!(!whole.cut_off);
-        assert!((whole.text_width - 442.0).abs() < 0.5);
+        assert!((text_width(&Cells, 640.0, Second::AllowOnce) - 442.0).abs() < 0.5);
         assert!((whole.height - (14.0 * 3.0 + 24.0)).abs() < 0.5);
         let long = "a".repeat(44 * MAX_LINES + 1);
-        let cut = fit(&Cells, &long, Second::AllowOnce, 640.0, true);
+        let cut = fit(&Cells, &long, Second::AllowOnce, 640.0);
         assert!(cut.cut_off);
-        assert!((cut.text_width - 402.0).abs() < 0.5);
+        assert!((text_width(&Cells, 640.0, Second::Read) - 402.0).abs() < 0.5);
         assert!((cut.height - whole.height).abs() < 0.5);
-        let short = fit(&Cells, "a", Second::AllowOnce, 640.0, true);
+        let short = fit(&Cells, "a", Second::AllowOnce, 640.0);
         assert!((short.height - HEIGHT).abs() < 0.5);
     }
 
     #[test]
-    fn a_narrow_row_stacks_only_where_the_drawing_can() {
-        let row = fit(&Cells, "a", Second::AllowSite, 420.0, false);
-        assert!(!row.arrangement.stacked);
-        let stacked = fit(&Cells, "a", Second::AllowSite, 420.0, true);
+    fn a_narrow_bar_stacks() {
+        let stacked = fit(&Cells, "a", Second::AllowSite, 420.0);
         assert!(stacked.arrangement.stacked && !stacked.arrangement.column);
-        let column = fit(&Cells, "a", Second::AllowSite, 200.0, true);
+        let column = fit(&Cells, "a", Second::AllowSite, 200.0);
         assert!(column.arrangement.column);
         assert!(column.height > stacked.height);
         let long = "a".repeat(400);
         assert!(long.len() > 16 * STACKED_MAX_LINES);
-        assert!(fit(&Cells, &long, Second::AllowOnce, 200.0, true).cut_off);
+        assert!(fit(&Cells, &long, Second::AllowOnce, 200.0).cut_off);
     }
 
     #[test]

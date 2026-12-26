@@ -40,11 +40,6 @@ use contract::Command;
 
 use crate::window::WindowController;
 
-/// Whether the Swift screens replace the AppKit ones.
-pub(crate) const fn enabled() -> bool {
-    true
-}
-
 /// Identifies one Swift view, so its actions reach its handler and its requests can be denied
 /// when it goes away.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]

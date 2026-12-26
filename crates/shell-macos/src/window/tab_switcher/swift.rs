@@ -2,8 +2,7 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-//! The switcher's list drawn in Swift (`NOCTIS_SWIFT_UI=1`). The keys and the order stay in the
-//! switcher; Swift only draws.
+//! The switcher's list, drawn in Swift. The keys and the order stay in the switcher.
 
 use objc2::{DefinedClass, Message};
 use objc2_foundation::{NSPoint, NSRect, NSSize};
@@ -86,6 +85,7 @@ pub(super) fn show() {
         None
     } else {
         let Some(swift) = crate::swift_ui::make_switcher_view(&snapshot) else {
+            eprintln!("noctis: could not make the tab switcher");
             return;
         };
         if let Some(root) = controller

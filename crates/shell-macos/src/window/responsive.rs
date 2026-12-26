@@ -10,18 +10,15 @@
 
 mod swift;
 
+use objc2::DefinedClass;
 use objc2::rc::Retained;
-use objc2::{DefinedClass, MainThreadOnly, sel};
-use objc2_app_kit::{
-    NSBox, NSBoxType, NSButton, NSControlSize, NSFont, NSMenuItem, NSPopUpButton, NSStackView,
-    NSTextField, NSTitlePosition, NSUserInterfaceLayoutOrientation, NSView, NSWindowOrderingMode,
-};
+use objc2_app_kit::{NSBox, NSBoxType, NSTitlePosition, NSView, NSWindowOrderingMode};
 use objc2_foundation::{NSPoint, NSRect, NSSize, NSString};
 use objc2_web_kit::WKWebView;
 
-use crate::cocoa::{TargetAction, WebViewExt};
+use crate::cocoa::WebViewExt;
+use crate::ui::round_corners;
 use crate::ui::tokens::{color, radius, spacing};
-use crate::ui::{FlippedView, round_corners, symbol_button};
 use crate::webkit::{set_device_scale_override, set_view_scale};
 use crate::window::WindowController;
 
@@ -30,9 +27,6 @@ const BAR_HEIGHT: f64 = 40.0;
 
 /// Margin around the device screen, in points.
 const CANVAS_MARGIN: f64 = spacing::LARGE;
-
-/// Width of the width/height fields, in points.
-const SIZE_FIELD_WIDTH: f64 = 56.0;
 
 /// Width/height limits, in points.
 const MIN_SIZE: f64 = 200.0;
@@ -149,23 +143,9 @@ impl Emulation {
 
 pub(crate) struct Bar {
     view: Retained<NSView>,
-    content: Content,
+    swift: swift::SwiftBar,
     /// Background around the device.
     canvas: Retained<NSBox>,
-}
-
-enum Content {
-    AppKit(Box<Controls>),
-    /// The Swift bar (`NOCTIS_SWIFT_UI=1`) inside `view`.
-    Swift(swift::SwiftBar),
-}
-
-struct Controls {
-    devices: Retained<NSPopUpButton>,
-    width: Retained<NSTextField>,
-    height: Retained<NSTextField>,
-    scales: Retained<NSPopUpButton>,
-    user_agent: Retained<NSButton>,
 }
 
 impl WindowController {
@@ -231,26 +211,6 @@ impl WindowController {
         self.layout_content();
     }
 
-    pub(crate) fn responsive_device_selected(&self, popup: &NSPopUpButton) {
-        let Ok(index) = usize::try_from(popup.selectedTag()) else {
-            return;
-        };
-        if index < DEVICES.len() {
-            self.update_emulation(|e| *e = Emulation::for_device(index));
-        }
-    }
-
-    pub(crate) fn responsive_size_entered(&self) {
-        let Some(Content::AppKit(bar)) = self.ivars().responsive_bar.get().map(|b| &b.content)
-        else {
-            return;
-        };
-        self.set_responsive_size(
-            &bar.width.stringValue().to_string(),
-            &bar.height.stringValue().to_string(),
-        );
-    }
-
     /// Takes the size fields' text. A field that is not a number keeps its size.
     fn set_responsive_size(&self, width: &str, height: &str) {
         let (width, height) = (entered_size(width), entered_size(height));
@@ -269,15 +229,6 @@ impl WindowController {
         self.update_emulation(|e| std::mem::swap(&mut e.width, &mut e.height));
     }
 
-    pub(crate) fn responsive_scale_selected(&self, popup: &NSPopUpButton) {
-        if let Some(scale) = usize::try_from(popup.selectedTag())
-            .ok()
-            .and_then(|i| SCALES.get(i))
-        {
-            self.update_emulation(|e| e.scale = *scale);
-        }
-    }
-
     pub(crate) fn responsive_toggle_mobile(&self) {
         self.update_emulation(|e| e.mobile = !e.mobile);
     }
@@ -288,55 +239,24 @@ impl WindowController {
         if emulation.is_none() && self.ivars().responsive_bar.get().is_none() {
             return;
         }
-        let bar = self.responsive_bar();
-        bar.view.setHidden(emulation.is_none());
-        bar.canvas.setHidden(emulation.is_none());
-        let Some(emulation) = emulation else {
+        let Some(bar) = self.responsive_bar() else {
             return;
         };
-        let bar = match &bar.content {
-            Content::AppKit(controls) => controls,
-            Content::Swift(swift) => {
-                if let Some(tab) = self.active_tab() {
-                    swift.update(tab, &emulation);
-                }
-                return;
-            }
-        };
-        match emulation.device {
-            Some(index) => {
-                bar.devices
-                    .selectItemWithTag(isize::try_from(index).unwrap_or_default());
-            }
-            None => {
-                bar.devices.selectItemWithTag(CUSTOM_TAG);
-            }
-        }
-        bar.width
-            .setStringValue(&NSString::from_str(&format!("{}", emulation.width)));
-        bar.height
-            .setStringValue(&NSString::from_str(&format!("{}", emulation.height)));
-        bar.user_agent.setState(if emulation.mobile {
-            objc2_app_kit::NSControlStateValueOn
-        } else {
-            objc2_app_kit::NSControlStateValueOff
-        });
-        if let Some(index) = SCALES
-            .iter()
-            .position(|s| (*s - emulation.scale).abs() < f64::EPSILON)
-        {
-            bar.scales
-                .selectItemWithTag(isize::try_from(index).unwrap_or_default());
+        bar.view.setHidden(emulation.is_none());
+        bar.canvas.setHidden(emulation.is_none());
+        if let (Some(emulation), Some(tab)) = (emulation, self.active_tab()) {
+            bar.swift.update(tab, &emulation);
         }
     }
 
     /// Device bar, created on first use.
-    fn responsive_bar(&self) -> &Bar {
+    fn responsive_bar(&self) -> Option<&Bar> {
         let ivars = self.ivars();
-        ivars.responsive_bar.get_or_init(|| {
-            let bar = self
-                .make_swift_responsive_bar()
-                .unwrap_or_else(|| self.make_responsive_bar());
+        if ivars.responsive_bar.get().is_none() {
+            let Some(bar) = self.make_responsive_bar() else {
+                eprintln!("noctis: could not make the responsive design bar");
+                return None;
+            };
             if let (Some(root), Some(container)) = (
                 ivars.window.get().and_then(|w| w.contentView()),
                 ivars.container.get(),
@@ -352,115 +272,9 @@ impl WindowController {
                     Some(container),
                 );
             }
-            bar
-        })
-    }
-
-    fn make_responsive_bar(&self) -> Bar {
-        let mtm = self.mtm();
-        let canvas = make_canvas(mtm);
-
-        let devices = device_popup(mtm);
-        devices.set_target_action(self, sel!(responsiveDeviceSelected:));
-
-        let size_field = || {
-            let field = NSTextField::new(mtm);
-            field.setAlignment(objc2_app_kit::NSTextAlignment::Center);
-            field.setControlSize(NSControlSize::Small);
-            field.setFont(Some(&NSFont::monospacedDigitSystemFontOfSize_weight(
-                NSFont::smallSystemFontSize(),
-                // SAFETY: Reads an immutable AppKit-defined constant.
-                unsafe { objc2_app_kit::NSFontWeightRegular },
-            )));
-            field.set_target_action(self, sel!(responsiveSizeEntered:));
-            field
-                .widthAnchor()
-                .constraintEqualToConstant(SIZE_FIELD_WIDTH)
-                .setActive(true);
-            field
-        };
-        let width = size_field();
-        let height = size_field();
-        let times = NSTextField::labelWithString(&NSString::from_str("×"), mtm);
-        times.setTextColor(Some(&color::secondary_text()));
-
-        let rotate = symbol_button(
-            mtm,
-            "rotate.right",
-            &tr!("window-responsive-rotate"),
-            self,
-            sel!(responsiveRotate:),
-        );
-        rotate.setToolTip(Some(&NSString::from_str(&tr!("window-responsive-rotate"))));
-
-        let scales = scale_popup(mtm);
-        scales.setToolTip(Some(&NSString::from_str(&tr!("window-responsive-scale"))));
-        scales.set_target_action(self, sel!(responsiveScaleSelected:));
-
-        // SAFETY: Target and action are nil here and set right below with set_target_action.
-        let user_agent = unsafe {
-            NSButton::checkboxWithTitle_target_action(
-                &NSString::from_str(&tr!("window-responsive-iphone-user-agent")),
-                None,
-                None,
-                mtm,
-            )
-        };
-        user_agent.set_target_action(self, sel!(responsiveToggleMobile:));
-
-        let done = crate::cocoa::button(
-            mtm,
-            &tr!("window-responsive-done"),
-            self,
-            sel!(toggleResponsiveDesignMode:),
-        );
-        done.setControlSize(NSControlSize::Small);
-
-        for popup in [&devices, &scales] {
-            popup.setControlSize(NSControlSize::Small);
-            popup.setFont(Some(&NSFont::systemFontOfSize(
-                NSFont::smallSystemFontSize(),
-            )));
+            let _ = ivars.responsive_bar.set(bar);
         }
-        let views: [&NSView; 8] = [
-            &devices,
-            &width,
-            &times,
-            &height,
-            &rotate,
-            &scales,
-            &user_agent,
-            &done,
-        ];
-        let stack =
-            NSStackView::stackViewWithViews(&objc2_foundation::NSArray::from_slice(&views), mtm);
-        stack.setOrientation(NSUserInterfaceLayoutOrientation::Horizontal);
-        stack.setSpacing(spacing::STANDARD);
-        stack.setTranslatesAutoresizingMaskIntoConstraints(false);
-        // SAFETY: FlippedView subclasses NSView and is usable after `init`.
-        let flipped: Retained<FlippedView> =
-            unsafe { objc2::msg_send![FlippedView::alloc(mtm), init] };
-        let view: Retained<NSView> = Retained::into_super(flipped);
-        view.addSubview(&stack);
-        stack
-            .centerXAnchor()
-            .constraintEqualToAnchor(&view.centerXAnchor())
-            .setActive(true);
-        stack
-            .centerYAnchor()
-            .constraintEqualToAnchor(&view.centerYAnchor())
-            .setActive(true);
-        Bar {
-            view,
-            content: Content::AppKit(Box::new(Controls {
-                devices,
-                width,
-                height,
-                scales,
-                user_agent,
-            })),
-            canvas,
-        }
+        ivars.responsive_bar.get()
     }
 
     /// Lays out the bar and the device background inside the page area `page`.
@@ -469,24 +283,21 @@ impl WindowController {
         if let Some(bar) = ivars.responsive_bar.get() {
             bar.canvas.setFrame(page);
             bar.view
-                .setFrame(bar_frame(page, self.responsive_side(bar, page.size)));
+                .setFrame(bar_frame(page, self.responsive_side(page.size)));
         }
     }
 
-    /// The side of Split View the bar takes; the Swift bar folds what does not fit, so it takes
-    /// the active one.
-    fn responsive_side(&self, bar: &Bar, page: NSSize) -> Option<NSRect> {
-        match bar.content {
-            Content::AppKit(_) => None,
-            Content::Swift(_) => self.active_tab().and_then(|id| self.split_frame(id, page)),
-        }
+    /// The side of Split View the bar takes, which is the active one; the bar folds what does
+    /// not fit.
+    fn responsive_side(&self, page: NSSize) -> Option<NSRect> {
+        self.active_tab().and_then(|id| self.split_frame(id, page))
     }
 
     /// Where the device bar is in the page area `page`, while the active tab shows it.
     pub(super) fn responsive_bar_frame(&self, page: NSRect) -> Option<NSRect> {
-        let bar = self.ivars().responsive_bar.get()?;
+        self.ivars().responsive_bar.get()?;
         self.responsive_active()
-            .then(|| bar_frame(page, self.responsive_side(bar, page.size)))
+            .then(|| bar_frame(page, self.responsive_side(page.size)))
     }
 
     /// Web view frame within the page area of `size`; the whole area outside responsive mode.
@@ -545,44 +356,6 @@ fn entered_size(text: &str) -> Option<f64> {
         .filter(|v| !v.is_nan())
         .map(|v| v.round().clamp(MIN_SIZE, MAX_SIZE))
 }
-
-/// Tags are indices into DEVICES; separators divide iPhone, iPad and Mac.
-fn device_popup(mtm: objc2::MainThreadMarker) -> Retained<NSPopUpButton> {
-    let devices =
-        NSPopUpButton::initWithFrame_pullsDown(NSPopUpButton::alloc(mtm), NSRect::ZERO, false);
-    let menu = devices.menu().expect("pop-up button has a menu");
-    let mut family = None;
-    for (index, device) in DEVICES.iter().enumerate() {
-        if family.is_some_and(|f| f != device.family) {
-            menu.addItem(&NSMenuItem::separatorItem(mtm));
-        }
-        family = Some(device.family);
-        let item = crate::cocoa::menu_item(mtm, &device.label(), None, "");
-        item.setTag(isize::try_from(index).unwrap_or_default());
-        menu.addItem(&item);
-    }
-    menu.addItem(&NSMenuItem::separatorItem(mtm));
-    let custom = crate::cocoa::menu_item(mtm, &tr!("window-responsive-custom"), None, "");
-    custom.setTag(CUSTOM_TAG);
-    custom.setEnabled(false);
-    menu.addItem(&custom);
-    devices
-}
-
-/// Tags are indices into SCALES.
-fn scale_popup(mtm: objc2::MainThreadMarker) -> Retained<NSPopUpButton> {
-    let scales =
-        NSPopUpButton::initWithFrame_pullsDown(NSPopUpButton::alloc(mtm), NSRect::ZERO, false);
-    for (index, scale) in SCALES.iter().enumerate() {
-        scales.addItemWithTitle(&NSString::from_str(&format!("{scale}x")));
-        if let Some(item) = scales.lastItem() {
-            item.setTag(isize::try_from(index).unwrap_or_default());
-        }
-    }
-    scales
-}
-
-const CUSTOM_TAG: isize = -1;
 
 /// Viewport requested by the agent's `emulate`: a device name or a width and height.
 pub(crate) struct ViewportRequest {

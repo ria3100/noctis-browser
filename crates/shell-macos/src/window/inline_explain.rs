@@ -14,29 +14,22 @@ use std::rc::Rc;
 use block2::RcBlock;
 use objc2::rc::{Retained, Weak};
 use objc2::runtime::{AnyObject, NSObjectProtocol, ProtocolObject};
-use objc2::{DefinedClass, MainThreadOnly, Message, sel};
-use objc2_app_kit::{
-    NSAutoresizingMaskOptions, NSFont, NSLayoutConstraintOrientation, NSPopover, NSPopoverBehavior,
-    NSProgressIndicator, NSProgressIndicatorStyle, NSStackView, NSTextField,
-    NSUserInterfaceLayoutOrientation, NSView, NSViewController, NSVisualEffectView,
-};
+use objc2::{DefinedClass, MainThreadOnly, Message};
+use objc2_app_kit::{NSAutoresizingMaskOptions, NSPopover, NSPopoverBehavior, NSViewController};
 use objc2_foundation::{
-    NSEdgeInsets, NSError, NSNotification, NSNotificationCenter, NSPoint, NSRect, NSRectEdge,
-    NSSize, NSString,
+    NSError, NSNotification, NSNotificationCenter, NSPoint, NSRect, NSRectEdge, NSSize, NSString,
 };
 use objc2_web_kit::WKWebView;
 
 use super::WindowController;
 use super::downloads_button::popover_background;
 use crate::assistant;
-use crate::cocoa::{WebViewExt, button};
+use crate::cocoa::WebViewExt;
 use crate::swift_ui::SwiftView;
 use crate::swift_ui::contract::{Action, ExplainAction, ExplainSnapshot};
-use crate::ui::tokens::spacing;
 
 /// Popover content width and padding, in points.
 const POPOVER_WIDTH: f64 = 360.0;
-const POPOVER_PADDING: f64 = spacing::MEDIUM;
 
 /// Maximum characters of selection sent to the model.
 const MAX_CHARS: usize = 2000;
@@ -53,37 +46,16 @@ fn instructions() -> String {
 }
 
 /// What the popover shows the explanation in.
-enum Content {
-    AppKit {
-        label: Retained<NSTextField>,
-        spinner: Retained<NSProgressIndicator>,
-        background: Retained<NSVisualEffectView>,
-        popover: Retained<NSPopover>,
-    },
-    Swift(SwiftView),
-}
+/// The popover's content.
+struct Content(SwiftView);
 
 impl Content {
     /// Replaces "explaining" with `text`.
     fn show(&self, text: &str) {
-        match self {
-            Self::AppKit {
-                label,
-                spinner,
-                background,
-                popover,
-            } => {
-                // SAFETY: Stops the animation; takes no arguments.
-                unsafe { spinner.stopAnimation(None) };
-                spinner.setHidden(true);
-                label.setStringValue(&NSString::from_str(text));
-                popover.setContentSize(background.fittingSize());
-            }
-            Self::Swift(view) => view.update(&ExplainSnapshot {
-                text: text.to_owned(),
-                busy: false,
-            }),
-        }
+        self.0.update(&ExplainSnapshot {
+            text: text.to_owned(),
+            busy: false,
+        });
     }
 }
 
@@ -116,9 +88,9 @@ impl WindowController {
         let mtm = self.mtm();
         let popover = NSPopover::new(mtm);
         popover.setBehavior(NSPopoverBehavior::Transient);
-        let content = match self.make_swift_explanation(&popover) {
-            Some(content) => content,
-            None => self.make_appkit_explanation(&popover),
+        let Some(content) = self.make_explanation(&popover) else {
+            eprintln!("noctis: could not make the explanation");
+            return;
         };
         // Below the selection: MaxY in a flipped view, MinY otherwise.
         let below = if web_view.isFlipped() {
@@ -149,11 +121,8 @@ impl WindowController {
         });
     }
 
-    /// Sets up `popover` with the content in Swift, or `None` to use the AppKit one.
-    fn make_swift_explanation(&self, popover: &NSPopover) -> Option<Rc<Content>> {
-        if !crate::swift_ui::enabled() {
-            return None;
-        }
+    /// Sets up `popover` with its content.
+    fn make_explanation(&self, popover: &NSPopover) -> Option<Rc<Content>> {
         let this = Weak::from(self);
         let shown = Weak::from(popover);
         let view = crate::swift_ui::make_explain_view(
@@ -203,79 +172,7 @@ impl WindowController {
         controller.setView(&background);
         popover.setContentViewController(Some(&controller));
         popover.setContentSize(size);
-        Some(Rc::new(Content::Swift(view)))
-    }
-
-    fn make_appkit_explanation(&self, popover: &NSPopover) -> Rc<Content> {
-        let mtm = self.mtm();
-        let label = NSTextField::wrappingLabelWithString(
-            &NSString::from_str(&tr!("agent-explain-working")),
-            mtm,
-        );
-        label.setSelectable(true);
-        label.setFont(Some(&NSFont::systemFontOfSize(NSFont::systemFontSize())));
-        label.setPreferredMaxLayoutWidth(POPOVER_WIDTH - POPOVER_PADDING * 2.0);
-        label.setContentCompressionResistancePriority_forOrientation(
-            1000.0,
-            NSLayoutConstraintOrientation::Vertical,
-        );
-        let spinner = NSProgressIndicator::new(mtm);
-        spinner.setStyle(NSProgressIndicatorStyle::Spinning);
-        spinner.setControlSize(objc2_app_kit::NSControlSize::Small);
-        // SAFETY: Starts the animation; takes no arguments.
-        unsafe { spinner.startAnimation(None) };
-        let chat = button(
-            mtm,
-            &tr!("agent-explain-continue"),
-            self,
-            sel!(continueInlineExplanation:),
-        );
-        let views: [&NSView; 3] = [&label, &spinner, &chat];
-        let stack =
-            NSStackView::stackViewWithViews(&objc2_foundation::NSArray::from_slice(&views), mtm);
-        stack.setOrientation(NSUserInterfaceLayoutOrientation::Vertical);
-        stack.setAlignment(objc2_app_kit::NSLayoutAttribute::Leading);
-        stack.setSpacing(spacing::STANDARD);
-        stack.setEdgeInsets(NSEdgeInsets {
-            top: POPOVER_PADDING,
-            left: POPOVER_PADDING,
-            bottom: POPOVER_PADDING,
-            right: POPOVER_PADDING,
-        });
-        stack
-            .widthAnchor()
-            .constraintEqualToConstant(POPOVER_WIDTH)
-            .setActive(true);
-
-        // Popover material background keeps the text readable regardless of page colors.
-        let background = popover_background(mtm);
-        stack.setTranslatesAutoresizingMaskIntoConstraints(false);
-        background.addSubview(&stack);
-        for constraint in [
-            stack
-                .leadingAnchor()
-                .constraintEqualToAnchor(&background.leadingAnchor()),
-            stack
-                .trailingAnchor()
-                .constraintEqualToAnchor(&background.trailingAnchor()),
-            stack
-                .topAnchor()
-                .constraintEqualToAnchor(&background.topAnchor()),
-            stack
-                .bottomAnchor()
-                .constraintEqualToAnchor(&background.bottomAnchor()),
-        ] {
-            constraint.setActive(true);
-        }
-        let controller = NSViewController::new(mtm);
-        controller.setView(&background);
-        popover.setContentViewController(Some(&controller));
-        Rc::new(Content::AppKit {
-            label,
-            spinner,
-            background,
-            popover: popover.retain(),
-        })
+        Some(Rc::new(Content(view)))
     }
 
     /// Clears `inline_explanation` when `popover`, if still the one it holds, closes.

@@ -1641,21 +1641,6 @@ define_class!(
             self.explain_selection_inline();
         }
 
-        #[unsafe(method(continueInlineExplanation:))]
-        fn continue_inline_explanation_action(&self, _sender: Option<&AnyObject>) {
-            self.continue_inline_explanation();
-        }
-
-        #[unsafe(method(openPeekInTab:))]
-        fn open_peek_in_tab_action(&self, _sender: Option<&AnyObject>) {
-            self.open_peek_in_tab();
-        }
-
-        #[unsafe(method(closePeek:))]
-        fn close_peek_action(&self, _sender: Option<&AnyObject>) {
-            self.close_peek();
-        }
-
         #[unsafe(method(peekContextLink:))]
         fn peek_context_link(&self, _sender: Option<&AnyObject>) {
             self.forward_context_link(context_menu::LinkTarget::Preview);
@@ -1741,31 +1726,6 @@ define_class!(
         #[unsafe(method(toggleResponsiveDesignMode:))]
         fn toggle_responsive_design_mode_action(&self, _sender: Option<&AnyObject>) {
             self.toggle_responsive_design_mode();
-        }
-
-        #[unsafe(method(responsiveDeviceSelected:))]
-        fn responsive_device_selected_action(&self, sender: &objc2_app_kit::NSPopUpButton) {
-            self.responsive_device_selected(sender);
-        }
-
-        #[unsafe(method(responsiveSizeEntered:))]
-        fn responsive_size_entered_action(&self, _sender: Option<&AnyObject>) {
-            self.responsive_size_entered();
-        }
-
-        #[unsafe(method(responsiveRotate:))]
-        fn responsive_rotate_action(&self, _sender: Option<&AnyObject>) {
-            self.responsive_rotate();
-        }
-
-        #[unsafe(method(responsiveScaleSelected:))]
-        fn responsive_scale_selected_action(&self, sender: &objc2_app_kit::NSPopUpButton) {
-            self.responsive_scale_selected(sender);
-        }
-
-        #[unsafe(method(responsiveToggleMobile:))]
-        fn responsive_toggle_mobile_action(&self, _sender: Option<&AnyObject>) {
-            self.responsive_toggle_mobile();
         }
 
         #[unsafe(method(showSettings:))]
@@ -1944,16 +1904,6 @@ define_class!(
         #[unsafe(method(copyMarkdownLink:))]
         fn copy_markdown_link_action(&self, _sender: Option<&AnyObject>) {
             self.copy_markdown_link();
-        }
-
-        #[unsafe(method(allowAgentApproval:))]
-        fn allow_agent_approval(&self, _sender: Option<&AnyObject>) {
-            self.answer_approval_bar(true);
-        }
-
-        #[unsafe(method(denyAgentApproval:))]
-        fn deny_agent_approval(&self, _sender: Option<&AnyObject>) {
-            self.answer_approval_bar(false);
         }
 
         #[unsafe(method(closeTabStack:))]
@@ -2218,14 +2168,8 @@ define_class!(
             else {
                 return;
             };
-            find_bar.refresh_theme();
             self.set_find_bar_open(true);
             find_bar.focus(window);
-        }
-
-        #[unsafe(method(findCaseSensitiveChanged:))]
-        fn find_case_sensitive_changed(&self, _sender: Option<&AnyObject>) {
-            self.toggle_find_case();
         }
 
         /// Puts the selected text (in a text field, else on the page) in the find bar and
@@ -2276,17 +2220,6 @@ define_class!(
         #[unsafe(method(findPrevious:))]
         fn find_previous(&self, _sender: Option<&AnyObject>) {
             self.find(Direction::Backward, FindMode::Next);
-        }
-
-        /// Called on every keystroke.
-        #[unsafe(method(findFieldChanged:))]
-        fn find_field_changed(&self, _sender: Option<&AnyObject>) {
-            self.find(Direction::Forward, FindMode::NewQuery);
-        }
-
-        #[unsafe(method(closeFindBar:))]
-        fn close_find_bar_action(&self, _sender: Option<&AnyObject>) {
-            self.close_find_bar();
         }
 
         #[unsafe(method(showDownloadsPanel:))]
@@ -2367,13 +2300,6 @@ impl WindowController {
             crate::terminal::set_panel_active(panel, active);
         }
         // Changing the theme deactivates the window, so refresh floating Glass backgrounds here too.
-        if let Some(find_bar) = ivars.find_bar.get() {
-            find_bar.refresh_theme();
-        }
-        if let Some(link_status) = ivars.link_status.get() {
-            link_status.refresh_theme();
-        }
-        self.refresh_approval_bar_theme();
     }
 
     pub(crate) fn is_private(&self) -> bool {
@@ -2483,15 +2409,20 @@ impl WindowController {
         root.addSubview(&divider);
         let _ = ivars.sidebar_divider.set(divider);
 
-        let find_bar = self
-            .make_swift_find_bar()
-            .unwrap_or_else(|| find_bar::make(mtm, self, ProtocolObject::from_ref(self)));
-        root.addSubview(&find_bar.view);
-        let _ = ivars.find_bar.set(find_bar);
-
-        let link_status = link_status::LinkStatus::new(mtm);
-        root.addSubview(&link_status.view);
-        let _ = ivars.link_status.set(link_status);
+        match self.make_find_bar() {
+            Some(find_bar) => {
+                root.addSubview(&find_bar.view);
+                let _ = ivars.find_bar.set(find_bar);
+            }
+            None => eprintln!("noctis: could not make the find bar"),
+        }
+        match link_status::LinkStatus::new(mtm) {
+            Some(link_status) => {
+                root.addSubview(&link_status.view);
+                let _ = ivars.link_status.set(link_status);
+            }
+            None => eprintln!("noctis: could not make the link status"),
+        }
 
         let _ = ivars.window.set(window.clone());
         // Track toolbar height changes (e.g. full screen) to relayout the sidebar and page.

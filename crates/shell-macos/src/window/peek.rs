@@ -14,7 +14,7 @@ use objc2::rc::{Retained, Weak};
 use objc2::runtime::{AnyObject, ProtocolObject};
 use objc2::{DefinedClass, MainThreadMarker, MainThreadOnly, Message, define_class, msg_send, sel};
 use objc2_app_kit::{
-    NSBox, NSBoxType, NSButton, NSColor, NSControl, NSEvent, NSEventModifierFlags, NSEventType,
+    NSBox, NSBoxType, NSColor, NSControl, NSEvent, NSEventModifierFlags, NSEventType,
     NSLineBreakMode, NSResponder, NSTextField, NSTextView, NSTitlePosition, NSView,
     NSVisualEffectMaterial, NSVisualEffectView, NSWindowOrderingMode,
 };
@@ -31,11 +31,11 @@ use url::Url;
 
 use super::tabs::Activation;
 use super::{WindowController, controller_for_view};
-use crate::cocoa::{NavigationActionExt, NavigationResponseExt, WebViewExt, button};
+use crate::cocoa::{NavigationActionExt, NavigationResponseExt, WebViewExt};
 use crate::swift_ui::SwiftView;
 use crate::swift_ui::contract::{Action, PeekAction, PeekControlsSnapshot};
+use crate::ui::round_corners;
 use crate::ui::tokens::{color, radius};
-use crate::ui::{round_corners, symbol_button};
 
 /// Key code of Esc.
 const ESCAPE_KEY_CODE: u16 = 53;
@@ -336,20 +336,12 @@ fn display_url(url: &NSURL) -> String {
         .map_or_default(|u| noctis_core::link_display::link_display(&u.to_string()))
 }
 
-enum Controls {
-    AppKit {
-        open: Retained<NSButton>,
-        close: Retained<NSButton>,
-    },
-    Swift(SwiftView),
-}
-
 pub(crate) struct Peek {
     overlay: Retained<PeekOverlay>,
     card: Retained<NSView>,
     header: Retained<NSVisualEffectView>,
     title: Retained<NSTextField>,
-    controls: Controls,
+    controls: SwiftView,
     web_view: Retained<WKWebView>,
     scope: crate::space::Scope,
     url_observer: Retained<PeekUrlObserver>,
@@ -393,37 +385,8 @@ impl WindowController {
         self.open_peek(self.scope_of(opener), configuration, url)
     }
 
-    /// Adds the header's buttons to `header`.
-    fn make_peek_controls(&self, header: &NSView) -> Controls {
-        if let Some(swift) = self.make_swift_peek_controls() {
-            header.addSubview(&swift.view);
-            return Controls::Swift(swift);
-        }
-        let mtm = self.mtm();
-        let open = button(
-            mtm,
-            &tr!("window-peek-open-in-tab"),
-            self,
-            sel!(openPeekInTab:),
-        );
-        open.sizeToFit();
-        let close = symbol_button(
-            mtm,
-            "xmark",
-            &tr!("window-peek-close"),
-            self,
-            sel!(closePeek:),
-        );
-        close.setToolTip(Some(&NSString::from_str(&tr!("window-peek-close-tooltip"))));
-        header.addSubview(&open);
-        header.addSubview(&close);
-        Controls::AppKit { open, close }
-    }
-
-    fn make_swift_peek_controls(&self) -> Option<SwiftView> {
-        if !crate::swift_ui::enabled() {
-            return None;
-        }
+    /// The header's buttons.
+    fn make_peek_controls(&self) -> Option<SwiftView> {
         let controller = Weak::from_retained(&self.retain());
         // A new preview makes new buttons, so a press on the old ones is dropped with them.
         crate::swift_ui::make_peek_controls_view(
@@ -454,6 +417,10 @@ impl WindowController {
         let container = self.ivars().container.get()?;
         // SAFETY: Only reads the container's superview (the window content).
         let root = unsafe { container.superview() }?;
+        let Some(controls) = self.make_peek_controls() else {
+            eprintln!("noctis: could not make the link preview");
+            return None;
+        };
         let mtm = self.mtm();
         // SAFETY: PeekOverlay subclasses NSBox and is usable after init.
         let overlay: Retained<PeekOverlay> = unsafe { msg_send![PeekOverlay::alloc(mtm), init] };
@@ -473,7 +440,7 @@ impl WindowController {
         title.setLineBreakMode(NSLineBreakMode::ByTruncatingTail);
         title.setTextColor(Some(&color::secondary_text()));
         header.addSubview(&title);
-        let controls = self.make_peek_controls(&header);
+        header.addSubview(&controls.view);
 
         // SAFETY: Calls WKWebView's designated initializer with correctly typed arguments.
         let web_view = unsafe {
@@ -643,29 +610,9 @@ impl WindowController {
             NSSize::new(card_size.width, HEADER_HEIGHT),
         ));
         // Where the buttons at the trailing end start.
-        let buttons_x = match &peek.controls {
-            Controls::AppKit { open, close } => {
-                let close_size = 28.0;
-                let close_x = card_size.width - close_size - 8.0;
-                close.setFrame(NSRect::new(
-                    NSPoint::new(close_x, (HEADER_HEIGHT - close_size) / 2.0),
-                    NSSize::new(close_size, close_size),
-                ));
-                let open_size = open.frame().size;
-                let open_x = close_x - open_size.width - 6.0;
-                open.setFrameOrigin(NSPoint::new(
-                    open_x,
-                    ((HEADER_HEIGHT - open_size.height) / 2.0).round(),
-                ));
-                open_x
-            }
-            Controls::Swift(swift) => {
-                let width = swift.view.frame().size.width;
-                let x = card_size.width - width;
-                swift.view.setFrameOrigin(NSPoint::new(x, 0.0));
-                x
-            }
-        };
+        let view = &peek.controls.view;
+        let buttons_x = card_size.width - view.frame().size.width;
+        view.setFrameOrigin(NSPoint::new(buttons_x, 0.0));
         peek.title.setFrame(NSRect::new(
             NSPoint::new(14.0, (HEADER_HEIGHT - 18.0) / 2.0),
             NSSize::new((buttons_x - 26.0).max(0.0), 18.0),

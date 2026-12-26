@@ -195,14 +195,6 @@ impl IconButton {
         NSView::setNeedsDisplay(self, true);
     }
 
-    /// Shows the button as turned on (a panel it opens is shown, an option is on).
-    pub(crate) fn set_on(&self, on: bool) {
-        if self.ivars().on.replace(on) != on {
-            self.refresh_tint();
-            NSView::setNeedsDisplay(self, true);
-        }
-    }
-
     /// Matches the hover state to the pointer. Buttons that move under the pointer or are hidden
     /// under it get no enter or exit events.
     pub(crate) fn sync_hover(&self) {
