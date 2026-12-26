@@ -856,6 +856,8 @@ fn present_in_swift(
         crate::swift_ui::cancel(request);
         return None;
     };
+    // Quitting goes ahead and denies the request (`swift_ui::deny_all`).
+    sheet.setPreventsApplicationTerminationWhenModal(false);
     shown.replace(Some(sheet.clone()));
     parent.beginSheet_completionHandler(&sheet, None);
     Some(Rc::new(Shown {

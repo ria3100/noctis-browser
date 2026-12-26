@@ -162,6 +162,17 @@ fn answer(request: u64, from: Option<ViewId>, choice: Option<Answered>) {
     }
 }
 
+/// Denies every request still waiting for an answer, at once: the app is quitting and there is
+/// no later turn.
+pub(crate) fn deny_all() {
+    let mut pending: Vec<(u64, Pending)> =
+        REQUESTS.with_borrow_mut(|requests| requests.drain().collect());
+    pending.sort_by_key(|(request, _)| *request);
+    for (_, pending) in pending {
+        guarded("denying a request", (), || (pending.answer)(None));
+    }
+}
+
 /// Withdraws a request (its page or tab went away); it is denied on a later turn.
 pub(crate) fn cancel(request: u64) {
     enqueue(Queued::Cancelled(request));
@@ -948,6 +959,22 @@ mod tests {
             close_view(ViewId(3));
         });
         assert!(thread.join().is_ok());
+    }
+
+    #[test]
+    fn denying_all_answers_every_request_at_once() {
+        let view = register_view(test_owner(), |_| {});
+        let answers = Rc::new(RefCell::new(Vec::new()));
+        for n in 0..2 {
+            let log = answers.clone();
+            ask(view, move |answer| {
+                log.borrow_mut().push((n, answer.is_none()));
+            });
+        }
+        deny_all();
+        assert_eq!(*answers.borrow(), vec![(0, true), (1, true)]);
+        drain();
+        assert_eq!(answers.borrow().len(), 2);
     }
 
     #[test]
