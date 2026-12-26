@@ -37,6 +37,9 @@ use crate::ui::tokens::{color, fill, radius, spacing, text};
 use crate::ui::{FlippedView, field, list_row, symbol_image};
 use crate::window::{Tab, TabId, WindowController, all_controllers, controller_for_view};
 
+const FIELD_RETRIES: u8 = 20;
+const FIELD_RETRY_SECONDS: f64 = 0.05;
+
 /// Width of the search field and the recently closed tabs.
 const CONTENT_MAX_WIDTH: f64 = 640.0;
 /// Least space beside the content.
@@ -824,6 +827,7 @@ impl WindowController {
         self.layout_new_tab_page(self.page_area());
         self.cover_blank_pages_left_for_a_load(&shown_tabs);
         self.set_new_tab_pages(shown_tabs);
+        ivars.new_tab_field_retries.set(FIELD_RETRIES);
         self.link_new_tab_page_fields();
     }
 
@@ -843,14 +847,34 @@ impl WindowController {
             .borrow()
             .iter()
             .filter(|page| !page.view().isHidden())
-            .filter_map(|page| page.entry())
+            .map(|page| page.entry())
             .collect();
+        if fields.iter().any(Option::is_none) {
+            self.link_new_tab_page_fields_later();
+        }
+        let fields: Vec<_> = fields.into_iter().flatten().collect();
         for (index, field) in fields.iter().enumerate() {
             let next = &fields[(index + 1) % fields.len()];
             let next = (fields.len() > 1).then_some(&**next);
             // SAFETY: Both fields are in this window; AppKit clears the link when either goes away.
             unsafe { field.setNextKeyView(next) };
         }
+    }
+
+    /// A search field may appear only after its page is laid out. One wait runs at a time, however
+    /// often the pages are refreshed meanwhile.
+    fn link_new_tab_page_fields_later(&self) {
+        let ivars = self.ivars();
+        let retries = ivars.new_tab_field_retries.get();
+        if retries == 0 || ivars.new_tab_field_waiting.replace(true) {
+            return;
+        }
+        ivars.new_tab_field_retries.set(retries - 1);
+        let this = objc2::Message::retain(self);
+        crate::cocoa::after(FIELD_RETRY_SECONDS, move || {
+            this.ivars().new_tab_field_waiting.set(false);
+            this.link_new_tab_page_fields();
+        });
     }
 
     /// The search field of the new tab page `tab` shows, if it shows one.

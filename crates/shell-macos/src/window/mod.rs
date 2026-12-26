@@ -430,6 +430,9 @@ pub(crate) struct Ivars {
     chat_panel: OnceCell<Retained<crate::chat::ChatPanel>>,
     /// Overlaid on tabs that have loaded nothing, one per tab.
     new_tab_pages: RefCell<Vec<Retained<new_tab_page::NewTabPage>>>,
+    /// Tries left to link the new tab pages' search fields that are not made yet.
+    new_tab_field_retries: Cell<u8>,
+    new_tab_field_waiting: Cell<bool>,
     responsive_bar: OnceCell<responsive::Bar>,
     palette: OnceCell<Retained<palette::Palette>>,
     /// Ad-block and translation button inside the address bar.
