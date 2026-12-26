@@ -176,7 +176,7 @@ A child window that never becomes key, so the focus stays in the field. ↑↓ s
 ## 5. Bottom terminal
 
 - Terminals belong to the space, any number per window (`window/terminals.rs`; decisions in `noctis_core::terminal_panel`). One panel per window shows the current space's selected one. Private windows have none.
-- The panel keeps at least 80pt of itself and 120pt of page; opening and closing take 0.25 s. Its appearance follows the
+- The panel keeps at least 80pt of itself and leaves 120pt above it, or 240pt beside the agent column; opening and closing take 0.25 s. Its appearance follows the
   terminal theme, so it can differ from the window's. Ghostty's own background is transparent inside Noctis so the panel's material shows.
 - The strip (24pt) lists the space's terminals like tab rows, with × on hover or a dot, and "+". Closing the last one closes the panel.
 - Turning terminals off in Settings asks first while programs run, ends them into Recently Closed Terminals, and hides the terminal menu items.
