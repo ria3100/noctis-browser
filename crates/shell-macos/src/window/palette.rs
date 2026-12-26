@@ -861,8 +861,8 @@ fn page_entry(symbol: &'static str, title: String, url: String) -> Option<Entry>
 
 /// Currently enabled items in the menu; titles join the menu path with "›".
 /// The commands of `menu` and its submenus, for a palette opened from a private window when
-/// `private`. The Window menu's items for browser windows of the other kind are left out, so their
-/// titles do not show.
+/// `private`. Items of browser windows of the other kind are left out, so their titles do not
+/// show.
 fn menu_commands(
     menu: &NSMenu,
     prefix: &str,
@@ -870,7 +870,7 @@ fn menu_commands(
 ) -> Vec<(String, Retained<NSMenuItem>)> {
     menu.update();
     let mut commands = Vec::new();
-    for item in menu.itemArray() {
+    for (index, item) in menu.itemArray().iter().enumerate() {
         if item.isSeparatorItem() || item.isHidden() {
             continue;
         }
@@ -891,7 +891,7 @@ fn menu_commands(
         } else if item.action().is_some()
             && item.isEnabled()
             && !title.is_empty()
-            && keeps_window_item(private, window_kind(&item))
+            && keeps_window_item(private, filled_for_window(menu, index), window_kind(&item))
         {
             commands.push((path, item));
         }
@@ -899,18 +899,37 @@ fn menu_commands(
     commands
 }
 
-/// Whether the browser window an item stands for (its target, as in the Window menu) is private;
-/// `None` for any other item.
-fn window_kind(item: &NSMenuItem) -> Option<bool> {
-    let target = item.target()?;
-    let window = target.downcast::<objc2_app_kit::NSWindow>().ok()?;
-    crate::window::controller_for_window(&window).map(|controller| controller.is_private())
+/// Whether item `index` of `menu` was made from one window's data when the menu was last opened.
+/// Such items stay in the menu after that window is closed.
+fn filled_for_window(menu: &NSMenu, index: usize) -> bool {
+    crate::menu::is_recently_closed_menu(menu)
+        || crate::menu::is_extensions_menu(menu)
+        || (crate::menu::is_bookmarks_menu(menu)
+            && isize::try_from(index).is_ok_and(|i| i >= crate::menu::BOOKMARKS_MENU_FIXED_ITEMS))
 }
 
-/// Whether a palette lists a menu item that stands for a browser window: only one of the same
-/// kind as the palette's window, as with tabs. Other items always.
-fn keeps_window_item(private: bool, window_private: Option<bool>) -> bool {
-    window_private.is_none_or(|other| other == private)
+/// Whether the browser window an item belongs to (its target: the window itself, as in the Window
+/// menu, or its controller) is private; `None` for any other item.
+fn window_kind(item: &NSMenuItem) -> Option<bool> {
+    let target = item.target()?;
+    match target.downcast::<WindowController>() {
+        Ok(controller) => Some(controller.is_private()),
+        Err(target) => {
+            let window = target.downcast::<objc2_app_kit::NSWindow>().ok()?;
+            crate::window::controller_for_window(&window).map(|c| c.is_private())
+        }
+    }
+}
+
+/// Whether a palette lists a menu item: one that belongs to a browser window only when that
+/// window is of the same kind as the palette's, as with tabs. Items of no window are listed,
+/// unless they were made from one window's data and it is gone.
+#[expect(
+    clippy::fn_params_excessive_bools,
+    reason = "facts about the item and the windows"
+)]
+fn keeps_window_item(private: bool, filled: bool, window_private: Option<bool>) -> bool {
+    window_private.map_or(!filled, |other| other == private)
 }
 
 impl WindowController {
@@ -1007,11 +1026,27 @@ mod tests {
     #[test]
     fn lists_window_items_only_of_the_same_kind() {
         use super::keeps_window_item;
-        assert!(keeps_window_item(false, None), "not a window's item");
-        assert!(keeps_window_item(true, None), "not a window's item");
-        assert!(keeps_window_item(false, Some(false)), "normal from normal");
-        assert!(keeps_window_item(true, Some(true)), "private from private");
-        assert!(!keeps_window_item(false, Some(true)), "private from normal");
-        assert!(!keeps_window_item(true, Some(false)), "normal from private");
+        for filled in [false, true] {
+            assert!(
+                keeps_window_item(false, filled, Some(false)),
+                "normal from normal"
+            );
+            assert!(
+                keeps_window_item(true, filled, Some(true)),
+                "private from private"
+            );
+            assert!(
+                !keeps_window_item(false, filled, Some(true)),
+                "private from normal"
+            );
+            assert!(
+                !keeps_window_item(true, filled, Some(false)),
+                "normal from private"
+            );
+        }
+        assert!(keeps_window_item(false, false, None), "not a window's item");
+        assert!(keeps_window_item(true, false, None), "not a window's item");
+        assert!(!keeps_window_item(false, true, None), "its window is gone");
+        assert!(!keeps_window_item(true, true, None), "its window is gone");
     }
 }
