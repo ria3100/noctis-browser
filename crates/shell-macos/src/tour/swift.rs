@@ -2,9 +2,8 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-//! The tour's pages drawn in Swift (`NOCTIS_SWIFT_UI=1`). The window, how it ends, importing,
-//! finding agents and registering them stay here; settings change through the same functions
-//! as on the settings screen.
+//! The tour's pages. Importing, finding agents and registering them are done here; settings
+//! change through the same functions as on the settings screen.
 
 use objc2::{DefinedClass, MainThreadOnly};
 use objc2_app_kit::NSView;
@@ -17,9 +16,11 @@ use crate::swift_ui::contract::{
 use crate::swift_ui::settings as shared;
 
 impl TourController {
-    /// Puts the Swift screen over `root`; false if it could not be made.
+    /// Puts the screen over `root`; false if it could not be made.
     pub(super) fn build_swift(&self, root: &NSView) -> bool {
-        self.ivars().import.borrow_mut().sources = crate::window::detect_sources();
+        self.ivars()
+            .sources
+            .replace(crate::window::detect_sources());
         let Some(swift) = crate::swift_ui::make_tour_view(&self.swift_snapshot(), |action| {
             if let Some(controller) = current() {
                 controller.perform_swift(action);
@@ -61,9 +62,8 @@ impl TourController {
             step: u32::try_from(ivars.step.get()).unwrap_or(0),
             steps: u32::try_from(Step::ALL.len()).unwrap_or(0),
             sources: ivars
-                .import
-                .borrow()
                 .sources
+                .borrow()
                 .iter()
                 .map(|source| TourImportSource {
                     name: crate::window::source_name(source),
@@ -128,7 +128,7 @@ impl TourController {
                 if let Some(index) = crate::window::command::client(&client)
                     .and_then(|c| Client::ALL.iter().position(|&each| each == c))
                 {
-                    self.register_client_at(isize::try_from(index).unwrap_or(-1));
+                    self.register_client_at(index);
                 }
             }
             Action::SetTheme { theme } => {
@@ -160,11 +160,35 @@ impl TourController {
         }
     }
 
+    pub(super) fn show_agents_found(&self, found: &[bool]) {
+        self.ivars().found.replace(Some(found.to_vec()));
+        self.update_swift();
+    }
+
+    fn register_client_at(&self, index: usize) {
+        let Some(client) = Client::ALL.get(index).copied() else {
+            return;
+        };
+        let result = client_config::register(client);
+        self.update_swift();
+        crate::window::agent_client_settings::refresh();
+        if let Err(error) = result
+            && let Some(window) = self.window()
+        {
+            let notice = crate::sheet::Confirmation::notice(
+                tr!("agent-clients-change-failed", client = client.title()),
+                tr!("window-ok"),
+            )
+            .message(error);
+            crate::sheet::present(Some(&window), &notice, |_| {});
+        }
+    }
+
     /// Imports after "Importing…" has been drawn.
     fn start_swift_import(&self, source: u32, profile: u32) {
         let Some(source) = usize::try_from(source)
             .ok()
-            .and_then(|i| self.ivars().import.borrow().sources.get(i).cloned())
+            .and_then(|i| self.ivars().sources.borrow().get(i).cloned())
         else {
             return;
         };

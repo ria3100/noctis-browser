@@ -449,7 +449,7 @@ active tab (`close_front_item`), and nothing while one of its panels (the comman
   `Row::help` puts the text behind a "?" beside the title (`form::row_with_help`, VoiceOver name `settings-help-label`); search matches it too.
   `Row::reveal` makes the row a `ui::reveal::reveal_row`: the control (edit, delete, reorder, Revoke, Reset, Block Again) is transparent until the pointer is over the row or it has the focus, and stays in the key loop and for VoiceOver.
   On/off uses `form::switch`, choices use `form::popup` (200pt wide; `settings_popup` widens it to its longest choice up to 300pt, and it narrows back before the row title is cut off), and actions use `ui::button::button` (`Kind::Normal`, `Kind::Destructive` for Clear… and Delete…).
-  `form::row` gives a row's switch or pop-up button (also a switch inside a stack) the row title as its accessibility label; controls without a row title of their own (the filter list disclosure) get `setAccessibilityLabel`.
+  `form::row_with_help` gives a row's switch or pop-up button (also a switch inside a stack) the row title as its accessibility label; controls without a row title of their own (the filter list disclosure) get `setAccessibilityLabel`.
   Descriptions: none when the name says it all; one short line when useful; longer explanations in `help`. What deletes data, sends data outside, costs or risks keeps a short note on screen (`*-note` keys) with the full text in `help`.
   Rows that only apply in some state are hidden or disabled (a recipe's weekday and time when the schedule does not use them).
   Long or rarely needed status goes behind a disclosure (`NSBezelStyle::Disclosure`, filter list details).
@@ -462,17 +462,15 @@ active tab (`close_front_item`), and nothing while one of its panels (the comman
   - Theme choices are ordered System, Light, Dark everywhere.
   - Use 「拡張機能」 (not 「拡張」) and 「選択…」 for choosing a file or folder.
   - Buttons that open a confirmation or ask for more input end with "…" (Register…, Revoke…, Delete…, Run… for a recipe with variables, Choose…); buttons that act at once do not (Update Now), nor does the button inside the confirmation sheet (Delete).
-- Form values (`ui/form.rs`, measured against the system's settings on macOS 26) are shared by Settings and the tour:
+- Form values (`ui/form.rs`, measured against the system's settings on macOS 26) are used by Settings:
 
   | Item | Value |
   |---|---|
   | Settings group | heading 13pt semibold, text color, inset `TEXT_INSET` (16pt), 8pt above the card; 24pt between groups |
   | Settings card | `radius::PANEL`, 1pt border `fill::border()`, fill `fill::CARD`, separators from edge to edge |
-  | Card (tour) | `radius::PANEL`, fill `fill::HOVER` |
-  | Card heading | 13pt bold, secondary label color, 8pt above the card |
-  | Row | min height 44pt, insets 12pt (top/bottom and left/right; left/right 16pt in Settings), 16pt between labels and control |
+  | Row | min height 44pt, insets 12pt top/bottom, 16pt left/right, 16pt between labels and control |
   | Row text | title 13pt regular, description 11pt secondary, 2pt apart |
-  | Between rows | `NSBoxType::Separator`, inset 12pt on each side |
+  | Between rows | `NSBoxType::Separator`, from edge to edge |
   | Switch | `NSControlSize::Small` (44 × 20pt) |
   | Popup, button | regular size (24pt high) |
 
@@ -481,13 +479,11 @@ active tab (`close_front_item`), and nothing while one of its panels (the comman
   To add a setting, add a row to `settings_sections` (value reading/writing is in `window/settings.rs`).
   The "Extensions" pane (「拡張機能」) is `window/extension_settings.rs`. Per-extension switches and buttons encode which extension and which action in their identifier.
 - The tour (`tour/`) is its own window (`make_panel_window`, `WINDOW_WIDTH` × `WINDOW_HEIGHT` = 880 × 600pt,
-  transparent full-size title bar, only the close button, always `NSAppearanceNameDarkAqua`). Step dots at the top (VoiceOver "step n of m"),
-  pages in the middle, and a bottom bar (Back on the left; Skip/Close and Continue with Return on the right) on the middle steps only;
-  the welcome and done pages have a large centered Return button instead. Pages cross-fade over `STEP_FADE_DURATION` (0.25 s, none with Reduce Motion).
-  Rows use `ui::form` like Settings (fixed card widths), and every control saves the real setting immediately.
-  The appearance step shows a mini window drawn with `NSBox`es (`tour/preview.rs`) (in the text color) that follows the theme, search engine,
-  blocking and cookie choices. On first launch (`Launch::First`) it is shown instead of the browser window, which opens when it closes;
-  from Help > Show Tour… or Settings (`Launch::Later`) Esc and the Skip button close it. `NOCTIS_DEBUG_TOUR=<step>` forces it.
+  transparent full-size title bar, only the close button, always `NSAppearanceNameDarkAqua`). Its pages are SwiftUI
+  (`swift/UI/Sources/Tour.swift`); the window, how it ends, importing and registering agents are in Rust, and every control
+  saves the real setting immediately. On first launch (`Launch::First`) it is shown instead of the browser window, which
+  opens when it closes (or at once if the screen could not be made); from Help > Show Tour… or Settings (`Launch::Later`)
+  Esc and the Skip button close it. `NOCTIS_DEBUG_TOUR=<step>` forces it.
 - Avoid app-modal dialogs (`runModal`); use sheets instead (except where a sheet is impossible, such as inside libghostty callbacks).
 
 ## HIG

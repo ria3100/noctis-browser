@@ -3,8 +3,7 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 //! Settings-style forms: rows with a label, an optional description and a control on the right,
-//! grouped in headed cards: the tour's, and Settings' bordered groups whose heading lines up with
-//! the row titles.
+//! grouped in bordered cards under a heading that lines up with the row titles.
 
 use super::tokens::{color, fill, radius, spacing, text};
 use crate::cocoa::TargetAction;
@@ -22,16 +21,12 @@ use objc2_foundation::{NSObjectProtocol, NSSize, NSString};
 /// Card corner radius and fill (opacity relative to the label color).
 pub(crate) const CARD_CORNER_RADIUS: f64 = radius::PANEL;
 
-/// Between a section heading and its card.
-const SECTION_TITLE_GAP: f64 = spacing::STANDARD;
-
 /// Row minimum height and insets.
 const ROW_MIN_HEIGHT: f64 = 44.0;
 const ROW_VERTICAL_INSET: f64 = spacing::MEDIUM;
 /// Space above and below a control: where a regular-size control (24pt) sits in a row of the
 /// minimum height, so a taller control keeps the same distance to the rows around it.
 const ROW_CONTROL_INSET: f64 = (ROW_MIN_HEIGHT - 24.0) / 2.0;
-pub(crate) const ROW_HORIZONTAL_INSET: f64 = spacing::MEDIUM;
 
 /// Gap between a row's labels and its control, and between the title and the description.
 const ROW_SPACING: f64 = spacing::LARGE;
@@ -100,25 +95,6 @@ fn label_unnamed_controls(title: &str, control: &NSView) {
             view.setAccessibilityLabel(Some(&label));
         }
     }
-}
-
-/// A row in a card `card_width` wide: title and description on the left, `control` on the right.
-pub(crate) fn row(
-    mtm: MainThreadMarker,
-    title: &str,
-    description: Option<&NSTextField>,
-    control: &NSView,
-    card_width: f64,
-) -> Retained<NSView> {
-    indented_row(
-        mtm,
-        title,
-        None,
-        description,
-        control,
-        card_width,
-        (ROW_HORIZONTAL_INSET, 0.0),
-    )
 }
 
 /// A row of a Settings group, with a "?" button (`ui::help_button`) after its title, nested under
@@ -242,95 +218,6 @@ fn indented_row(
         constraint.setActive(true);
     }
     line
-}
-
-/// What goes above a section's card.
-#[derive(Default)]
-pub(crate) struct Header<'a> {
-    pub(crate) title: Option<&'a str>,
-    pub(crate) icon: Option<&'a NSImage>,
-    /// A wrapping label (see `description_label`) below the title.
-    pub(crate) description: Option<&'a NSTextField>,
-}
-
-/// An optional heading above a rounded card holding `rows`, separated by lines. The card is
-/// `card_width` wide, or as wide as the returned view when `None`.
-pub(crate) fn section(
-    mtm: MainThreadMarker,
-    heading: Option<&str>,
-    rows: &[Retained<NSView>],
-    card_width: Option<f64>,
-) -> Retained<NSView> {
-    let header = Header {
-        title: heading,
-        ..Header::default()
-    };
-    section_with_header(mtm, &header, rows, card_width)
-}
-
-/// Like `section`, with an icon and a description around the heading.
-pub(crate) fn section_with_header(
-    mtm: MainThreadMarker,
-    header: &Header<'_>,
-    rows: &[Retained<NSView>],
-    card_width: Option<f64>,
-) -> Retained<NSView> {
-    let stack = NSStackView::new(mtm);
-    stack.setOrientation(NSUserInterfaceLayoutOrientation::Vertical);
-    stack.setAlignment(NSLayoutAttribute::Leading);
-    stack.setSpacing(SECTION_TITLE_GAP);
-    if let Some(heading) = header.title {
-        let label = NSTextField::labelWithString(&NSString::from_str(heading), mtm);
-        label.setFont(Some(&NSFont::boldSystemFontOfSize(text::body())));
-        label.setTextColor(Some(&color::secondary_text()));
-        match header.icon {
-            Some(icon) => {
-                let image = NSImageView::imageViewWithImage(icon, mtm);
-                image.setImageScaling(NSImageScaling::ScaleProportionallyUpOrDown);
-                for constraint in [
-                    image
-                        .widthAnchor()
-                        .constraintEqualToConstant(SECTION_ICON_SIZE),
-                    image
-                        .heightAnchor()
-                        .constraintEqualToConstant(SECTION_ICON_SIZE),
-                ] {
-                    constraint.setActive(true);
-                }
-                let line = NSStackView::new(mtm);
-                line.setSpacing(SECTION_ICON_GAP);
-                line.addArrangedSubview(&image);
-                line.addArrangedSubview(&label);
-                stack.addArrangedSubview(&line);
-            }
-            None => stack.addArrangedSubview(&label),
-        }
-    }
-    if let Some(description) = header.description {
-        stack.addArrangedSubview(description);
-    }
-    if !rows.is_empty() {
-        add_card(mtm, &stack, rows, card_width);
-    }
-    Retained::into_super(stack)
-}
-
-/// A rounded card holding `rows`, separated by lines, at the end of `stack`.
-fn add_card(
-    mtm: MainThreadMarker,
-    stack: &NSStackView,
-    rows: &[Retained<NSView>],
-    card_width: Option<f64>,
-) {
-    let card = card(mtm, rows, ROW_HORIZONTAL_INSET);
-    stack.addArrangedSubview(&card);
-    match card_width {
-        Some(width) => card.widthAnchor().constraintEqualToConstant(width),
-        None => card
-            .widthAnchor()
-            .constraintEqualToAnchor(&stack.widthAnchor()),
-    }
-    .setActive(true);
 }
 
 /// A rounded card holding `rows`, separated by lines `separator_inset` short of each side.
