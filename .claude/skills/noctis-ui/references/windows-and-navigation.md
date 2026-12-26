@@ -123,6 +123,7 @@ A child window that never becomes key, so the focus stays in the field. ↑↓ s
 
 - Folder and site group headers are 28pt: icon, name, count or arrow; the tabs under them are indented 16pt (not in the compact sidebar).
 - Clicking a header slides its rows for 0.15 s, turning back from where it is when clicked again. Only a header's click animates; other changes to the list appear at once.
+- The header and the rows above it stay where they are while the rows under it move. Only where a shorter list cannot keep the scroll position does the list scroll up, along with the rows.
 - Dragging a tab (`window/tab_drag.rs` does the move) goes to the nearest target: a row, the top of a folder, the end of
   the list. Resting over a row for 0.3 s offers a folder, and the button at the row's trailing edge Split View; an outline
   and a word say what a drop will do. Dropping on the outer fifth of the page pairs the tab with the one shown before. Pinned tabs only reorder. Esc puts everything back.

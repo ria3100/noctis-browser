@@ -391,6 +391,8 @@ final class SidebarModel {
     /// Until when the next whole-list update animates: set by a header's click, so only the change
     /// it brings animates, and cleared by that update.
     @ObservationIgnored private var animatesUntil: TimeInterval = 0
+    /// How long the rows take to reach the last whole list; nil if they are there at once.
+    @ObservationIgnored private(set) var motion: TimeInterval?
     let rust: RustBridge
 
     let slide = SidebarSlide()
@@ -414,8 +416,10 @@ final class SidebarModel {
             let animates = (ProcessInfo.processInfo.systemUptime < animatesUntil || drag.id != nil) && !reduceMotion
             animatesUntil = 0
             movePending = false
+            motion = animates ? Motion.short : nil
             let animation: Animation? = animates ? .easeInOut(duration: Motion.short) : nil
             if settling, let id = drag.id, snapshot.rows.contains(where: { Self.puts($0, id, inFolderOtherThan: folderOfTab[id]) }) {
+                motion = animates ? Motion.standard : nil
                 settle(id, in: snapshot, animation)
             } else {
                 withAnimation(animation) { applyFull(snapshot) }
@@ -1067,6 +1071,10 @@ struct SidebarList: View {
             .overlay(alignment: .topLeading) { DraggedSpaceHeader(model: model, drag: model.header) }
             .modifier(SlideOffset(slide: model.slide))
             .overlay(alignment: .topLeading) { SlidePanes(slide: model.slide) }
+            // The hosting view takes the list's new height at once, ahead of the rows' motion, and
+            // would center a list of another height in it. `minHeight` lets this frame be shorter
+            // than the rows.
+            .frame(minHeight: 0, maxHeight: .infinity, alignment: .top)
             .accessibilityPreview(debugAccessibility)
     }
 }
@@ -1877,6 +1885,9 @@ final class SidebarHostingView: NSHostingView<SidebarList>, SnapshotReceiver {
     let viewID: UInt64
     let model: SidebarModel
     private var observers: [NSObjectProtocol] = []
+    /// The height kept while the list scrolls up ahead of getting shorter.
+    private var heldHeight: CGFloat?
+    private var resizes = 0
     /// The row a press went down on, if a drag can start there (a tab away from its buttons, or a
     /// space header that can be dragged), until the button goes up.
     private var press: (key: SidebarKey, point: CGPoint, previous: UInt64?)?
@@ -1921,7 +1932,7 @@ final class SidebarHostingView: NSHostingView<SidebarList>, SnapshotReceiver {
     required init(rootView: SidebarList) { fatalError() }
 
     override var intrinsicContentSize: NSSize {
-        NSSize(width: NSView.noIntrinsicMetric, height: model.height)
+        NSSize(width: NSView.noIntrinsicMetric, height: heldHeight ?? model.height)
     }
 
     @available(*, unavailable)
@@ -1943,7 +1954,7 @@ final class SidebarHostingView: NSHostingView<SidebarList>, SnapshotReceiver {
             superview?.layoutSubtreeIfNeeded()
         }
         model.apply(update)
-        if model.height != height { invalidateIntrinsicContentSize() }
+        if model.height != height { resize() }
         if case let .revealSpace(space) = update, let frame = model.frame(of: .space(space)) {
             superview?.layoutSubtreeIfNeeded()
             scrollToVisible(isFlipped ? frame : CGRect(x: frame.minX, y: bounds.height - frame.maxY, width: frame.width, height: frame.height))
@@ -1951,6 +1962,46 @@ final class SidebarHostingView: NSHostingView<SidebarList>, SnapshotReceiver {
         if case let .editFolderName(space, folder) = update { revealFolder(space: space, folder: folder) }
         // Rows that moved under the still pointer count as hovered once laid out.
         DispatchQueue.main.async { [weak self] in self?.refreshHover() }
+    }
+
+    /// Takes the list's new height. Where a shorter list would pull the scroll position up, scrolls
+    /// there along with the rows first, so the rows above do not jump.
+    private func resize() {
+        resizes += 1
+        let held = heldHeight != nil
+        heldHeight = nil
+        guard let scroll = enclosingScrollView, let document = scroll.documentView else {
+            invalidateIntrinsicContentSize()
+            return
+        }
+        let clip = scroll.contentView
+        if held {
+            // Stops the scroll under way where it is.
+            NSAnimationContext.runAnimationGroup { context in
+                context.duration = 0
+                clip.animator().setBoundsOrigin(clip.bounds.origin)
+            }
+        }
+        let shortened = document.frame.height - (frame.height - model.height)
+        let end = max(shortened - clip.bounds.height, 0)
+        guard let motion = model.motion, model.height < frame.height, clip.bounds.minY > end else {
+            invalidateIntrinsicContentSize()
+            return
+        }
+        heldHeight = frame.height
+        let resize = resizes
+        NSAnimationContext.runAnimationGroup { context in
+            context.duration = motion
+            context.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
+            clip.animator().setBoundsOrigin(NSPoint(x: clip.bounds.minX, y: end))
+        } completionHandler: { [weak self] in
+            MainActor.assumeIsolated {
+                guard let self, self.resizes == resize else { return }
+                self.heldHeight = nil
+                self.invalidateIntrinsicContentSize()
+                scroll.reflectScrolledClipView(clip)
+            }
+        }
     }
 
     /// Scrolls the folder's header into view, with its first rows if they fit.
