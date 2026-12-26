@@ -1,6 +1,6 @@
 # Noctis
 
-A web browser for macOS. It uses WebKit (WKWebView) as its engine and is built in Rust, using AppKit directly through objc2.
+A web browser for macOS. It uses WebKit (WKWebView) as its engine and is built in Rust through objc2, with its screens in SwiftUI.
 
 - Vertical tabs and spaces (tabs per space; site data and history per profile, which spaces can share)
 - A horizontal two-finger swipe over the sidebar switches spaces
@@ -9,7 +9,7 @@ A web browser for macOS. It uses WebKit (WKWebView) as its engine and is built i
 - A Ghostty terminal at the bottom of the window
 - A right-hand column for chatting with local AI agents (Claude Code, Antigravity). Agents can read and operate pages
 
-See [docs/FEATURES.md](docs/FEATURES.md) for the full list of features, and [docs/DESIGN.md](docs/DESIGN.md) for the design system the UI follows.
+See [docs/FEATURES.md](docs/FEATURES.md) for the full list of features, [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for how the Rust and Swift parts work together, and [DESIGN.md](crates/shell-macos/swift/DesignSystem/DESIGN.md) for the design system the UI follows.
 
 ## Requirements
 
@@ -26,8 +26,8 @@ The development environment is provided by a Nix flake (Rust toolchain, macOS 26
 scripts/build-libghostty.sh
 
 # 2. Build and bundle into target/debug/Noctis.app (--release also works)
-#    Requires Xcode (its actool compiles the app icon, crates/shell-macos/AppIcon.icon;
-#    this is skipped while the icon is unchanged)
+#    Requires Xcode (its swiftc builds the screens, and its actool compiles the app icon,
+#    crates/shell-macos/AppIcon.icon, when the icon changed)
 nix develop -c scripts/bundle.sh
 
 # 3. Launch
@@ -38,9 +38,10 @@ Features such as notifications only work when launched from the .app, so use `sc
 
 ## Layout
 
-| Crate | Role |
+| Path | Role |
 |---|---|
-| `crates/shell-macos` | The app itself (AppKit UI, WebKit, terminal, AI chat) |
+| `crates/shell-macos` | The app itself (windows, WebKit, terminal, AI chat) |
+| `crates/shell-macos/swift` | The screens in SwiftUI (`UI`) and the design system they are built from (`DesignSystem`) |
 | `crates/shell-macos/js` | TypeScript for the scripts injected into web views (bundled into `js/dist`) |
 | `crates/core` | OS-independent logic (address bar input parsing, search engines, error pages, the registry of spaces and profiles, the order of the sidebar's rows, swipe decisions, etc.) |
 | `crates/storage` | Data folder layout (`profiles/<id>/`, `spaces/<id>/`), atomic and versioned files, history and bookmarks (SQLite) |
@@ -57,6 +58,8 @@ Features such as notifications only work when launched from the .app, so use `sc
 | `NOCTIS_DEBUG_SETTINGS` | Opens settings at launch at a category of `noctis://settings/<category>`: `general`, `appearance`, `tabs`, `browsing`, `terminal`, `agent`, `privacy`, `extensions` or `site-permissions` (a section can follow, as in `agent#prompts`) |
 | `NOCTIS_CONNECT_SPACE=<profile key>/<space key>` | For `noctis-agent` started by an external agent: the space to connect to (default: the one chosen in Settings > Agent) |
 | `NOCTIS_DEBUG_TOUR` | Shows the first-launch tour even if it was seen or the profile is temporary; a number opens that step (`0` is the welcome page) |
+| `NOCTIS_DEBUG_DESIGN=1` | Opens the gallery of the design system's parts at launch |
+| `NOCTIS_DEBUG_ACCESSIBILITY` | Draws screens as with accessibility settings on, without changing the system's: a comma-separated list of `contrast`, `opaque` and `still`. Most screens follow it |
 | `NOCTIS_AGENT_DEBUG_*` | For testing AI agents (see `crates/shell-macos/src/agent/mod.rs`) |
 
 ## License

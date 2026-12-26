@@ -112,7 +112,7 @@ The fills are the text color at an alpha, used as shape styles (`.background(Fil
 
 With Increase Contrast every fill is twice as strong, except `on`, which goes to 1.0 in light and 0.65 in dark so the white knob stays visible on it.
 
-Selection, toggles that are on, progress and highlights use the text color and the fills, not the accent. A selected row keeps the text color on the selected fill.
+Selection, toggles that are on, progress and highlights use the text color and the fills, not the accent. A selected row keeps the text color on the selected fill. A color with a meaning in one app only (a mode, a kind of item) stays where it is used, not in the roles; the app's own notes list those with the reason.
 
 ## Parts
 
@@ -142,6 +142,13 @@ Every part has these states, each visible without color: normal; hover; pressed;
 | `EmptyState` | an empty list or page | what is missing, how to fill it, and the actions that do |
 
 Parts pressed with the pointer react the same way: the pressed look appears at once and goes back with the `press` motion; hover fills fade in and out with the `hover` motion. Parts have no decorative motion.
+
+### Wording in parts
+
+- Button titles are a verb or a short verb phrase, with "…" when the action asks for more.
+- A placeholder describes the content of a field; it is not an instruction.
+- An error under a field says what to change.
+- A setting's description adds something its name does not say, in one short line. A longer explanation goes behind a `HelpButton`, except what a setting deletes, sends outside the app, costs or risks: a short note on that stays on screen.
 
 ### When to use the system's controls
 
@@ -202,9 +209,9 @@ A scrolling list stops at a row boundary (`n × Sizing.row`) and gets the same i
 
 ## Screens
 
-Two screens show how the parts make a whole window; the prototype app on the `swift-ui-prototype` branch has both.
+Two screens show how the parts make a whole page.
 
-- **Settings**: the categories where the sidebar is (`Sizing.sidebar`): a heading with a close button, a `SearchField`, then a `ListRow` per category. The chosen category fills the page panel on the page surface: its title in `title`, then `FormSection`s `section` apart, at most `formWidth` wide and centered, starting two `section`s from the top. Rows hold system controls (`Toggle` as a switch, `Picker`), text buttons, or an `InputField` `formField` wide whose error shows under it; a longer explanation goes behind a `HelpButton` after the row's name, a short one under it. Typing in the search field lists the matching rows of every category as `ListRow`s (the row's name, its section as the detail) grouped by category, and hides the categories without matches; choosing one, or Return in the field, opens its category, scrolls to the row and highlights it briefly (at once with Reduce Motion). With no match, an `EmptyState`. An irreversible action (clearing data) asks in a system alert whose default button (Return and Esc) is Cancel.
+- **Settings**: the categories where the sidebar is (`Sizing.sidebar`): a heading with a close button, a `SearchField`, then a `ListRow` per category. The chosen category fills the page panel on the page surface: its title in `title`, then `FormSection`s `section` apart, at most `formWidth` wide and centered, starting two `section`s from the top. Rows hold system controls (`Toggle` as a switch, `Picker`), text buttons, or an `InputField` `formField` wide whose error shows under it; a longer explanation goes behind a `HelpButton` after the row's name, a short one under it. Typing in the search field lists the matching rows of every category as `ListRow`s (the row's name, its section as the detail) grouped by category, and hides the categories without matches; choosing one, or Return in the field, opens its category, scrolls to the row and highlights it briefly (at once with Reduce Motion). With no match, an `EmptyState`. An irreversible action (clearing data) asks in a sheet whose default button (Return and Esc) is Cancel.
 - **New tab**: a large `SearchField` `searchWidth` wide, 18% of the way down (two `section`s at least); under it a grid of `Tile`s and the recently closed tabs as `ListRow`s under a `SectionHeader`. With text in the field, a `FloatingList` hangs from the field's bottom edge and grows down from it (the only glass on the page); the first row opens or searches for the text, Return opens the highlighted one. With no shortcuts and no closed tabs, an `EmptyState` with the action that adds one.
 
 ## Motion (`Motion`)
@@ -240,6 +247,6 @@ When a screen needs something these rules do not cover:
 
 ## Gallery
 
-`DesignGallery` shows every part in every state, in light and dark side by side, with glass over a light, a dark and a saturated background, and switches for Increase Contrast, Reduce Transparency and Reduce Motion. `GalleryWindowController.export(to:)` writes one image per page and setting (`<page>.png`, `<page>-contrast.png`, `<page>-opaque.png`) for regression checks; it captures a window kept behind the others.
+`DesignGallery` (in Noctis, launched with `NOCTIS_DEBUG_DESIGN=1`) shows every part in every state, in light and dark side by side, with glass over a light, a dark and a saturated background, and switches for Increase Contrast, Reduce Transparency and Reduce Motion. `GalleryWindowController.export(to:)` writes one image per page and setting (`<page>.png`, `<page>-contrast.png`, `<page>-opaque.png`) for regression checks; it captures a window kept behind the others.
 
 The same switches apply to a running screen with `NOCTIS_DEBUG_ACCESSIBILITY` (a comma-separated list of `contrast`, `opaque` and `still`; `accessibilityPreview`), for checking it without changing the system's settings.

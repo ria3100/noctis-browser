@@ -38,8 +38,9 @@ scripts/check.sh --fix        # also formats the code
 
 ## Swift screens
 
-- Rust owns state and decisions; Swift (`crates/shell-macos/swift/`) owns what is drawn and how it is handled, and sends typed actions back. The rules at the boundary are in docs/migration/ARCHITECTURE.md.
+- Rust owns state and decisions; Swift (`crates/shell-macos/swift/`) owns what is drawn and how it is handled, and sends typed actions back. The rules at the boundary are in docs/ARCHITECTURE.md.
 - The types between them are declared in `src/swift_ui/contract.rs`. Never edit `swift/UI/Generated/Contract.swift` by hand; `cargo test` writes it, and it is committed.
+- Screens are built from the parts and values in `swift/DesignSystem/` (its `DESIGN.md`); `NOCTIS_DEBUG_DESIGN=1` shows them all.
 - `build.rs` compiles the Swift modules with Xcode's `swiftc` (Swift 6, main-actor isolation by default), so Xcode is required.
 
 ## UI strings
@@ -67,5 +68,5 @@ scripts/check.sh --fix        # also formats the code
 
 `.claude/skills/` contains skills for this repository.
 
-- `noctis-ui`: for designing, changing or reviewing the AppKit UI (list of widget-building functions, dimensions, wording rules, description of the screen layout). When you change the UI, update its references as well.
+- `noctis-ui`: for designing, changing or reviewing the UI (where each screen is, how screens are built, dimensions, wording rules, how each part behaves). When you change the UI, update its references as well.
 - `rust-best-practices` / `rust-review`: for writing or reviewing Rust.

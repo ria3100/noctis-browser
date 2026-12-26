@@ -6,45 +6,40 @@
 
 - **Menus and shortcuts**: every action can be invoked from the menu bar, and frequent ones have shortcuts (`menu.rs`).
   Don't change the meaning of standard shortcuts.
-- **Input fields**: Enter commits, Esc cancels or closes. In find-in-page, Enter goes to the next match, ⇧Enter to the previous, and Esc closes.
-- **Focus movement**: Tab moves through controls in order. A custom view that takes key input returns `acceptsFirstResponder`
-  and makes its focused state visible.
+- **Input fields**: Return commits, Esc cancels or closes. In find-in-page, Return goes to the next match, ⇧Return to the previous, and Esc closes.
+- **Focus movement**: Tab moves through controls in order. A part that takes the focus shows the focus ring around its own shape.
+- **Focus on closing**: what opened from a menu or button gives the focus back to where it was (`window/focus_return.rs`).
 - **Terminal**: key input goes to libghostty (`terminal.rs`). For keys that overlap with browser shortcuts,
   decide which side receives them and keep it consistent.
 
 ## 2. VoiceOver
 
-- Standard controls are read automatically. Give custom controls a role and a name.
-
-| Purpose | objc2 (setters in `NSAccessibilityProtocols`) |
-|---|---|
-| Name | `setAccessibilityLabel` |
-| Role (button, row, etc.) | `setAccessibilityRole` |
-| Additional help | `setAccessibilityHelp` |
-| Include in / exclude from accessibility | `setAccessibilityElement` |
-
-- For image-only buttons, the description passed to `symbol_image` (second argument) is read as is. Don't add "button" (the role conveys it).
-- Custom lists (such as sidebar tabs) must convey, per row, a name (the tab title) and whether it is selected.
-- Exclude decorative images from accessibility.
+- Standard controls and the design system's parts are read as they are. Something drawn in a screen needs a label, a
+  role (a `Button`, or traits) and, for a choice, its selected state.
+- A view that handles presses itself (a gesture, or a hosting view that takes the mouse) needs an accessibility action
+  that does the same as a click: `.accessibilityAction`. Combining or ignoring children drops the ones they had.
+- A row with a menu offers Show Menu, and buttons that appear only under the pointer (a tab's close button) are named actions of the row.
+- Each row of a list conveys its name and whether it is selected. Don't put the role in the name.
+- Hide decorative images (`.accessibilityHidden(true)`). A fully transparent control leaves the accessibility tree, so show
+  controls revealed on hover whenever VoiceOver or Full Keyboard Access is on (`SettingsRow` does).
+- SwiftUI builds a hosting view's accessibility tree only once an assistive app asks for it, so check with one on.
 
 ## 3. Display settings
 
-Read them from `NSWorkspace::sharedWorkspace()`, and when they change, observe
-`NSWorkspaceAccessibilityDisplayOptionsDidChangeNotification` on the `NSWorkspace` notification center and update.
+| Setting | SwiftUI | Rust (`NSWorkspace`) | What to do |
+|---|---|---|---|
+| Reduce transparency | `accessibilityReduceTransparency` | `accessibilityDisplayShouldReduceTransparency` | glass and materials turn opaque by themselves; own translucent fills must too |
+| Reduce motion | `accessibilityReduceMotion` | `accessibilityDisplayShouldReduceMotion` | drop movement and scaling, or fade instead; the `Motion` roles and `ui::animation_duration` do this |
+| Increase contrast | `colorSchemeContrast` | `accessibilityDisplayShouldIncreaseContrast` | stronger separators and light fills; `Fill` and `ui::tokens::fill` do this |
+| Differentiate without color | `accessibilityDifferentiateWithoutColor` | `accessibilityDisplayShouldDifferentiateWithoutColor` | never convey state with color alone, whatever the setting |
 
-| Setting | Method | What to do |
-|---|---|---|
-| Reduce transparency | `accessibilityDisplayShouldReduceTransparency` | Make custom translucent fills opaque (standard controls and Glass handle this automatically; the `NSVisualEffectView` in `ui::chrome_backdrop` also becomes opaque automatically) |
-| Reduce motion | `accessibilityDisplayShouldReduceMotion` | Drop movement and scaling animations, or replace them with a short fade |
-| Increase contrast | `accessibilityDisplayShouldIncreaseContrast` | Darken faint separators and light fills |
-| Differentiate without color | `accessibilityDisplayShouldDifferentiateWithoutColor` | Don't convey state with color alone (add a symbol or text) |
+`NOCTIS_DEBUG_ACCESSIBILITY` (`contrast`, `opaque`, `still`) draws screens as with these settings on.
 
 ## 4. Motion
 
-- Use animation only to communicate a change of state. Durations are 0.15–0.25 s
-  (`SIDEBAR_ANIMATION_DURATION`, `TERMINAL_ANIMATION_DURATION`, `TAB_MOVE_ANIMATION_DURATION`).
-- When "Reduce motion" is on, movement animations become an instant switch or a fade.
-- Don't make the user wait for an animation to finish (accept the next action even mid-animation).
+- Use animation only to communicate a change of state, with the roles of `Motion` (0.15 or 0.25 s; `ui::tokens::motion` in Rust).
+- When "Reduce motion" is on, movement becomes an instant switch or a fade.
+- Don't make the user wait for an animation to finish: accept the next action even mid-animation, and turn back from where things are.
 
 ## HIG
 

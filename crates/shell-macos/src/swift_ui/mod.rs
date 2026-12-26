@@ -5,7 +5,7 @@
 //! Screens built in SwiftUI (`swift/UI`, module `NoctisUI`), shown inside the windows Rust owns.
 //! They are always used.
 //!
-//! Rules at the boundary (docs/migration/ARCHITECTURE.md):
+//! Rules at the boundary (docs/ARCHITECTURE.md):
 //!
 //! - Rust sends values. Calls into Swift go through [`defer_to_swift`], which runs them on a later
 //!   turn of the main run loop, when no `RefCell` borrow can still be held. The one synchronous
