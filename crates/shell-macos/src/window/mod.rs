@@ -438,6 +438,8 @@ pub(crate) struct Ivars {
     http_allowed: RefCell<Vec<String>>,
     /// Sheets currently shown (e.g. page dialogs), retained until closed.
     pub(crate) sheets: RefCell<Vec<std::rc::Rc<crate::sheet::Shown>>>,
+    /// The last tab closed while a sheet kept the window from closing.
+    close_after_sheet: Cell<bool>,
     terminal_panel: OnceCell<Retained<NSView>>,
     /// Terminal currently in the bottom panel.
     terminal_view: RefCell<Option<Retained<terminal::TerminalView>>>,
@@ -608,6 +610,20 @@ define_class!(
         #[unsafe(method(windowShouldClose:))]
         fn window_should_close(&self, _sender: &NSWindow) -> bool {
             self.private_downloads_may_close() && self.window_may_close()
+        }
+
+        #[unsafe(method(windowDidEndSheet:))]
+        fn window_did_end_sheet(&self, _notification: &NSNotification) {
+            if !self.ivars().close_after_sheet.get() {
+                return;
+            }
+            // A sheet queued behind this one is attached by the next turn.
+            let this = objc2::rc::Weak::from_retained(&self.retain());
+            crate::cocoa::after(0.0, move || {
+                if let Some(this) = this.load() {
+                    this.close_if_no_tabs();
+                }
+            });
         }
 
         #[unsafe(method(windowWillClose:))]
@@ -1294,7 +1310,7 @@ define_class!(
             match site_permissions::answer(Some(&saved), denied_by_default) {
                 Answer::Allow => done.call((objc2::runtime::Bool::YES,)),
                 Answer::Deny => done.call((objc2::runtime::Bool::NO,)),
-                Answer::Ask => self.present_notification_permission(origin, move |reply| {
+                Answer::Ask => self.present_notification_permission(web_view, origin, move |reply| {
                     let allowed = reply.decide(|allowed| {
                         notifications::set_permission(&profile, &key, allowed);
                     });
@@ -2696,6 +2712,7 @@ impl WindowController {
         crate::swipe::notify(web_view, &crate::swipe::Event::Closed);
         security::forget(web_view);
         self.cancel_held_dialogs(web_view);
+        crate::prompts::withdraw_page_sheets(web_view);
         crate::prompts::forget_page_dialogs(web_view);
         crate::https_only::forget(web_view);
         crate::notifications::forget_page(web_view);
@@ -2734,7 +2751,7 @@ impl WindowController {
                 Answer::Allow => done(true),
                 Answer::Deny => done(false),
                 Answer::Ask => {
-                    self.present_permission(origin, what, false, move |reply| {
+                    self.present_permission(web_view, origin, what, false, move |reply| {
                         done(reply.confirmed);
                     });
                 }
@@ -2758,7 +2775,7 @@ impl WindowController {
             Answer::Ask => {}
         }
         let permissions = permissions.to_vec();
-        self.present_permission(origin, what, true, move |reply| {
+        self.present_permission(web_view, origin, what, true, move |reply| {
             done(reply.decide(|granted| {
                 for permission in &permissions {
                     site_permissions::set(&profile, *permission, &key, granted);

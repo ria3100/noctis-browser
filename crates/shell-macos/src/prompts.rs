@@ -24,7 +24,7 @@ use objc2_foundation::{
 };
 use objc2_web_kit::{WKFrameInfo, WKOpenPanelParameters, WKSecurityOrigin, WKWebView};
 
-use crate::sheet::{Confirmation, Kind, Reply};
+use crate::sheet::{Confirmation, Kind, Reply, Shown};
 use crate::window::WindowController;
 
 /// From this dialog of a page on, its sheet offers to stop the page's dialogs.
@@ -113,7 +113,7 @@ pub(crate) struct OpenDialog {
     web_view: Weak<WKWebView>,
     dialog: RefCell<Option<PageDialog>>,
     /// The sheet showing the dialog, once presented.
-    sheet: RefCell<Option<Rc<crate::sheet::Shown>>>,
+    sheet: RefCell<Option<Rc<Shown>>>,
 }
 
 /// The dialogs a page has shown since it was committed.
@@ -127,12 +127,41 @@ struct PageDialogs {
 thread_local! {
     static OPEN_DIALOGS: RefCell<Vec<Rc<OpenDialog>>> = const { RefCell::new(Vec::new()) };
     static LAST_DIALOG_ID: Cell<u64> = const { Cell::new(0) };
+    /// Sheets asking for a page, by web view address.
+    static PAGE_SHEETS: RefCell<Vec<(usize, std::rc::Weak<Shown>)>> = const { RefCell::new(Vec::new()) };
     /// By web view address.
     static PAGE_DIALOGS: RefCell<HashMap<usize, PageDialogs>> = RefCell::new(HashMap::new());
 }
 
 fn page_key(web_view: &WKWebView) -> usize {
     std::ptr::from_ref(web_view) as usize
+}
+
+/// Remembers that `sheet` asks for the page in `web_view`.
+fn keep_page_sheet(web_view: &WKWebView, sheet: Option<&Rc<Shown>>) {
+    let Some(sheet) = sheet else {
+        return;
+    };
+    PAGE_SHEETS.with(|all| {
+        let mut all = all.borrow_mut();
+        all.retain(|(_, kept)| kept.strong_count() > 0);
+        all.push((page_key(web_view), Rc::downgrade(sheet)));
+    });
+}
+
+/// Cancels the sheets still asking for the page in `web_view`, whose tab is closing.
+pub(crate) fn withdraw_page_sheets(web_view: &WKWebView) {
+    let key = page_key(web_view);
+    let sheets: Vec<Rc<Shown>> = PAGE_SHEETS.with(|all| {
+        all.borrow()
+            .iter()
+            .filter(|(page, _)| *page == key)
+            .filter_map(|(_, sheet)| sheet.upgrade())
+            .collect()
+    });
+    for sheet in sheets {
+        sheet.withdraw();
+    }
 }
 
 /// A new page in `web_view`, or the web view is closing: its dialogs count from zero again.
@@ -398,7 +427,11 @@ impl WindowController {
         for held in ready {
             match held {
                 HeldDialog::Page(open) => self.present_page_dialog(&open),
-                HeldDialog::Login(login) => self.present_login(&login.challenge, login.done),
+                HeldDialog::Login(login) => {
+                    if let Some(web_view) = login.web_view.load() {
+                        self.present_login(&web_view, &login.challenge, login.done);
+                    }
+                }
             }
         }
     }
@@ -439,6 +472,9 @@ impl WindowController {
             let text = reply.text().map(ns);
             answered.answer(ok, text, SheetAction::Leave);
         });
+        if let Some(web_view) = open.web_view.load() {
+            keep_page_sheet(&web_view, sheet.as_ref());
+        }
         // Closed already when there is no window to show it on.
         if !open.is_answered() {
             *open.sheet.borrow_mut() = sheet;
@@ -483,7 +519,7 @@ impl WindowController {
         done: RcBlock<dyn Fn(NSURLSessionAuthChallengeDisposition, *mut NSURLCredential)>,
     ) {
         if self.shows_web_view(web_view) {
-            self.present_login(challenge, done);
+            self.present_login(web_view, challenge, done);
         } else {
             self.ivars()
                 .held_dialogs
@@ -498,6 +534,7 @@ impl WindowController {
 
     fn present_login(
         &self,
+        web_view: &WKWebView,
         challenge: &NSURLAuthenticationChallenge,
         done: RcBlock<dyn Fn(NSURLSessionAuthChallengeDisposition, *mut NSURLCredential)>,
     ) {
@@ -549,7 +586,7 @@ impl WindowController {
             message.push_str("\n\n");
             message.push_str(&tr!("privacy-login-server-text", text = realm));
         }
-        self.confirm(&login_confirmation(&host, message, user), move |reply| {
+        let sheet = self.confirm(&login_confirmation(&host, message, user), move |reply| {
             if let [user, password] = reply.texts.as_slice() {
                 let credential = NSURLCredential::credentialWithUser_password_persistence(
                     &ns(user),
@@ -564,11 +601,13 @@ impl WindowController {
                 login_cancelled(&done);
             }
         });
+        keep_page_sheet(web_view, sheet.as_ref());
     }
 
     /// Asks permission for camera, microphone, location, etc. Always calls `done` once.
     pub(crate) fn present_permission(
         &self,
+        web_view: &WKWebView,
         origin: &WKSecurityOrigin,
         what: &str,
         remembered: bool,
@@ -577,24 +616,27 @@ impl WindowController {
         let origin = forwarding_target(origin, objc2::sel!(host));
         // SAFETY: `forwarding_target` returned the real WKSecurityOrigin that responds to `host`.
         let host = unsafe { origin.host() }.to_string();
-        self.confirm(
+        let sheet = self.confirm(
             &permission_confirmation(&host, what, remembered),
             move |reply| done(&reply),
         );
+        keep_page_sheet(web_view, sheet.as_ref());
     }
 
     /// Sheet for a page's notification permission request; calls `done` once.
     pub(crate) fn present_notification_permission(
         &self,
+        web_view: &WKWebView,
         origin: &WKSecurityOrigin,
         done: impl Fn(&Reply) + 'static,
     ) {
         let origin = forwarding_target(origin, objc2::sel!(host));
         // SAFETY: `forwarding_target` returned the real WKSecurityOrigin that responds to `host`.
         let host = unsafe { origin.host() }.to_string();
-        self.confirm(&notification_confirmation(&host), move |reply| {
+        let sheet = self.confirm(&notification_confirmation(&host), move |reply| {
             done(&reply);
         });
+        keep_page_sheet(web_view, sheet.as_ref());
     }
 }
 
