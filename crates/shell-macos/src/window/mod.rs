@@ -770,7 +770,7 @@ define_class!(
         ) {
             crate::page_url::did_fail(web_view, navigation);
             self.page_url_settled(web_view);
-            tabs::restore_background(web_view);
+            crate::page_backdrop::notify(web_view, crate::page_backdrop::Event::Stopped);
             if let Some(navigation) = crate::https_only::show_failure(web_view, error) {
                 self.remember_error_page(Some(navigation));
             } else {
@@ -785,7 +785,7 @@ define_class!(
             _navigation: Option<&WKNavigation>,
             error: &NSError,
         ) {
-            tabs::restore_background(web_view);
+            crate::page_backdrop::notify(web_view, crate::page_backdrop::Event::Stopped);
             self.show_error_page(web_view, error);
         }
 
@@ -989,6 +989,7 @@ define_class!(
             self.cancel_held_dialogs(web_view);
             crate::prompts::forget_page_dialogs(web_view);
             crate::page_url::did_commit(web_view);
+            crate::page_backdrop::notify(web_view, crate::page_backdrop::Event::Committed);
             self.find_page_changed(web_view);
             crate::agent::page_committed(web_view);
             self.forget_restoring_on_commit(web_view, navigation);
@@ -1017,12 +1018,13 @@ define_class!(
         ) {
             security::navigation_changed(web_view, navigation);
             self.cancel_held_dialogs(web_view);
+            crate::page_backdrop::notify(web_view, crate::page_backdrop::Event::LoadStarted);
         }
 
         #[unsafe(method(webView:didFinishNavigation:))]
         fn did_finish_navigation(&self, web_view: &WKWebView, navigation: Option<&WKNavigation>) {
             crate::swipe::notify(web_view, &crate::swipe::Event::Finished);
-            tabs::restore_background(web_view);
+            crate::page_backdrop::notify(web_view, crate::page_backdrop::Event::Finished);
             if let Some(tab) = self.tab_of(web_view) {
                 self.continue_translation(tab);
                 self.check_page_language(tab);
@@ -1203,6 +1205,14 @@ define_class!(
                     self.page_url_changed_for_translation(tab, &web_view);
                     self.page_url_changed_for_language(tab, &web_view);
                 }
+                if changed == WKWebExtensionTabChangedProperties::Loading {
+                    let event = if web_view.is_loading() {
+                        crate::page_backdrop::Event::Loading
+                    } else {
+                        crate::page_backdrop::Event::Stopped
+                    };
+                    crate::page_backdrop::notify(&web_view, event);
+                }
                 if changed != WKWebExtensionTabChangedProperties::None {
                     self.notify_extension_tab_changed(&web_view, changed);
                 }
@@ -1368,7 +1378,9 @@ define_class!(
 
         #[unsafe(method(_webView:renderingProgressDidChange:))]
         fn rendering_progress_did_change(&self, web_view: &WKWebView, events: usize) {
-            tabs::restore_background(web_view);
+            if events & crate::swipe::FIRST_VISUAL_LAYOUT != 0 {
+                crate::page_backdrop::notify(web_view, crate::page_backdrop::Event::Drew);
+            }
             if let Some(event) = crate::swipe::Event::rendering_progress(events) {
                 crate::swipe::notify(web_view, &event);
             }

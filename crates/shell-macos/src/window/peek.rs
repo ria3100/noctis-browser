@@ -211,6 +211,7 @@ define_class!(
         #[unsafe(method(webView:didCommitNavigation:))]
         fn did_commit_navigation(&self, web_view: &WKWebView, _navigation: Option<&WKNavigation>) {
             crate::page_url::did_commit(web_view);
+            crate::page_backdrop::notify(web_view, crate::page_backdrop::Event::Committed);
             refresh_title(web_view);
             crate::swipe::notify(web_view, &crate::swipe::Event::Committed);
         }
@@ -223,12 +224,33 @@ define_class!(
             _error: &NSError,
         ) {
             crate::page_url::did_fail(web_view, navigation);
+            crate::page_backdrop::notify(web_view, crate::page_backdrop::Event::Stopped);
             refresh_title(web_view);
+        }
+
+        #[unsafe(method(webView:didFailNavigation:withError:))]
+        fn did_fail_navigation(
+            &self,
+            web_view: &WKWebView,
+            _navigation: Option<&WKNavigation>,
+            _error: &NSError,
+        ) {
+            crate::page_backdrop::notify(web_view, crate::page_backdrop::Event::Stopped);
+        }
+
+        #[unsafe(method(webView:didStartProvisionalNavigation:))]
+        fn did_start_provisional_navigation(
+            &self,
+            web_view: &WKWebView,
+            _navigation: Option<&WKNavigation>,
+        ) {
+            crate::page_backdrop::notify(web_view, crate::page_backdrop::Event::LoadStarted);
         }
 
         #[unsafe(method(webView:didFinishNavigation:))]
         fn did_finish_navigation(&self, web_view: &WKWebView, _navigation: Option<&WKNavigation>) {
             crate::swipe::notify(web_view, &crate::swipe::Event::Finished);
+            crate::page_backdrop::notify(web_view, crate::page_backdrop::Event::Finished);
         }
     }
 
@@ -247,6 +269,9 @@ define_class!(
 
         #[unsafe(method(_webView:renderingProgressDidChange:))]
         fn rendering_progress_did_change(&self, web_view: &WKWebView, events: usize) {
+            if events & crate::swipe::FIRST_VISUAL_LAYOUT != 0 {
+                crate::page_backdrop::notify(web_view, crate::page_backdrop::Event::Drew);
+            }
             if let Some(event) = crate::swipe::Event::rendering_progress(events) {
                 crate::swipe::notify(web_view, &event);
             }
@@ -452,7 +477,7 @@ impl WindowController {
         };
         // SAFETY: Enables two-finger swipe navigation; no preconditions.
         unsafe { web_view.setAllowsBackForwardNavigationGestures(true) };
-        crate::swipe::observe_rendering_progress(&web_view, 0);
+        crate::swipe::observe_rendering_progress(&web_view);
         let delegate = PeekDelegate::new(mtm);
         // SAFETY: `Peek` keeps the delegate for as long as the web view is shown.
         unsafe {
@@ -465,6 +490,7 @@ impl WindowController {
             content.addSubview(&card);
         }
         root.addSubview_positioned_relativeTo(&overlay, NSWindowOrderingMode::Above, None);
+        crate::page_backdrop::notify(&web_view, crate::page_backdrop::Event::Created);
         title.setStringValue(&NSString::from_str(&crate::ui::display_text(&display_url(
             url,
         ))));

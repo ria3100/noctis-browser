@@ -347,7 +347,7 @@ impl WindowController {
             let blank = crate::page_url::committed(&web_view)
                 .is_some_and(|url| crate::page_url::is_blank(&url));
             if blank && web_view.is_loading() {
-                super::tabs::hide_background_until_drawn(&web_view);
+                crate::page_backdrop::notify(&web_view, crate::page_backdrop::Event::Emptied);
             }
         }
     }

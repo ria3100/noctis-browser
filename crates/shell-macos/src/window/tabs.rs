@@ -8,9 +8,9 @@ use crate::cocoa::WebViewExt;
 use noctis_core::tab_layout::{self, Placement};
 use noctis_core::tabs::Neighbor;
 use objc2::rc::Retained;
-use objc2::runtime::{NSObjectProtocol, ProtocolObject};
-use objc2::{ClassType, DefinedClass, MainThreadOnly};
-use objc2_app_kit::{NSAppearanceCustomization, NSAutoresizingMaskOptions, NSView};
+use objc2::runtime::ProtocolObject;
+use objc2::{DefinedClass, MainThreadOnly};
+use objc2_app_kit::{NSAutoresizingMaskOptions, NSView};
 use objc2_foundation::{
     NSData, NSError, NSKeyValueObservingOptions, NSObjectNSKeyValueObserverRegistration, NSString,
     NSURLRequest,
@@ -21,7 +21,6 @@ use url::Url;
 
 use crate::app::save_all_sessions;
 use crate::space::{DataScope, ProfileId, Scope, SpaceId, data_scope};
-use crate::ui::tokens::radius;
 use crate::webkit::{private_configuration, show_error_page, space_configuration, tab_label};
 use crate::window::page_web_view::PageWebView;
 use crate::window::{OBSERVED_KEYS, Tab, TabId, WindowController};
@@ -479,7 +478,7 @@ impl WindowController {
             web_view.setNavigationDelegate(Some(ProtocolObject::from_ref(self)));
             web_view.setUIDelegate(Some(ProtocolObject::from_ref(self)));
             web_view.setAllowsBackForwardNavigationGestures(true);
-            crate::swipe::observe_rendering_progress(&web_view, 0);
+            crate::swipe::observe_rendering_progress(&web_view);
             web_view.setAllowsMagnification(true);
             // Allow inspection via showWebInspector and remote Web Inspector.
             web_view.setInspectable(true);
@@ -505,6 +504,7 @@ impl WindowController {
         crate::webkit::set_inspector_attachment_view(&web_view, &slot);
         host.addSubview(&web_view);
         container.addSubview(&host);
+        crate::page_backdrop::notify(&web_view, crate::page_backdrop::Event::Created);
 
         let id = TabId::allocate();
         let pinned = pending.as_ref().is_some_and(|p| p.pinned);
@@ -710,7 +710,7 @@ impl WindowController {
                 Some((t.web_view.clone(), pending))
             });
         if let Some((web_view, pending)) = pending {
-            hide_background_until_drawn(&web_view);
+            crate::page_backdrop::notify(&web_view, crate::page_backdrop::Event::Emptied);
             match &pending.state {
                 Some(state) => {
                     crate::page_url::restoring(&web_view, &pending.url);
@@ -1016,67 +1016,6 @@ impl WindowController {
         let url = crate::https_only::display_url(web_view.url()?.absoluteString()?.to_string());
         let title = web_view.page_title().map_or_default(|t| t.to_string());
         Some((url, title))
-    }
-}
-
-/// `_WKRenderingProgressEventFirstVisuallyNonEmptyLayout`.
-const FIRST_VISUAL_LAYOUT: usize = 1 << 1;
-
-fn set_draws_background(web_view: &WKWebView, draws: bool) {
-    // SAFETY: Sets the drawsBackground key, which WKWebView accepts, to an NSNumber.
-    unsafe {
-        let _: () = objc2::msg_send![web_view, setValue: &*objc2_foundation::NSNumber::new_bool(draws), forKey: &*objc2_foundation::NSString::from_str("drawsBackground")];
-    }
-}
-
-/// A tab loading its saved page (restored at launch, woken from sleep) or leaving the new tab page
-/// shows that page's backdrop instead of a white page until its page draws something, in the
-/// dark appearance.
-pub(super) fn hide_background_until_drawn(web_view: &WKWebView) {
-    // SAFETY: Only reads the parent view.
-    let Some(host) = (unsafe { web_view.superview() }) else {
-        return;
-    };
-    if !crate::ui::is_dark(&web_view.effectiveAppearance()) {
-        return;
-    }
-    let backdrop = crate::ui::chrome_backdrop(web_view.mtm());
-    crate::ui::round_corners(&backdrop, radius::PANEL);
-    let active = web_view
-        .window()
-        .is_some_and(|w| w.isKeyWindow() || w.isMainWindow());
-    crate::ui::set_new_tab_page_backdrop_active(&backdrop, active);
-    backdrop.setFrame(host.bounds());
-    backdrop.setAutoresizingMask(
-        NSAutoresizingMaskOptions::ViewWidthSizable | NSAutoresizingMaskOptions::ViewHeightSizable,
-    );
-    host.addSubview_positioned_relativeTo(
-        &backdrop,
-        objc2_app_kit::NSWindowOrderingMode::Below,
-        Some(web_view),
-    );
-    set_draws_background(web_view, false);
-    crate::swipe::observe_rendering_progress(web_view, FIRST_VISUAL_LAYOUT);
-}
-
-/// Undoes `hide_background_until_drawn` once the page has drawn, finished or failed.
-pub(crate) fn restore_background(web_view: &WKWebView) {
-    // SAFETY: Reads the drawsBackground key, which WKWebView answers with an NSNumber.
-    let draws: Option<Retained<objc2_foundation::NSNumber>> = unsafe {
-        objc2::msg_send![web_view, valueForKey: &*objc2_foundation::NSString::from_str("drawsBackground")]
-    };
-    if draws.is_none_or(|d| d.as_bool()) {
-        return;
-    }
-    set_draws_background(web_view, true);
-    crate::swipe::observe_rendering_progress(web_view, 0);
-    // SAFETY: Only reads the parent view.
-    if let Some(host) = unsafe { web_view.superview() } {
-        for view in host.subviews() {
-            if view.isKindOfClass(objc2_app_kit::NSVisualEffectView::class()) {
-                view.removeFromSuperview();
-            }
-        }
     }
 }
 

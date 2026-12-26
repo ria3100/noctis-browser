@@ -40,6 +40,11 @@ pub(crate) const TRANSLATION_COLLECT: &str = expression!("translation-collect.js
 pub(crate) const TRANSLATION_BILINGUAL: &str = expression!("translation-bilingual.js");
 /// Evaluates to a short sample of the page's text, for telling its language.
 pub(crate) const PAGE_TEXT_SAMPLE: &str = expression!("page-text-sample.js");
+/// Evaluates to whether the page shows nothing yet.
+pub(crate) const PAGE_IS_BLANK: &str = expression!("page-is-blank.js");
+/// The body of an async function that returns once the page shows something.
+pub(crate) const WAIT_UNTIL_PAGE_FILLED: &str =
+    concat!("return ", expression!("page-filled.js"), ";");
 /// The downloads page (`noctis://downloads`); installs `window.__noctisDownloads`.
 pub(crate) const DOWNLOADS_PAGE: &str = include_str!("../js/dist/downloads-page.js");
 

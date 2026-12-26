@@ -15,6 +15,8 @@ use objc2::{msg_send, sel};
 use objc2_foundation::{NSArray, NSObjectProtocol, NSString};
 use objc2_web_kit::{WKBackForwardListItem, WKWebView};
 
+/// `_WKRenderingProgressEventFirstVisuallyNonEmptyLayout`.
+pub(crate) const FIRST_VISUAL_LAYOUT: usize = 1 << 1;
 /// `_WKRenderingProgressEventFirstMeaningfulPaint`.
 pub(crate) const FIRST_MEANINGFUL_PAINT: usize = 1 << 8;
 
@@ -67,15 +69,15 @@ pub(crate) fn forget_pages() {
     snapshots::forget_all();
 }
 
-/// Has WebKit report `events` and the first meaningful paint to the navigation delegate.
-pub(crate) fn observe_rendering_progress(web_view: &WKWebView, events: usize) {
+/// Has WebKit report the first layout and the first meaningful paint to the navigation delegate.
+pub(crate) fn observe_rendering_progress(web_view: &WKWebView) {
     if web_view.respondsToSelector(sel!(_setObservedRenderingProgressEvents:)) {
         // SAFETY: Private WKWebView setter taking `_WKRenderingProgressEvents` (NSUInteger);
         // checked with respondsToSelector.
         unsafe {
             let _: () = msg_send![
                 web_view,
-                _setObservedRenderingProgressEvents: events | FIRST_MEANINGFUL_PAINT
+                _setObservedRenderingProgressEvents: FIRST_VISUAL_LAYOUT | FIRST_MEANINGFUL_PAINT
             ];
         }
     }

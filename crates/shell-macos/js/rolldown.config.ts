@@ -21,6 +21,8 @@ const valued = [
   "translation-bilingual",
   "picture-in-picture",
   "page-text-sample",
+  "page-is-blank",
+  "page-filled",
 ];
 
 const build = (name: string, valuedEntry: boolean): RolldownOptions => ({

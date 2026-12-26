@@ -8,7 +8,9 @@
 //! purge; once purged, a swipe to that page shows only its background color. Right after the
 //! current back/forward item changes, a copy of the previous item's image is taken, reduced and
 //! compressed off the main thread, and kept in memory (never on disk). When a swipe shows no
-//! image, the kept one goes into WebKit's snapshot layer before the first frame is drawn.
+//! image, the kept one goes into WebKit's snapshot layer before the first frame is drawn. With no
+//! kept image either (such as right after launch), the layer would be white, or the background
+//! color of the page; in the dark appearance it gets the color of the new tab page's backdrop.
 
 use std::cell::RefCell;
 use std::collections::VecDeque;
@@ -19,7 +21,7 @@ use dispatch2::{DispatchQoS, DispatchQueue, GlobalQueueIdentifier};
 use objc2::rc::{Retained, Weak};
 use objc2::runtime::AnyObject;
 use objc2::{msg_send, sel};
-use objc2_app_kit::NSUserInterfaceLayoutDirection;
+use objc2_app_kit::{NSAppearanceCustomization, NSUserInterfaceLayoutDirection};
 use objc2_core_foundation::{
     CFBoolean, CFData, CFDictionary, CFMutableData, CFNumber, CFRetained, CFRunLoop,
     CFRunLoopActivity, CFRunLoopObserver, CFString, CFType, CGPoint, CGRect, CGSize,
@@ -315,7 +317,7 @@ fn fill_before_drawing(web_view: &WKWebView) {
             .owner(web_view)
             .is_some_and(|owner| state.store.entries.iter().any(|e| e.owner == owner))
     });
-    if !has_images {
+    if !has_images && !is_dark(web_view) {
         return;
     }
     let web_view = Weak::new(web_view);
@@ -355,8 +357,35 @@ fn fill(web_view: &WKWebView) {
     if contents.is_some() {
         return;
     }
-    let Some(item) = swipe_direction(web_view, &root).and_then(|f| target_item(web_view, f)) else {
+    if !fill_with_kept_image(web_view, &root, &layer) && is_dark(web_view) {
+        fill_with_backdrop(web_view, &root);
+    }
+}
+
+fn is_dark(web_view: &WKWebView) -> bool {
+    crate::ui::is_dark(&web_view.effectiveAppearance())
+}
+
+/// Colors the layer behind WebKit's snapshot layer.
+fn fill_with_backdrop(web_view: &WKWebView, root: &AnyObject) {
+    let Some(layer) = find_layer(root, ROOT_LAYER_NAME, LAYER_DEPTH) else {
         return;
+    };
+    let color = RcBlock::new(move || {
+        let color = crate::ui::tokens::color::window().CGColor();
+        // SAFETY: CALayer's `backgroundColor` takes a CGColor; the layer's delegate disables
+        // implicit animations.
+        let _: () = unsafe { msg_send![&*layer, setBackgroundColor: &*color] };
+    });
+    web_view
+        .effectiveAppearance()
+        .performAsCurrentDrawingAppearance(&color);
+}
+
+/// Whether there was a kept image.
+fn fill_with_kept_image(web_view: &WKWebView, root: &AnyObject, layer: &AnyObject) -> bool {
+    let Some(item) = swipe_direction(web_view, root).and_then(|f| target_item(web_view, f)) else {
+        return false;
     };
     let image = STATE.with_borrow_mut(|state| {
         state
@@ -365,12 +394,12 @@ fn fill(web_view: &WKWebView) {
             .and_then(decompress)
     });
     let Some(image) = image else {
-        return;
+        return false;
     };
     // SAFETY: CALayer's `bounds` is a CGRect.
-    let bounds: NSRect = unsafe { msg_send![&*layer, bounds] };
+    let bounds: NSRect = unsafe { msg_send![layer, bounds] };
     if bounds.size.width <= 0.0 {
-        return;
+        return false;
     }
     // WebKit's gravity keeps the top left corner; the scale fits the image to the width.
     let scale = to_f64(CGImage::width(Some(&image))) / bounds.size.width;
@@ -380,9 +409,10 @@ fn fill(web_view: &WKWebView) {
     // SAFETY: CALayer's `contentsScale` is a CGFloat and `contents` takes a CGImage; the layer's
     // delegate disables implicit animations.
     unsafe {
-        let _: () = msg_send![&*layer, setContentsScale: scale];
-        let _: () = msg_send![&*layer, setContents: contents];
+        let _: () = msg_send![layer, setContentsScale: scale];
+        let _: () = msg_send![layer, setContents: contents];
     }
+    true
 }
 
 /// Whether the swipe goes forward (`Some(true)`) or back, from the order WebKit gave its layers.

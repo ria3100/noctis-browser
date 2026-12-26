@@ -200,6 +200,7 @@ impl WindowController {
             .iter()
             .any(|t| t.id == id && t.agent_operated);
         if shown || agent {
+            crate::page_backdrop::notify(web_view, crate::page_backdrop::Event::Emptied);
             web_view.reload_page();
         } else {
             self.unload_tab(id);
