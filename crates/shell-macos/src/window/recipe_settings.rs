@@ -483,6 +483,7 @@ mod tests {
         assert!(fields.iter().all(|f| f.required && f.titled));
         assert!(!fields[0].multiline && fields[1].multiline);
         let reply = crate::sheet::Reply {
+            answered: true,
             confirmed: true,
             texts: vec!["n".into(), "p".into()],
             choices: vec![0, 1, 2, 3, 4, 5],

@@ -1294,8 +1294,10 @@ define_class!(
             match site_permissions::answer(Some(&saved), denied_by_default) {
                 Answer::Allow => done.call((objc2::runtime::Bool::YES,)),
                 Answer::Deny => done.call((objc2::runtime::Bool::NO,)),
-                Answer::Ask => self.present_notification_permission(origin, move |allowed| {
-                    notifications::set_permission(&profile, &key, allowed);
+                Answer::Ask => self.present_notification_permission(origin, move |reply| {
+                    let allowed = reply.decide(|allowed| {
+                        notifications::set_permission(&profile, &key, allowed);
+                    });
                     done.call((objc2::runtime::Bool::new(allowed),));
                 }),
             }
@@ -2701,8 +2703,8 @@ impl WindowController {
 
 impl WindowController {
     /// Camera, microphone and location permission: uses the space's stored decision, otherwise
-    /// asks and stores it. Multiple `permissions` (camera + mic) are granted only if all are
-    /// allowed. Private windows ask every time and store nothing.
+    /// asks and stores the user's answer. Multiple `permissions` (camera + mic) are granted only
+    /// if all are allowed. Private windows ask every time and store nothing.
     fn ask_site_permission(
         &self,
         web_view: &WKWebView,
@@ -2726,7 +2728,11 @@ impl WindowController {
             match site_permissions::answer(None, denied_by_default) {
                 Answer::Allow => done(true),
                 Answer::Deny => done(false),
-                Answer::Ask => self.present_permission(origin, what, false, done),
+                Answer::Ask => {
+                    self.present_permission(origin, what, false, move |reply| {
+                        done(reply.confirmed);
+                    });
+                }
             }
             return;
         };
@@ -2747,11 +2753,12 @@ impl WindowController {
             Answer::Ask => {}
         }
         let permissions = permissions.to_vec();
-        self.present_permission(origin, what, true, move |granted| {
-            for permission in &permissions {
-                site_permissions::set(&profile, *permission, &key, granted);
-            }
-            done(granted);
+        self.present_permission(origin, what, true, move |reply| {
+            done(reply.decide(|granted| {
+                for permission in &permissions {
+                    site_permissions::set(&profile, *permission, &key, granted);
+                }
+            }));
         });
     }
 }

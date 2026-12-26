@@ -250,8 +250,15 @@ fn check_changes(window: &RefCell<Option<Retained<NSWindow>>>, live: &Live, acti
 }
 
 /// How a confirmation was answered.
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "each flag is a separate thing the user did with the sheet"
+)]
 #[derive(Clone, Debug, PartialEq, Eq, Default)]
 pub(crate) struct Reply {
+    /// The user answered with a button or a key. False when the sheet closed without that: it
+    /// could not be shown, was withdrawn, or its window or the app closed.
+    pub(crate) answered: bool,
     pub(crate) confirmed: bool,
     /// The third button was pressed.
     pub(crate) alternate: bool,
@@ -274,6 +281,7 @@ impl Reply {
 
 impl Reply {
     const CANCELLED: Self = Self {
+        answered: false,
         confirmed: false,
         alternate: false,
         checked: false,
@@ -283,11 +291,21 @@ impl Reply {
         values: Vec::new(),
     };
 
+    /// Whether the sheet was confirmed, after handing the user's decision to `save`. Nothing is
+    /// saved for a sheet closed without an answer.
+    pub(crate) fn decide(&self, save: impl FnOnce(bool)) -> bool {
+        if self.answered {
+            save(self.confirmed);
+        }
+        self.confirmed
+    }
+
     /// Reads `answer` to a sheet whose form is `items`.
     fn from_answer(answer: Option<Answered>, items: &[Item]) -> Self {
         answer.map_or(Self::CANCELLED, |answer| {
             let confirmed = answer.choice & !CHECKED == CONFIRM;
             let mut reply = Self {
+                answered: true,
                 confirmed,
                 alternate: answer.choice & !CHECKED == ALTERNATE,
                 checked: answer.choice & CHECKED != 0,
@@ -892,6 +910,22 @@ mod tests {
             live: None,
             icon: None,
         }
+    }
+
+    #[test]
+    fn only_an_answer_of_the_user_is_saved() {
+        let decide = |choice: Option<u32>| {
+            let answer = choice.map(|choice| crate::swift_ui::Answered {
+                choice,
+                values: Vec::new(),
+            });
+            let mut saved = None;
+            let allowed = Reply::from_answer(answer, &[]).decide(|granted| saved = Some(granted));
+            (allowed, saved)
+        };
+        assert_eq!(decide(Some(CONFIRM)), (true, Some(true)));
+        assert_eq!(decide(Some(CANCEL)), (false, Some(false)));
+        assert_eq!(decide(None), (false, None));
     }
 
     #[test]
