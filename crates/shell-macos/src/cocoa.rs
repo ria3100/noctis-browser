@@ -10,7 +10,7 @@ use objc2::runtime::{AnyObject, Sel};
 use objc2::{MainThreadMarker, MainThreadOnly};
 use objc2_app_kit::{
     NSButton, NSControl, NSEventModifierFlags, NSMenuItem, NSPasteboardType,
-    NSPasteboardTypeString, NSPopUpButton, NSTextField, NSToolbarItem, NSWindow,
+    NSPasteboardTypeString, NSTextField, NSToolbarItem, NSWindow,
 };
 use objc2_foundation::{
     NSError, NSHTTPCookieAcceptPolicy, NSOperationQueue, NSString, NSURL, NSURLRequest,
@@ -75,14 +75,6 @@ pub(crate) fn menu_item(
             action,
             &NSString::from_str(key),
         )
-    }
-}
-
-/// Appends an item to a pop-up button. Unlike `addItemWithTitle:`, an item with the same title
-/// is kept, so item indices stay in step with the list they were built from.
-pub(crate) fn add_popup_item(popup: &NSPopUpButton, title: &str) {
-    if let Some(menu) = popup.menu() {
-        menu.addItem(&menu_item(popup.mtm(), title, None, ""));
     }
 }
 

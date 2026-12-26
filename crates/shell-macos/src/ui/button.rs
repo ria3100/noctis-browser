@@ -3,9 +3,9 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 //! Text buttons drawn by the app: primary (the text color filled, with the title in the page
-//! color; one per screen), normal (the hover fill) and destructive (the hover fill with the
-//! title in the danger color). They stay `NSButton`s, so key equivalents, keyboard focus,
-//! VoiceOver and the enabled state work as usual; only the drawing is the app's.
+//! color; one per screen) and normal (the hover fill). They stay `NSButton`s, so key
+//! equivalents, keyboard focus, VoiceOver and the enabled state work as usual; only the drawing
+//! is the app's.
 
 use std::cell::Cell;
 
@@ -31,13 +31,12 @@ const LARGE_HEIGHT: f64 = 32.0;
 /// disabled one.
 const PRIMARY_HOVER_ALPHA: f64 = 0.88;
 const PRESSED_ALPHA: f64 = 0.75;
-pub(crate) const DISABLED_ALPHA: f64 = 0.4;
+const DISABLED_ALPHA: f64 = 0.4;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub(crate) enum Kind {
     Primary,
     Normal,
-    Destructive,
 }
 
 pub(crate) struct State {
@@ -74,22 +73,6 @@ define_class!(
             self.addTrackingArea(&area);
             // SAFETY: Calls NSView's implementation of the same method.
             let () = unsafe { msg_send![super(self), updateTrackingAreas] };
-        }
-
-        #[unsafe(method(becomeFirstResponder))]
-        fn become_first_responder(&self) -> bool {
-            // SAFETY: Calls NSResponder's implementation of the same method.
-            let became: bool = unsafe { msg_send![super(self), becomeFirstResponder] };
-            super::reveal::focus_changed(self, became);
-            became
-        }
-
-        #[unsafe(method(resignFirstResponder))]
-        fn resign_first_responder(&self) -> bool {
-            // SAFETY: Calls NSResponder's implementation of the same method.
-            let resigned: bool = unsafe { msg_send![super(self), resignFirstResponder] };
-            super::reveal::focus_changed(self, !resigned);
-            resigned
         }
 
         #[unsafe(method(mouseEntered:))]
@@ -169,7 +152,7 @@ impl Look {
     fn fill(self) -> Retained<NSColor> {
         match self.kind {
             Kind::Primary => color::text(),
-            Kind::Normal | Kind::Destructive => {
+            Kind::Normal => {
                 let strong = self.enabled && (self.hovered || self.pressed);
                 fill::color(if strong { fill::SELECTED } else { fill::HOVER })
             }
@@ -180,7 +163,6 @@ impl Look {
         match self.kind {
             Kind::Primary => color::page(),
             Kind::Normal => color::text(),
-            Kind::Destructive => color::danger(),
         }
     }
 }
@@ -244,12 +226,4 @@ pub(crate) fn button(
     this.setTitle(&NSString::from_str(title));
     this.set_target_action(target, action);
     Retained::into_super(this)
-}
-
-/// Shows `button` (from `button`) as if the pointer were over it, for the design gallery.
-pub(crate) fn show_hover(button: &NSButton) {
-    if let Some(button) = button.downcast_ref::<Button>() {
-        button.ivars().hovered.set(true);
-        NSView::setNeedsDisplay(button, true);
-    }
 }

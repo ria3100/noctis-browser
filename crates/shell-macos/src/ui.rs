@@ -6,13 +6,8 @@
 
 pub(crate) mod button;
 pub(crate) mod field;
-pub(crate) mod form;
-pub(crate) mod gallery;
-pub(crate) mod help_button;
 pub(crate) mod hover;
 pub(crate) mod icon_button;
-pub(crate) mod list_row;
-pub(crate) mod reveal;
 pub(crate) mod row;
 pub(crate) mod tokens;
 
@@ -25,8 +20,8 @@ use objc2_app_kit::{
     NSAppearance, NSAppearanceCustomization, NSAppearanceNameAccessibilityHighContrastAqua,
     NSAppearanceNameAccessibilityHighContrastDarkAqua, NSAppearanceNameAqua,
     NSAppearanceNameDarkAqua, NSApplication, NSAutoresizingMaskOptions, NSBackingStoreType, NSBox,
-    NSBoxType, NSButton, NSColor, NSEventModifierFlags, NSEventType, NSFont, NSGlassEffectView,
-    NSGlassEffectViewStyle, NSImage, NSResponder, NSTextField, NSTitlePosition, NSView,
+    NSBoxType, NSButton, NSColor, NSEventModifierFlags, NSEventType, NSGlassEffectView,
+    NSGlassEffectViewStyle, NSImage, NSResponder, NSTitlePosition, NSView,
     NSVisualEffectBlendingMode, NSVisualEffectMaterial, NSVisualEffectState, NSVisualEffectView,
     NSWindow, NSWindowStyleMask, NSWorkspace,
 };
@@ -198,7 +193,7 @@ pub(crate) fn set_chrome_backdrop_active(backdrop: &NSVisualEffectView, active: 
     );
 }
 
-pub(crate) fn set_chrome_backdrop_tint(backdrop: &NSVisualEffectView, alpha: f64) {
+fn set_chrome_backdrop_tint(backdrop: &NSVisualEffectView, alpha: f64) {
     // The tint view is the first subview added by chrome_backdrop.
     let subviews = backdrop.subviews();
     if let Some(tint) = subviews
@@ -207,14 +202,6 @@ pub(crate) fn set_chrome_backdrop_tint(backdrop: &NSVisualEffectView, alpha: f64
     {
         tint.setFillColor(&chrome_backdrop_tint(alpha));
     }
-}
-
-/// A single-line note in the small size and the secondary label color.
-pub(crate) fn caption_label(mtm: MainThreadMarker, text: &str) -> Retained<NSTextField> {
-    let label = NSTextField::labelWithString(&NSString::from_str(text), mtm);
-    label.setFont(Some(&NSFont::systemFontOfSize(tokens::text::caption())));
-    label.setTextColor(Some(&tokens::color::secondary_text()));
-    label
 }
 
 /// Rounds the corners and clips overflowing content.

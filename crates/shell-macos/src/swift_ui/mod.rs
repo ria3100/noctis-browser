@@ -304,6 +304,7 @@ mod ffi {
             json: *const u8,
             len: usize,
         ) -> *mut c_void;
+        pub(super) fn noctis_ui_show_gallery();
         pub(super) fn noctis_ui_tour_view(view: u64, json: *const u8, len: usize) -> *mut c_void;
         pub(super) fn noctis_ui_library_view(view: u64, json: *const u8, len: usize)
         -> *mut c_void;
@@ -403,6 +404,14 @@ mod ffi {
         pub(super) fn noctis_ui_ping_raw(sequence: u64) -> u64;
         #[cfg(test)]
         pub(super) fn noctis_ui_strip_cell(width: f64, dots: i64, gaps: i64, gap: f64) -> f64;
+    }
+}
+
+/// Opens the design system's gallery when `NOCTIS_DEBUG_DESIGN` is set (for development).
+pub(crate) fn show_debug_gallery() {
+    if std::env::var_os("NOCTIS_DEBUG_DESIGN").is_some() {
+        // SAFETY: Takes nothing and is called on the main thread, where the queue runs.
+        defer_to_swift(|| unsafe { ffi::noctis_ui_show_gallery() });
     }
 }
 
