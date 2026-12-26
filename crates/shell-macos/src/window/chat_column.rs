@@ -22,7 +22,7 @@ use crate::chat::{
 use crate::ui::animation_duration;
 use crate::ui::tokens::motion;
 use crate::window::layout::PanelChange;
-use crate::window::settings_window::chat_width_beside_settings;
+use crate::window::panel_fit::DRAG_TOLERANCE;
 use crate::window::{TabId, WindowController, controller_for_view};
 
 /// Open/close animation duration, in seconds.
@@ -30,8 +30,6 @@ const CHAT_ANIMATION_DURATION: f64 = motion::STANDARD;
 
 /// Width of the drag handle on the column's left edge, in points.
 pub(crate) const CHAT_DIVIDER_WIDTH: f64 = 6.0;
-/// How far a press on the drag handle can be from the column's edge.
-const DRAG_TOLERANCE: f64 = super::layout::PAGE_MARGIN + CHAT_DIVIDER_WIDTH;
 
 define_class!(
     /// Drag handle on the chat column's left edge for resizing.
@@ -52,6 +50,7 @@ define_class!(
         #[unsafe(method(mouseDragged:))]
         fn mouse_dragged(&self, event: &NSEvent) {
             if let Some((app, x)) = self.drag_target(event) {
+                app.begin_panel_resize();
                 app.resize_chat(x);
             }
         }
@@ -65,6 +64,7 @@ define_class!(
                     &NSString::from_str(DEFAULTS_CHAT_WIDTH),
                 );
                 crate::app::save_all_sessions();
+                app.end_panel_resize();
             }
         }
     }
@@ -103,38 +103,18 @@ impl WindowController {
         });
     }
 
-    /// Column width while open; 0 when closed.
+    /// Column width while shown; 0 when closed.
     pub(crate) fn chat_column_width(&self) -> f64 {
-        if self.ivars().chat_visible.get() {
-            self.fitted_chat_width()
-        } else {
-            0.0
-        }
-    }
-
-    /// The column's own width, or less while open settings need the room.
-    fn fitted_chat_width(&self) -> f64 {
-        let width = self.ivars().chat_width.get();
-        let root = self.ivars().window.get().and_then(|w| w.contentView());
-        match root {
-            Some(root) if self.settings_visible() => {
-                chat_width_beside_settings(root.bounds().size.width, width)
-            }
-            _ => width,
-        }
+        self.panel_fit().chat.unwrap_or(0.0)
     }
 
     /// View > Agent: toggles the column.
     pub(crate) fn toggle_chat(&self) {
-        if self.ivars().chat_visible.get() {
+        if self.chat_visible() {
             self.hide_chat();
         } else {
             self.show_chat();
         }
-    }
-
-    pub(crate) fn chat_visible(&self) -> bool {
-        self.ivars().chat_visible.get()
     }
 
     /// View > Agent: opens the column for `panel_tab` and focuses the input field.
@@ -184,7 +164,11 @@ impl WindowController {
             return;
         };
         panel.show_tab_session(session);
-        let was_visible = ivars.chat_visible.replace(true);
+        let was_visible = self.chat_visible();
+        ivars.chat_visible.set(true);
+        if change == PanelChange::User {
+            self.prefer_panel(false);
+        }
         self.refresh_chat_button();
         // Persist the open state for the next launch.
         crate::app::save_all_sessions();
@@ -225,14 +209,10 @@ impl WindowController {
         self.refresh_chat_button();
         crate::app::save_all_sessions();
         // Before the column hides, which moves its focus elsewhere.
-        let focus_was_in = ivars.chat_panel.get().is_some_and(|panel| {
-            ivars
-                .window
-                .get()
-                .and_then(|w| w.firstResponder())
-                .and_then(|r| r.downcast::<NSView>().ok())
-                .is_some_and(|focused| focused.isDescendantOf(panel.view()))
-        });
+        let focus_was_in = ivars
+            .chat_panel
+            .get()
+            .is_some_and(|panel| self.has_focus_in(panel.view()));
         self.apply_chat(animate);
         let saved = ivars.chat_focus.take();
         if focus_was_in {
@@ -276,7 +256,12 @@ impl WindowController {
             return;
         }
         self.layout_content();
-        if !self.ivars().chat_visible.get()
+        self.hide_closed_chat();
+    }
+
+    /// Hides the column once it is off the window.
+    pub(super) fn hide_closed_chat(&self) {
+        if !self.chat_visible()
             && let Some(panel) = self.ivars().chat_panel.get()
         {
             panel.view().setHidden(true);
@@ -297,12 +282,7 @@ impl WindowController {
             // Views placed from the page frame (the new tab page) read it mid-animation, so place
             // them again at the final size.
             this.layout_content();
-            let ivars = this.ivars();
-            if !ivars.chat_visible.get()
-                && let Some(panel) = ivars.chat_panel.get()
-            {
-                panel.view().setHidden(true);
-            }
+            this.hide_closed_chat();
         });
         NSAnimationContext::runAnimationGroup_completionHandler(&changes, Some(&completion));
     }
@@ -313,12 +293,17 @@ impl WindowController {
             return;
         };
         let width = (root.bounds().size.width - x).clamp(CHAT_MIN_WIDTH, CHAT_MAX_WIDTH);
-        let fitted = self.fitted_chat_width();
-        // Settings hold the column narrower than its own width, which only a drag to less changes.
+        let fitted = self.chat_column_width();
+        // A column shown narrower than its own width, which only a drag to less changes.
         if fitted < self.ivars().chat_width.get() && width > fitted - DRAG_TOLERANCE {
             return;
         }
-        self.ivars().chat_width.set(width);
+        let room = if self.settings_visible() {
+            CHAT_MAX_WIDTH
+        } else {
+            self.chat_room().max(CHAT_MIN_WIDTH)
+        };
+        self.ivars().chat_width.set(width.min(room));
         self.layout_content();
     }
 
@@ -326,8 +311,13 @@ impl WindowController {
     /// `bottom` the top of the bottom terminal, `height` the height from there to the toolbar.
     pub(crate) fn layout_chat(&self, right: f64, bottom: f64, height: f64) {
         let ivars = self.ivars();
-        let width = self.fitted_chat_width();
-        let visible = ivars.chat_visible.get();
+        let fitted = self.panel_fit().chat;
+        let visible = fitted.is_some();
+        // A column that closes slides out at the width it had.
+        let width = fitted
+            .or_else(|| ivars.chat_panel.get().map(|p| p.view().frame().size.width))
+            .filter(|width| *width >= CHAT_MIN_WIDTH)
+            .unwrap_or_else(|| ivars.chat_width.get());
         if let Some(panel) = ivars.chat_panel.get() {
             // When closed, slide right out of the window (there is margin to the right of `right`).
             let x = if visible {

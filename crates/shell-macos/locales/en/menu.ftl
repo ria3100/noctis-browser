@@ -34,7 +34,8 @@ menu-find-next = Find Next
 menu-find-previous = Find Previous
 
 menu-view = View
-menu-toggle-sidebar = Show or Hide Sidebar
+menu-show-sidebar = Show Sidebar
+menu-hide-sidebar = Hide Sidebar
 menu-compact-sidebar = Compact Sidebar
 menu-show-all-spaces = Show All Spaces
 menu-agent = Agent

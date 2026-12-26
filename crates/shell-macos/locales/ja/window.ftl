@@ -1,6 +1,5 @@
 window-toolbar-address = アドレス
 window-toolbar-navigation = タブを表示 / 隠す・戻る・進む・再読み込み
-window-toggle-tabs = タブを表示 / 隠す
 window-back = 戻る
 window-forward = 進む
 window-reload = 再読み込み

@@ -34,7 +34,8 @@ menu-find-next = Rechercher le suivant
 menu-find-previous = Rechercher le précédent
 
 menu-view = Présentation
-menu-toggle-sidebar = Afficher ou masquer la barre latérale
+menu-show-sidebar = Afficher la barre latérale
+menu-hide-sidebar = Masquer la barre latérale
 menu-compact-sidebar = Barre latérale compacte
 menu-show-all-spaces = Afficher tous les espaces
 menu-agent = Agent

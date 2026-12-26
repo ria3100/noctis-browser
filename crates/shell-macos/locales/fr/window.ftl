@@ -1,6 +1,5 @@
 window-toolbar-address = Adresse
 window-toolbar-navigation = Afficher ou masquer les onglets, Précédent, Suivant, Recharger
-window-toggle-tabs = Afficher ou masquer les onglets
 window-back = Précédent
 window-forward = Suivant
 window-reload = Recharger

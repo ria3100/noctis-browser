@@ -34,7 +34,8 @@ menu-find-next = Weitersuchen
 menu-find-previous = Rückwärts suchen
 
 menu-view = Darstellung
-menu-toggle-sidebar = Seitenleiste ein-/ausblenden
+menu-show-sidebar = Seitenleiste einblenden
+menu-hide-sidebar = Seitenleiste ausblenden
 menu-compact-sidebar = Kompakte Seitenleiste
 menu-show-all-spaces = Alle Spaces zeigen
 menu-agent = Agent

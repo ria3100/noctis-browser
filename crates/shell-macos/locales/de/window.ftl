@@ -1,6 +1,5 @@
 window-toolbar-address = Adresse
 window-toolbar-navigation = Tabs ein-/ausblenden, Zurück, Vorwärts, Neu laden
-window-toggle-tabs = Tabs ein- oder ausblenden
 window-back = Zurück
 window-forward = Vorwärts
 window-reload = Neu laden

@@ -1,6 +1,5 @@
 window-toolbar-address = Indirizzo
 window-toolbar-navigation = Mostra o nascondi pannelli, Indietro, Avanti, Ricarica
-window-toggle-tabs = Mostra o nascondi pannelli
 window-back = Indietro
 window-forward = Avanti
 window-reload = Ricarica

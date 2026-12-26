@@ -466,7 +466,7 @@ fn sidebar_items(mtm: MainThreadMarker) -> [Retained<NSMenuItem>; 3] {
         with_modifiers(
             item(
                 mtm,
-                &tr!("menu-toggle-sidebar"),
+                &tr!("menu-hide-sidebar"),
                 Some(sel!(toggleTabSidebar:)),
                 "s",
             ),

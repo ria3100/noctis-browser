@@ -455,6 +455,11 @@ pub(crate) fn is_busy(id: SessionId) -> bool {
     with_session(id, |s| s.busy).unwrap_or(false)
 }
 
+/// Whether the conversation waits for the user to confirm an action.
+pub(crate) fn session_awaits_approval(id: SessionId) -> bool {
+    with_session(id, |s| !s.approvals.is_empty()).unwrap_or(false)
+}
+
 /// Whether a conversation in `space` waits for the user to confirm an action.
 pub(crate) fn awaits_approval(space: &SpaceId) -> bool {
     SESSIONS.with(|sessions| {

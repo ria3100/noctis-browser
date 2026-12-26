@@ -1,6 +1,5 @@
 window-toolbar-address = Address
 window-toolbar-navigation = Show or Hide Tabs, Back, Forward, Reload
-window-toggle-tabs = Show or hide tabs
 window-back = Back
 window-forward = Forward
 window-reload = Reload

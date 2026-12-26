@@ -1404,6 +1404,8 @@ pub(crate) fn install() {
             } else {
                 // Confirmations are asked, answered and dropped with transcript and list changes.
                 controller.refresh_space_strip_marks();
+                // A confirmation keeps the column shown.
+                controller.refit_panels();
             }
         }
     });

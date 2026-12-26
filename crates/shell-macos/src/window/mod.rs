@@ -37,6 +37,7 @@ mod new_tab_page;
 mod page_language;
 mod page_web_view;
 mod palette;
+mod panel_fit;
 pub(crate) mod passwords;
 mod peek;
 pub(crate) mod picture_in_picture;
@@ -386,11 +387,13 @@ pub(crate) struct Ivars {
     /// Document view of the tab list.
     tab_list_document: OnceCell<Retained<FlippedView>>,
     tab_drag: RefCell<Option<TabDrag>>,
+    /// Hidden by the user, not for lack of room (`sidebar_shown`).
     sidebar_hidden: Cell<bool>,
     /// Favicon-only narrow sidebar, toggled by dragging its right edge.
     sidebar_compact: Cell<bool>,
     sidebar_width: Cell<f64>,
     sidebar_divider: OnceCell<Retained<NSView>>,
+    panel_fit: panel_fit::PanelFit,
     chat_panel: OnceCell<Retained<crate::chat::ChatPanel>>,
     /// Overlaid on tabs that have loaded nothing, one per tab.
     new_tab_pages: RefCell<Vec<Retained<new_tab_page::NewTabPage>>>,
@@ -417,6 +420,7 @@ pub(crate) struct Ivars {
     inline_explanation: RefCell<Option<(Retained<objc2_app_kit::NSPopover>, String)>>,
     site_stacks: RefCell<site_stacks::SiteStacks>,
     chat_divider: OnceCell<Retained<NSView>>,
+    /// The agent column is open, though the window may lack room to show it (`chat_visible`).
     chat_visible: Cell<bool>,
     /// The focus before the user opened the agent column.
     chat_focus: RefCell<Option<focus_return::FocusReturn>>,
@@ -526,13 +530,21 @@ define_class!(
         #[unsafe(method(sendEvent:))]
         fn send_event(&self, event: &NSEvent) {
             self.notify_user_interaction(event);
-            let closed_peek = controller_for_window(self)
+            let controller = controller_for_window(self);
+            if let Some(controller) = &controller {
+                controller.note_sidebar_press(event);
+            }
+            let closed_peek = controller
+                .as_ref()
                 .is_some_and(|controller| controller.close_peek_on_escape(event));
             if !closed_peek {
                 // SAFETY: Calls NSWindow's sendEvent: with the same argument.
                 unsafe {
                     let _: () = msg_send![super(self), sendEvent: event];
                 }
+            }
+            if let Some(controller) = &controller {
+                controller.note_sidebar_release(event);
             }
         }
     }
@@ -1180,7 +1192,10 @@ define_class!(
                 is_same_object(&**w, object)
             }) {
                 match key_path.map(std::string::ToString::to_string).as_deref() {
-                    Some("firstResponder") => self.activate_focused_new_tab_page(),
+                    Some("firstResponder") => {
+                        self.activate_focused_new_tab_page();
+                        self.refit_held_sidebar();
+                    }
                     // Once the views have taken it over from the window.
                     Some("effectiveAppearance") => {
                         crate::cocoa::after(0.0, crate::page_backdrop::appearance_changed);
@@ -1784,11 +1799,7 @@ define_class!(
 
         #[unsafe(method(toggleTabSidebar:))]
         fn toggle_tab_sidebar(&self, _sender: Option<&AnyObject>) {
-            let hidden = !self.ivars().sidebar_hidden.get();
-            self.ivars().sidebar_hidden.set(hidden);
-            crate::defaults::store()
-                .setBool_forKey(hidden, &NSString::from_str(DEFAULTS_SIDEBAR_HIDDEN));
-            save_all_sessions();
+            self.set_sidebar_shown(!self.sidebar_shown());
             self.animate_sidebar();
         }
 
@@ -1798,12 +1809,7 @@ define_class!(
         fn toggle_compact_sidebar(&self, _sender: Option<&AnyObject>) {
             let ivars = self.ivars();
             ivars.sidebar_compact.set(!ivars.sidebar_compact.get());
-            if ivars.sidebar_hidden.get() {
-                ivars.sidebar_hidden.set(false);
-                crate::defaults::store()
-                    .setBool_forKey(false, &NSString::from_str(DEFAULTS_SIDEBAR_HIDDEN));
-                save_all_sessions();
-            }
+            self.set_sidebar_shown(true);
             self.save_sidebar_width();
             self.animate_sidebar();
         }
@@ -2113,6 +2119,10 @@ define_class!(
                 } else {
                     objc2_app_kit::NSControlStateValueOff
                 });
+            }
+            if action == Some(sel!(toggleTabSidebar:)) {
+                let title = if self.sidebar_shown() { tr!("menu-hide-sidebar") } else { tr!("menu-show-sidebar") };
+                item.setTitle(&NSString::from_str(&title));
             }
             if action == Some(sel!(toggleCompactSidebar:)) {
                 item.setState(if self.ivars().sidebar_compact.get() {
@@ -2509,6 +2519,16 @@ impl WindowController {
         } else if let Some(web_view) = self.active_web_view() {
             window.makeFirstResponder(Some(&web_view));
         }
+    }
+
+    /// The user shows or hides the sidebar; one that was only out of room stays saved as shown.
+    fn set_sidebar_shown(&self, shown: bool) {
+        if self.ivars().sidebar_hidden.replace(!shown) == shown {
+            crate::defaults::store()
+                .setBool_forKey(!shown, &NSString::from_str(DEFAULTS_SIDEBAR_HIDDEN));
+            save_all_sessions();
+        }
+        self.prefer_panel(shown);
     }
 
     /// Reads sidebar visibility and terminal height preferences.

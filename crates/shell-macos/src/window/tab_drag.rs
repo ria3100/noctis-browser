@@ -296,6 +296,7 @@ impl WindowController {
         if let Some((_, highlight)) = drag.edge.take() {
             highlight.removeFromSuperview();
         }
+        self.refit_held_sidebar();
         Some(drag)
     }
 
@@ -367,6 +368,7 @@ impl WindowController {
         let Some(mut drag) = self.ivars().tab_drag.replace(None).filter(|d| d.id == id) else {
             return;
         };
+        self.refit_held_sidebar();
         match onto {
             TabDrop::InPlace => {}
             TabDrop::SplitView { tab } => {

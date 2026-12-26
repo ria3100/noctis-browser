@@ -34,7 +34,8 @@ menu-find-next = 尋找下一個
 menu-find-previous = 尋找上一個
 
 menu-view = 顯示方式
-menu-toggle-sidebar = 顯示或隱藏側邊欄
+menu-show-sidebar = 顯示側邊欄
+menu-hide-sidebar = 隱藏側邊欄
 menu-compact-sidebar = 精簡側邊欄
 menu-show-all-spaces = 顯示所有空間
 menu-agent = 代理程式

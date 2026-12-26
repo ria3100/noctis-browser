@@ -252,7 +252,11 @@ impl WindowController {
                 space_after: None,
             }
         };
-        let sidebar = tr!("window-toggle-tabs");
+        let sidebar = if self.sidebar_shown() {
+            tr!("menu-hide-sidebar")
+        } else {
+            tr!("menu-show-sidebar")
+        };
         ToolbarButtons {
             buttons: vec![
                 ToolbarButton {

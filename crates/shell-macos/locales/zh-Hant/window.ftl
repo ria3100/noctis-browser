@@ -1,6 +1,5 @@
 window-toolbar-address = 位址
 window-toolbar-navigation = 顯示或隱藏標籤頁、上一頁、下一頁、重新載入
-window-toggle-tabs = 顯示或隱藏標籤頁
 window-back = 上一頁
 window-forward = 下一頁
 window-reload = 重新載入

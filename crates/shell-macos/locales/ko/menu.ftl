@@ -34,7 +34,8 @@ menu-find-next = 다음 찾기
 menu-find-previous = 이전 찾기
 
 menu-view = 보기
-menu-toggle-sidebar = 사이드바 보기/가리기
+menu-show-sidebar = 사이드바 보기
+menu-hide-sidebar = 사이드바 가리기
 menu-compact-sidebar = 간결한 사이드바
 menu-show-all-spaces = 모든 스페이스 보기
 menu-agent = 에이전트

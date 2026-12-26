@@ -85,6 +85,16 @@ impl WindowController {
             .is_none_or(|focused| focused.isDescendantOf(view))
     }
 
+    /// Whether a view in `view` has the focus.
+    pub(super) fn has_focus_in(&self, view: &NSView) -> bool {
+        self.ivars()
+            .window
+            .get()
+            .and_then(|window| window.firstResponder())
+            .and_then(|responder| responder.downcast::<NSView>().ok())
+            .is_some_and(|focused| focused.isDescendantOf(view))
+    }
+
     /// After a view closed: unless the focus had moved out of it (`focus_was_in` is false),
     /// focuses `saved` if it is still shown in the same tab, or the page.
     pub(crate) fn return_focus(&self, saved: Option<FocusReturn>, focus_was_in: bool) {

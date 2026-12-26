@@ -1,6 +1,5 @@
 window-toolbar-address = Dirección
 window-toolbar-navigation = Mostrar u ocultar pestañas, atrás, adelante, volver a cargar
-window-toggle-tabs = Mostrar u ocultar pestañas
 window-back = Atrás
 window-forward = Adelante
 window-reload = Volver a cargar

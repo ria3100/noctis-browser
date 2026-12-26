@@ -34,7 +34,8 @@ menu-find-next = Trova successivo
 menu-find-previous = Trova precedente
 
 menu-view = Vista
-menu-toggle-sidebar = Mostra o nascondi barra laterale
+menu-show-sidebar = Mostra barra laterale
+menu-hide-sidebar = Nascondi barra laterale
 menu-compact-sidebar = Barra laterale compatta
 menu-show-all-spaces = Mostra tutti gli spazi
 menu-agent = Agente

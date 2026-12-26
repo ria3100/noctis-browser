@@ -34,7 +34,8 @@ menu-find-next = 次を検索
 menu-find-previous = 前を検索
 
 menu-view = 表示
-menu-toggle-sidebar = サイドバーの表示を切り替える
+menu-show-sidebar = サイドバーを表示
+menu-hide-sidebar = サイドバーを隠す
 menu-compact-sidebar = コンパクトなサイドバー
 menu-show-all-spaces = すべてのスペースを表示
 menu-agent = エージェント

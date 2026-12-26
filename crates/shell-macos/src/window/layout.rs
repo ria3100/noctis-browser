@@ -20,7 +20,7 @@ use crate::terminal;
 use crate::ui::animation_duration;
 use crate::ui::is_same_object;
 use crate::ui::tokens::{motion, spacing};
-use crate::window::sidebar::{SIDEBAR_COMPACT_WIDTH, SIDEBAR_DIVIDER_WIDTH};
+use crate::window::sidebar::SIDEBAR_DIVIDER_WIDTH;
 use crate::window::{TabId, WindowController};
 
 /// Gap between the page panel and the window edges, chat and terminal.
@@ -37,17 +37,23 @@ pub(crate) const TERMINAL_ANIMATION_DURATION: f64 = motion::STANDARD;
 /// Minimum page height left when the terminal is enlarged.
 pub(crate) const TERMINAL_MIN_PAGE_HEIGHT: f64 = 120.0;
 
+/// The same beside the agent column, whose header, input box and a few lines need more.
+const TERMINAL_MIN_CHAT_HEIGHT: f64 = 240.0;
+
 /// In seconds.
 pub(crate) const SIDEBAR_ANIMATION_DURATION: f64 = motion::STANDARD;
 
 pub(crate) const DEFAULTS_TERMINAL_HEIGHT: &str = "TerminalHeight";
 
 /// Clamps between the minimum height and the space reserved for the page (`available` is the
-/// height below the toolbar). Falls back to the minimum when both cannot be met, since `clamp` panics then.
-fn clamped_terminal_height(height: f64, available: f64) -> f64 {
-    height
-        .min(available - TERMINAL_MIN_PAGE_HEIGHT)
-        .max(TERMINAL_MIN_HEIGHT)
+/// height below the toolbar), which is more with the agent column (`chat`). Falls back to the minimum when both cannot be met, since `clamp` panics then.
+fn clamped_terminal_height(height: f64, available: f64, chat: bool) -> f64 {
+    let above = if chat {
+        TERMINAL_MIN_CHAT_HEIGHT
+    } else {
+        TERMINAL_MIN_PAGE_HEIGHT
+    };
+    height.min(available - above).max(TERMINAL_MIN_HEIGHT)
 }
 
 /// Why the bottom terminal and agent column are being opened.
@@ -130,7 +136,8 @@ fn panel_frames(state: PanelState) -> PanelFrames {
         ),
         NSSize::new(state.sidebar_width, below_toolbar),
     );
-    let full_terminal_height = clamped_terminal_height(state.terminal_height, below_toolbar);
+    let full_terminal_height =
+        clamped_terminal_height(state.terminal_height, below_toolbar, state.chat_width > 0.0);
     let terminal_height = if state.terminal_visible {
         full_terminal_height
     } else {
@@ -184,13 +191,12 @@ impl WindowController {
                 NSSize::new(bounds.size.width, top),
             ));
         }
-        self.layout_settings_overlay(bounds.size.width, bounds.size.height - top);
-        let hidden = ivars.sidebar_hidden.get();
-        let full_width = if ivars.sidebar_compact.get() {
-            SIDEBAR_COMPACT_WIDTH
-        } else {
-            ivars.sidebar_width.get()
+        let Some(fit) = self.settle_panels() else {
+            return;
         };
+        self.layout_settings_overlay(bounds.size.width, bounds.size.height - top);
+        let hidden = fit.sidebar.is_none();
+        let full_width = fit.sidebar.unwrap_or_else(|| self.own_sidebar_width());
         let sidebar_width = if hidden { 0.0 } else { full_width };
         let state = PanelState {
             width: bounds.size.width,
@@ -198,14 +204,18 @@ impl WindowController {
             top,
             sidebar_hidden: hidden,
             sidebar_width: full_width,
-            chat_width: self.chat_column_width(),
+            chat_width: fit.chat.unwrap_or(0.0),
             terminal_visible: ivars.terminal_visible.get(),
             terminal_height: ivars.terminal_height.get(),
         };
         let frames = panel_frames(state);
         if let Some(sidebar) = ivars.sidebar.get() {
+            let resized = sidebar.frame().size.width != full_width;
             sidebar.setFrame(frames.sidebar);
             sidebar.layoutSubtreeIfNeeded();
+            if resized {
+                self.refresh_swift_space_strip();
+            }
         }
         if let Some(divider) = ivars.sidebar_divider.get() {
             divider.setHidden(hidden);
@@ -497,7 +507,7 @@ impl WindowController {
         self.refresh_terminal_strip();
         if chat_open {
             self.open_chat(PanelChange::TabSwitch);
-        } else if self.chat_visible() {
+        } else if ivars.chat_visible.get() {
             self.close_chat_column(false);
         }
     }
@@ -552,7 +562,8 @@ impl WindowController {
         let root = window.contentView()?;
         let bounds = root.bounds();
         let top = (bounds.size.height - window.contentLayoutRect().size.height).max(0.0);
-        let height = clamped_terminal_height(bottom_to_top, bounds.size.height - top);
+        let height =
+            clamped_terminal_height(bottom_to_top, bounds.size.height - top, self.chat_visible());
         ivars.terminal_height.set(height);
         self.layout_content();
         Some(height)
@@ -578,7 +589,10 @@ impl WindowController {
         });
         // The space dots are laid out for the new width.
         let this = self.retain();
-        let completion = RcBlock::new(move || this.refresh_space_strip());
+        let completion = RcBlock::new(move || {
+            this.refresh_space_strip();
+            this.hide_closed_chat();
+        });
         NSAnimationContext::runAnimationGroup_completionHandler(&changes, Some(&completion));
     }
 }
@@ -651,6 +665,27 @@ mod tests {
         );
         assert_eq!(frames.terminal_height, 280.0);
         assert_eq!(frames.above_terminal, 2.0 * PAGE_MARGIN + 280.0);
+    }
+
+    #[test]
+    fn a_tall_terminal_leaves_more_room_beside_the_agent_column() {
+        let tall = PanelState {
+            terminal_visible: true,
+            terminal_height: 700.0,
+            ..STATE
+        };
+        assert_eq!(panel_frames(tall).terminal_height, 640.0);
+        let beside = panel_frames(PanelState {
+            chat_width: 360.0,
+            ..tall
+        });
+        assert_eq!(beside.terminal_height, 520.0);
+        let lowest = panel_frames(PanelState {
+            height: 360.0,
+            chat_width: 280.0,
+            ..tall
+        });
+        assert_eq!(lowest.terminal_height, TERMINAL_MIN_HEIGHT);
     }
 
     #[test]

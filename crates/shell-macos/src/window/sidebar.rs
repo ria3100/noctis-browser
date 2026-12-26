@@ -310,6 +310,7 @@ define_class!(
         #[unsafe(method(mouseDragged:))]
         fn mouse_dragged(&self, event: &NSEvent) {
             if let Some((app, x)) = self.drag_target(event) {
+                app.begin_panel_resize();
                 app.resize_sidebar(x);
             }
         }
@@ -319,6 +320,7 @@ define_class!(
             if let Some((app, x)) = self.drag_target(event) {
                 app.resize_sidebar(x);
                 app.save_sidebar_width();
+                app.end_panel_resize();
             }
         }
     }
@@ -348,11 +350,16 @@ impl WindowController {
     pub(crate) fn resize_sidebar(&self, x: f64) {
         self.end_space_slide();
         let ivars = self.ivars();
-        let compact = x < SIDEBAR_COMPACT_THRESHOLD;
+        // A sidebar shown narrower than its own width, which only a drag to less changes.
+        if self.panel_fit().sidebar.is_some_and(|shown| {
+            shown < self.own_sidebar_width() && x > shown - super::panel_fit::DRAG_TOLERANCE
+        }) {
+            return;
+        }
+        let room = self.sidebar_room().min(SIDEBAR_MAX_WIDTH);
+        let compact = x < SIDEBAR_COMPACT_THRESHOLD || room < SIDEBAR_MIN_WIDTH;
         if !compact {
-            ivars
-                .sidebar_width
-                .set(x.clamp(SIDEBAR_MIN_WIDTH, SIDEBAR_MAX_WIDTH));
+            ivars.sidebar_width.set(x.clamp(SIDEBAR_MIN_WIDTH, room));
         }
         if compact == ivars.sidebar_compact.get() {
             self.layout_content();

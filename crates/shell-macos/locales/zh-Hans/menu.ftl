@@ -34,7 +34,8 @@ menu-find-next = 查找下一个
 menu-find-previous = 查找上一个
 
 menu-view = 显示
-menu-toggle-sidebar = 显示或隐藏边栏
+menu-show-sidebar = 显示边栏
+menu-hide-sidebar = 隐藏边栏
 menu-compact-sidebar = 紧凑边栏
 menu-show-all-spaces = 显示所有空间
 menu-agent = 智能体
