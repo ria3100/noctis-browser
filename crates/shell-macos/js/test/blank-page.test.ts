@@ -57,14 +57,56 @@ describe("isBlank", () => {
 });
 
 describe("filled", () => {
-  it("resolves when content is added", async () => {
+  const show = (hidden: boolean) => {
+    Object.defineProperty(document, "hidden", { configurable: true, value: hidden });
+    document.dispatchEvent(new Event("visibilitychange"));
+  };
+
+  beforeEach(() => {
+    vi.useFakeTimers();
+    show(false);
     document.body.innerHTML = "<div id=root></div>";
-    const done = vi.fn<() => void>();
-    const waiting = filled(document).then(done);
-    await new Promise((resolve) => setTimeout(resolve, 20));
-    expect(done).not.toHaveBeenCalled();
+    return () => vi.useRealTimers();
+  });
+
+  it("resolves to true when content is added", async () => {
+    const waiting = filled(document);
     document.querySelector("#root")!.textContent = "Hello";
+    await expect(waiting).resolves.toBe(true);
+  });
+
+  it("notices what changes no element", async () => {
+    const waiting = filled(document);
+    const style = vi
+      .spyOn(window, "getComputedStyle")
+      .mockReturnValue({ backgroundColor: "red", backgroundImage: "" } as CSSStyleDeclaration);
+    await vi.advanceTimersByTimeAsync(300);
+    style.mockRestore();
+    await expect(waiting).resolves.toBe(true);
+  });
+
+  it("asks for a look at a page that stays blank", async () => {
+    const waiting = filled(document);
+    await vi.advanceTimersByTimeAsync(3000);
+    await expect(waiting).resolves.toBe(false);
+  });
+
+  it("runs no timer while the page is hidden, and asks for a look once it is shown", async () => {
+    show(true);
+    const done = vi.fn<(result: boolean) => void>();
+    const waiting = filled(document).then(done);
+    expect(vi.getTimerCount()).toBe(0);
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(done).not.toHaveBeenCalled();
+    show(false);
     await waiting;
-    expect(done).toHaveBeenCalledOnce();
+    expect(done).toHaveBeenCalledWith(false);
+  });
+
+  it("stops its timers when the page is hidden", () => {
+    void filled(document);
+    expect(vi.getTimerCount()).toBeGreaterThan(0);
+    show(true);
+    expect(vi.getTimerCount()).toBe(0);
   });
 });

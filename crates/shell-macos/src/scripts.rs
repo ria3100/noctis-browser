@@ -42,7 +42,8 @@ pub(crate) const TRANSLATION_BILINGUAL: &str = expression!("translation-bilingua
 pub(crate) const PAGE_TEXT_SAMPLE: &str = expression!("page-text-sample.js");
 /// Evaluates to whether the page shows nothing yet.
 pub(crate) const PAGE_IS_BLANK: &str = expression!("page-is-blank.js");
-/// The body of an async function that returns once the page shows something.
+/// The body of an async function that returns true once the page shows something, or false when it
+/// is time to look at the page itself.
 pub(crate) const WAIT_UNTIL_PAGE_FILLED: &str =
     concat!("return ", expression!("page-filled.js"), ";");
 /// The downloads page (`noctis://downloads`); installs `window.__noctisDownloads`.

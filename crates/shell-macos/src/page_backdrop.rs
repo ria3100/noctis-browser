@@ -11,6 +11,10 @@
 //! empty. It draws the background again as soon as the page draws, because a page without a
 //! background of its own relies on it.
 //!
+//! An empty page is watched by a script, which knows at once about most of what can be added to
+//! it, and by looking at its pixels from time to time, which misses nothing. Neither runs while
+//! the page is hidden. When looking fails, the page counts as drawn.
+//!
 //! A new web view stops drawing its background before its first load: the empty document it
 //! starts with is drawn at once, and stays until the page draws.
 
@@ -19,18 +23,19 @@ use std::cell::RefCell;
 use block2::RcBlock;
 use objc2::rc::{Retained, Weak};
 use objc2::runtime::AnyObject;
-use objc2::{MainThreadOnly, msg_send};
+use objc2::{AnyThread, MainThreadOnly, msg_send};
 use objc2_app_kit::{
-    NSAppearanceCustomization, NSAutoresizingMaskOptions, NSVisualEffectView, NSWindowOrderingMode,
+    NSAppearanceCustomization, NSAutoresizingMaskOptions, NSBitmapImageRep, NSImage,
+    NSVisualEffectView, NSWindowOrderingMode,
 };
 use objc2_foundation::{NSError, NSNumber, NSString};
-use objc2_web_kit::{WKContentWorld, WKWebView};
+use objc2_web_kit::{WKContentWorld, WKSnapshotConfiguration, WKWebView};
 
 use crate::cocoa::WebViewExt;
 use crate::ui::tokens::radius;
 
-/// How long an empty page may keep the backdrop, in case it draws in a way that goes unnoticed.
-const EMPTY_PAGE_SECONDS: f64 = 5.0;
+/// Width in points of the picture looked at for something drawn; small, but enough for a letter.
+const LOOK_WIDTH: f64 = 600.0;
 /// How long a web view without a page waits for a load to begin.
 const LOAD_START_SECONDS: f64 = 1.0;
 
@@ -80,7 +85,6 @@ impl Page {
     /// `own`: whether the web view is empty and no other page can write into it, so that only the
     /// new tab page is seen there.
     fn after(mut self, event: Event, own: bool) -> Self {
-        let idle = if own { Backdrop::Ready } else { Backdrop::Off };
         match event {
             Event::Created => self.backdrop = Backdrop::Ready,
             Event::Emptied => {
@@ -104,20 +108,37 @@ impl Page {
                     self.shown = Shown::Nothing;
                 }
             }
-            Event::Drew | Event::Finished => {
-                self.shown = if own { Shown::Nothing } else { Shown::Page };
-                self.backdrop = idle;
+            Event::Drew => {
+                // WebKit also reports this for an empty page that ended.
+                if self.backdrop != Backdrop::UntilFilled {
+                    self.end(own);
+                }
             }
+            Event::Finished => match self.backdrop {
+                Backdrop::Ready | Backdrop::UntilDrawn if !own => {
+                    self.backdrop = Backdrop::UntilFilled;
+                }
+                Backdrop::UntilFilled => {}
+                _ => self.end(own),
+            },
             Event::Stopped => {
                 if matches!(self.backdrop, Backdrop::Ready | Backdrop::UntilDrawn) {
-                    self.backdrop = idle;
+                    self.backdrop = if own { Backdrop::Ready } else { Backdrop::Off };
                 }
             }
         }
         self
     }
 
-    /// The page of load `load` finished without anything to show.
+    fn end(&mut self, own: bool) {
+        (self.shown, self.backdrop) = if own {
+            (Shown::Nothing, Backdrop::Ready)
+        } else {
+            (Shown::Page, Backdrop::Off)
+        };
+    }
+
+    /// The page of load `load` ended without anything to show.
     fn found_empty(mut self, load: u64) -> Self {
         if self.load == load && self.shown == Shown::Page {
             self.shown = Shown::Nothing;
@@ -126,7 +147,7 @@ impl Page {
         self
     }
 
-    /// The empty page of load `load` shows something, or has had its time.
+    /// The empty page of load `load` shows something.
     fn filled(mut self, load: u64) -> Self {
         if self.load == load && self.backdrop == Backdrop::UntilFilled {
             self.shown = Shown::Page;
@@ -155,13 +176,32 @@ thread_local! {
 
 pub(crate) fn notify(web_view: &WKWebView, event: Event) {
     let own = is_own(web_view);
-    let page = update(web_view, |page| page.after(event, own));
-    match event {
-        Event::Finished if page.shown == Shown::Page && is_dark(web_view) => {
-            look_for_empty_page(web_view, page.load);
+    let mut before = Page::default();
+    let page = update(web_view, |page| {
+        before = page;
+        page.after(event, own)
+    });
+    if page.backdrop == Backdrop::UntilFilled {
+        if before.backdrop != Backdrop::UntilFilled {
+            wait_until_filled(web_view, page.load);
         }
-        Event::Created | Event::Emptied => stop_waiting_for_load(web_view, page.load),
-        _ => {}
+    } else if matches!(event, Event::Finished) && page.shown == Shown::Page && is_dark(web_view) {
+        look_for_empty_page(web_view, page.load);
+    }
+    if matches!(event, Event::Created | Event::Emptied) {
+        stop_waiting_for_load(web_view, page.load);
+    }
+}
+
+/// Matches every web view to the appearance it has now.
+pub(crate) fn appearance_changed() {
+    let web_views: Vec<_> =
+        STATES.with_borrow(|states| states.iter().filter_map(|s| s.web_view.load()).collect());
+    for web_view in web_views {
+        let page = update(&web_view, |page| page);
+        if page.shown == Shown::Page && is_dark(&web_view) && !web_view.is_loading() {
+            look_for_empty_page(&web_view, page.load);
+        }
     }
 }
 
@@ -247,19 +287,14 @@ fn set_draws_background(web_view: &WKWebView, draws: bool) {
     }
 }
 
-/// Draws the background again when no load began, for a window a page writes into instead.
+/// Stops waiting for a load that did not begin, as for a window a page writes into instead.
 fn stop_waiting_for_load(web_view: &WKWebView, load: u64) {
     let web_view = Weak::new(web_view);
     crate::cocoa::after(LOAD_START_SECONDS, move || {
-        if let Some(web_view) = web_view.load().filter(|w| !w.is_loading()) {
-            let own = is_own(&web_view);
-            update(&web_view, |page| {
-                if page.load == load {
-                    page.after(Event::Stopped, own)
-                } else {
-                    page
-                }
-            });
+        if let Some(web_view) = web_view.load().filter(|w| !w.is_loading())
+            && with_state(&web_view, |state| state.page.load) == load
+        {
+            notify(&web_view, Event::Stopped);
         }
     });
 }
@@ -282,17 +317,23 @@ fn look_for_empty_page(web_view: &WKWebView, load: u64) {
     web_view.evaluate_in_client_world(crate::scripts::PAGE_IS_BLANK, Some(&handler));
 }
 
+/// Waits until the script sees the page filled, looking at the page each time the script asks.
 fn wait_until_filled(web_view: &WKWebView, load: u64) {
-    let filled = {
-        let web_view = Weak::new(web_view);
-        move || {
-            if let Some(web_view) = web_view.load() {
-                update(&web_view, |page| page.filled(load));
-            }
+    let page = Weak::new(web_view);
+    let handler = RcBlock::new(move |result: *mut AnyObject, _error: *mut NSError| {
+        // SAFETY: WebKit calls this on the main thread with an NSNumber (boolean) or nil.
+        let filled = unsafe { result.as_ref() }
+            .and_then(|r| r.downcast_ref::<NSNumber>())
+            .is_none_or(NSNumber::boolValue);
+        let Some(web_view) = page.load() else { return };
+        // In the light appearance the web view's own background shows, so there is no hurry to
+        // notice; `appearance_changed` starts over.
+        if filled || !is_dark(&web_view) {
+            update(&web_view, |page| page.filled(load));
+        } else if is_waiting(&web_view, load) {
+            look(&web_view, load);
         }
-    };
-    crate::cocoa::after(EMPTY_PAGE_SECONDS, filled.clone());
-    let handler = RcBlock::new(move |_result: *mut AnyObject, _error: *mut NSError| filled());
+    });
     // SAFETY: Reads a world provided by WebKit, then passes the function body, no arguments, the
     // main frame (nil), the world and a correctly typed handler.
     unsafe {
@@ -304,6 +345,63 @@ fn wait_until_filled(web_view: &WKWebView, load: u64) {
             Some(&handler),
         );
     }
+}
+
+fn is_waiting(web_view: &WKWebView, load: u64) -> bool {
+    let page = with_state(web_view, |state| state.page);
+    page.load == load && page.backdrop == Backdrop::UntilFilled
+}
+
+/// Takes a picture of the page, which has no background now, and waits on if nothing is in it.
+fn look(web_view: &WKWebView, load: u64) {
+    // SAFETY: Creates a configuration and sets the picture's width in points.
+    let configuration = unsafe {
+        let configuration = WKSnapshotConfiguration::new(web_view.mtm());
+        configuration.setSnapshotWidth(Some(&NSNumber::new_f64(LOOK_WIDTH)));
+        configuration
+    };
+    let page = Weak::new(web_view);
+    let handler = RcBlock::new(move |image: *mut NSImage, _error: *mut NSError| {
+        let Some(web_view) = page.load() else { return };
+        if !is_waiting(&web_view, load) {
+            return;
+        }
+        // SAFETY: WebKit calls this on the main thread with an image or nil.
+        if unsafe { image.as_ref() }.is_some_and(is_clear) {
+            wait_until_filled(&web_view, load);
+        } else {
+            update(&web_view, |page| page.filled(load));
+        }
+    });
+    // SAFETY: Passes the configuration and a correctly typed handler.
+    unsafe {
+        web_view.takeSnapshotWithConfiguration_completionHandler(Some(&configuration), &handler);
+    }
+}
+
+/// Whether every pixel is transparent; false if they cannot be read.
+fn is_clear(image: &NSImage) -> bool {
+    // SAFETY: Passes no rect, context or hints.
+    let Some(image) =
+        (unsafe { image.CGImageForProposedRect_context_hints(std::ptr::null_mut(), None, None) })
+    else {
+        return false;
+    };
+    let bitmap = NSBitmapImageRep::initWithCGImage(NSBitmapImageRep::alloc(), &image);
+    let size = |n: isize| usize::try_from(n).unwrap_or(0);
+    let row = size(bitmap.bytesPerRow());
+    let used = size(bitmap.pixelsWide()) * size(bitmap.bitsPerPixel()) / 8;
+    let height = size(bitmap.pixelsHigh());
+    let data = bitmap.bitmapData();
+    if data.is_null() || used == 0 || used > row {
+        return false;
+    }
+    (0..height).all(|y| {
+        // SAFETY: The bitmap holds `height` rows of `row` bytes, of which the first `used` are
+        // pixels; colors are multiplied by their opacity, so a clear pixel is all zeros.
+        let pixels = unsafe { std::slice::from_raw_parts(data.add(y * row), used) };
+        pixels.iter().all(|byte| *byte == 0)
+    })
 }
 
 #[cfg(test)]
@@ -340,12 +438,21 @@ mod tests {
     }
 
     #[test]
-    fn the_background_returns_when_a_load_ends_without_drawing() {
-        use Event::{Committed, Emptied, Finished, LoadStarted, Stopped};
+    fn a_first_page_that_finishes_without_drawing_keeps_the_backdrop() {
+        use Event::{Drew, Finished, LoadStarted};
+        for events in [&[LoadStarted, Finished][..], &[LoadStarted, Finished, Drew]] {
+            let page = run(events);
+            assert_eq!(page.backdrop, Backdrop::UntilFilled, "{events:?}");
+            assert_eq!(page.filled(page.load).backdrop, Backdrop::Off);
+        }
+    }
+
+    #[test]
+    fn the_background_returns_when_a_load_ends_without_a_page() {
+        use Event::{Committed, Emptied, LoadStarted, Stopped};
         for events in [
             &[LoadStarted, Stopped][..],
             &[LoadStarted, Committed, Stopped],
-            &[LoadStarted, Finished],
             &[Emptied, Stopped],
         ] {
             assert_eq!(run(events).backdrop, Backdrop::Off, "{events:?}");

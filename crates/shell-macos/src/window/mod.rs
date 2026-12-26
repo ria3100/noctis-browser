@@ -1178,10 +1178,13 @@ define_class!(
             if self.ivars().window.get().is_some_and(|w| {
                 is_same_object(&**w, object)
             }) {
-                if key_path.is_some_and(|k| k.to_string() == "firstResponder") {
-                    self.activate_focused_new_tab_page();
-                } else {
-                    self.layout_content();
+                match key_path.map(std::string::ToString::to_string).as_deref() {
+                    Some("firstResponder") => self.activate_focused_new_tab_page(),
+                    // Once the views have taken it over from the window.
+                    Some("effectiveAppearance") => {
+                        crate::cocoa::after(0.0, crate::page_backdrop::appearance_changed);
+                    }
+                    _ => self.layout_content(),
                 }
                 return;
             }
@@ -2475,6 +2478,15 @@ impl WindowController {
                 std::ptr::null_mut(),
             );
         }
+        // SAFETY: Removed in window_closed with the same self and key; context is unused (null).
+        unsafe {
+            window.addObserver_forKeyPath_options_context(
+                self,
+                &NSString::from_str("effectiveAppearance"),
+                NSKeyValueObservingOptions::New,
+                std::ptr::null_mut(),
+            );
+        }
         let _ = ivars.container.set(container);
         // Private windows get a configuration that shares no cookies etc. with other windows;
         // normal windows use per-profile configurations.
@@ -2694,6 +2706,7 @@ impl WindowController {
             unsafe {
                 window.removeObserver_forKeyPath(self, &NSString::from_str("contentLayoutRect"));
                 window.removeObserver_forKeyPath(self, &NSString::from_str("firstResponder"));
+                window.removeObserver_forKeyPath(self, &NSString::from_str("effectiveAppearance"));
             }
             window.setDelegate(None);
         }
