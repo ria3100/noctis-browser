@@ -129,8 +129,9 @@ A child window that never becomes key, so the focus stays in the field. ↑↓ s
   and a word say what a drop will do. Dropping on the outer fifth of the page pairs the tab with the one shown before. Pinned tabs only reorder. Esc puts everything back.
 - The drop cue sits on the row itself, without a backdrop: the dragged tab's favicon, the word (caption, secondary) and the
   Split View button, drawn like the row's close button and "on" while a drop would split. The row's title fades out before them,
-  and the word is left out where the title would have less than 56pt. While a drop has a target, the dragged copy is hidden
-  (dimmed to its favicon in the compact sidebar), so two titles never overlap. The outline is 1pt, secondary.
+  and where the title would have less than 40pt, first the favicon and then the word is left out. While a drop
+  has a target, the dragged copy is hidden (dimmed to its favicon in the compact sidebar), so two titles never overlap.
+  The outline is 1pt, secondary.
 - A new folder's name is edited in its header; in the compact sidebar in a sheet.
 - The two tabs of a Split View pair are listed together on one backdrop with a border, left tab on top.
 

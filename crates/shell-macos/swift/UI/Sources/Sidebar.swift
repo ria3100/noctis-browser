@@ -56,7 +56,7 @@ enum SidebarLayout {
     static let dropBorderWidth: CGFloat = 1
     /// The least width of a drop target's title, its fade included, beside the word for the drop;
     /// with less, the word is left out.
-    static let dropTitleMinWidth: CGFloat = 56
+    static let dropTitleMinWidth: CGFloat = 40
     /// Opacity of the compact sidebar's dragged favicon over a row it can be dropped on.
     static let copyOpacityOnTarget: Double = 0.2
     /// Seconds a dropped tab waits for the list with its new folder before it settles anyway.
@@ -1752,15 +1752,14 @@ private struct DropCue: View {
         let title = cue.indent + Sizing.icon + SidebarLayout.titleGap + SidebarLayout.dropTitleMinWidth
         return HStack(spacing: Spacing.small) {
             if let label, let id = drag.id, let dragged = model.tabs[id]?.tab {
-                TabFavicon(model: model, content: dragged)
+                // What a drop does matters more than what is dragged.
                 ViewThatFits(in: .horizontal) {
-                    Text(label)
-                        .textRole(.caption)
-                        .foregroundStyle(ColorRole.secondaryText)
-                        .materialInk()
-                        .lineLimit(1)
-                        .fixedSize()
-                    Color.clear.frame(width: 0, height: 0)
+                    HStack(spacing: Spacing.small) {
+                        TabFavicon(model: model, content: dragged)
+                        word(label)
+                    }
+                    word(label)
+                    TabFavicon(model: model, content: dragged)
                 }
             }
             if cue.button {
@@ -1777,6 +1776,15 @@ private struct DropCue: View {
         // In a row too narrow for the title's room, the button stays at the trailing edge.
         .frame(minWidth: 0, maxWidth: .infinity, alignment: .trailing)
         .frame(height: SidebarLayout.tabRowHeight)
+    }
+
+    private func word(_ label: String) -> some View {
+        Text(label)
+            .textRole(.caption)
+            .foregroundStyle(ColorRole.secondaryText)
+            .materialInk()
+            .lineLimit(1)
+            .fixedSize()
     }
 
     private var label: String? {
