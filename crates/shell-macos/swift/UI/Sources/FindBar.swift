@@ -54,16 +54,30 @@ final class FindBarModel {
     }
 }
 
+/// The narrowest the bar shows the match count, and Match Case, beside its field.
+private let countWidth: CGFloat = 300
+private let caseWidth: CGFloat = 240
+
 struct FindBarScreen: View {
     @Bindable var model: FindBarModel
 
     var body: some View {
-        HStack(spacing: Spacing.standard) {
+        // A narrow bar leaves parts out, so Previous, Next and Close stay in it. The field stays the
+        // same view at every width, keeping its text and focus.
+        GeometryReader { proxy in
+            bar(width: proxy.size.width)
+                .frame(width: proxy.size.width, height: proxy.size.height)
+        }
+        .floatingGlass(.reading, in: Capsule())
+    }
+
+    private func bar(width: CGFloat) -> some View {
+        HStack(spacing: width >= caseWidth ? Spacing.standard : Spacing.tight) {
             SearchField(
                 L10n.windowFindPlaceholder, text: $model.query, clearLabel: L10n.windowSearchFieldClear,
                 placeholder: L10n.windowFindPlaceholder, onCommand: { model.command($0) }
             )
-            if !model.snapshot.count.isEmpty {
+            if width >= countWidth, !model.snapshot.count.isEmpty {
                 Text(model.snapshot.count)
                     .textRole(.caption)
                     .monospacedDigit()
@@ -71,16 +85,16 @@ struct FindBarScreen: View {
                     .lineLimit(1)
                     .fixedSize()
             }
-            IconButton(L10n.windowFindCaseSensitive, symbol: "textformat", isOn: model.snapshot.caseSensitive) {
-                model.rust.findBar(.toggleCase)
+            if width >= caseWidth {
+                IconButton(L10n.windowFindCaseSensitive, symbol: "textformat", isOn: model.snapshot.caseSensitive) {
+                    model.rust.findBar(.toggleCase)
+                }
             }
             IconButton(L10n.windowFindPrevious, symbol: "chevron.up") { model.rust.findBar(.next(backward: true)) }
             IconButton(L10n.windowFindNext, symbol: "chevron.down") { model.rust.findBar(.next(backward: false)) }
             IconButton(L10n.windowFindClose, symbol: "xmark") { model.rust.findBar(.close) }
         }
-        .padding(.horizontal, Spacing.standard)
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .floatingGlass(.reading, in: Capsule())
+        .padding(.horizontal, width >= caseWidth ? Spacing.standard : Spacing.tight)
     }
 }
 

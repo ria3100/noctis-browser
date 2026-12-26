@@ -32,7 +32,9 @@ public struct Tile: View {
                 Text(title)
                     .textRole(.caption, weight: .medium)
                     .foregroundStyle(ColorRole.text)
-                    .lineLimit(1)
+                    .multilineTextAlignment(.center)
+                    // Two lines' room under every tile, so a row of them lines up.
+                    .lineLimit(2, reservesSpace: true)
                     .truncationMode(.tail)
             }
             .padding(.vertical, Spacing.medium)

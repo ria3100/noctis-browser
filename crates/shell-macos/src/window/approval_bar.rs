@@ -77,6 +77,8 @@ pub(crate) struct ApprovalBar {
     /// The label cannot show the whole confirmation in `MAX_LINES` lines: the second button
     /// opens it in the agent column instead of allowing, so nothing is allowed unread.
     cut_off: Cell<bool>,
+    /// Placed under the device bar, when last laid out.
+    lowered: Cell<bool>,
     /// Drawn instead of the AppKit bar, which stays hidden and only measures the text.
     swift: Option<SwiftView>,
     /// Whether the Swift bar showed the whole text, when it last said.
@@ -166,17 +168,23 @@ impl WindowController {
             bar.reading.forget();
             self.hold_approval_input();
         }
-        match current {
-            Some((_, _, text, per_site)) => {
-                bar.label.setStringValue(&NSString::from_str(&text));
-                bar.label.setToolTip(Some(&NSString::from_str(&text)));
-                bar.per_site.set(per_site);
-                bar.glass.refresh_theme();
-                bar.set_hidden(false);
-                self.layout_approval_bar(self.page_area());
-            }
-            None => bar.set_hidden(true),
+        if let Some((_, _, text, per_site)) = current {
+            bar.label.setStringValue(&NSString::from_str(&text));
+            bar.label.setToolTip(Some(&NSString::from_str(&text)));
+            bar.per_site.set(per_site);
+            bar.glass.refresh_theme();
+            bar.set_hidden(false);
+            self.layout_approval_bar(self.page_area());
+        } else {
+            bar.set_hidden(true);
+            self.layout_find_bar(self.page_area());
         }
+    }
+
+    /// Where the bar is while it shows a confirmation.
+    pub(super) fn approval_bar_frame(&self) -> Option<NSRect> {
+        let bar = self.ivars().approval_bar.get()?;
+        bar.shown.borrow().is_some().then(|| bar.glass.view.frame())
     }
 
     pub(super) fn layout_approval_bar(&self, page: NSRect) {
@@ -185,12 +193,17 @@ impl WindowController {
         };
         let width = (page.size.width - MARGIN * 2.0).clamp(0.0, MAX_WIDTH);
         let height = bar.fit_label(width);
+        let x = page.origin.x + (page.size.width - width) / 2.0;
+        let strip = self.responsive_bar_frame(page);
+        let top = crate::find_bar::top_under(page, x, width, [strip, None]);
+        // The buttons are somewhere else from here on, so a click on its way must not land.
+        let moved = bar.lowered.replace(strip.is_some()) != strip.is_some();
+        if moved && bar.shown.borrow().is_some() {
+            self.hold_approval_input();
+        }
         let place = |height: f64| {
             bar.glass.view.setFrame(NSRect::new(
-                NSPoint::new(
-                    page.origin.x + (page.size.width - width) / 2.0,
-                    page.origin.y + page.size.height - height - MARGIN,
-                ),
+                NSPoint::new(x, top - height),
                 NSSize::new(width, height),
             ));
             if let Some(swift) = &bar.swift {
@@ -204,6 +217,7 @@ impl WindowController {
         }
         self.wait_again_if_allow_appeared();
         self.update_swift_approval_bar();
+        self.layout_find_bar(page);
     }
 
     /// Starts the wait before the bar's buttons take a click.
@@ -511,6 +525,7 @@ fn make(mtm: MainThreadMarker, target: &WindowController) -> ApprovalBar {
         reading: Reading::default(),
         per_site: Cell::new(false),
         cut_off: Cell::new(false),
+        lowered: Cell::new(false),
         swift: None,
         report: Cell::new(None),
     }

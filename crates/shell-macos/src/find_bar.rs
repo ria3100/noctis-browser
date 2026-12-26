@@ -24,6 +24,8 @@ use objc2_app_kit::{
 use objc2_foundation::{NSArray, NSEdgeInsets, NSPoint, NSRect, NSSize, NSString};
 
 pub const WIDTH: f64 = 392.0;
+/// The narrowest the bar gets, which still holds a little of the field and its buttons.
+const MIN_WIDTH: f64 = 160.0;
 pub const HEIGHT: f64 = 40.0;
 /// Inset from the page's top-right corner.
 pub const MARGIN: f64 = spacing::MEDIUM;
@@ -33,6 +35,29 @@ const FIELD_WIDTH: f64 = 190.0;
 const COUNT_WIDTH: f64 = 64.0;
 /// Short English text so it fits in `COUNT_WIDTH`.
 pub const NOT_FOUND_LABEL: &str = "Not found";
+
+/// Where the top of a bar spanning `x` for `width` goes: just inside the top of `page`, or under
+/// whichever of the bars `above` it would overlap.
+pub fn top_under(page: NSRect, x: f64, width: f64, above: [Option<NSRect>; 2]) -> f64 {
+    above
+        .into_iter()
+        .flatten()
+        .filter(|a| a.origin.x < x + width && x < a.origin.x + a.size.width)
+        .map(|a| a.origin.y - spacing::SMALL)
+        .fold(page.origin.y + page.size.height - MARGIN, f64::min)
+}
+
+/// The bar's width in an area `width` wide.
+pub fn fitted_width(width: f64) -> f64 {
+    (width - MARGIN * 2.0).clamp(MIN_WIDTH, WIDTH)
+}
+
+/// The bar's frame, `width` wide, at the top right of `area`, clear of the bars `above`.
+pub fn frame(area: NSRect, width: f64, above: [Option<NSRect>; 2]) -> NSRect {
+    let x = area.origin.x + area.size.width - width - MARGIN;
+    let top = top_under(area, x, width, above);
+    NSRect::new(NSPoint::new(x, top - HEIGHT), NSSize::new(width, HEIGHT))
+}
 
 pub struct FindBar {
     pub view: Retained<NSView>,
@@ -70,6 +95,11 @@ impl FindBar {
                 revision: Cell::new(0),
             },
         }
+    }
+
+    /// Whether the bar is the Swift one, which folds what does not fit.
+    pub(crate) fn folds(&self) -> bool {
+        matches!(self.content, Content::Swift { .. })
     }
 
     pub(crate) fn query(&self) -> String {
@@ -310,12 +340,56 @@ pub fn count_script(query: &str, case_sensitive: bool) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::js_string;
+    use super::{HEIGHT, MARGIN, MIN_WIDTH, WIDTH, fitted_width, frame, js_string};
+    use crate::ui::tokens::spacing;
+    use objc2_foundation::{NSPoint, NSRect, NSSize};
 
     #[test]
     fn escapes_js_strings() {
         assert_eq!(js_string("a\"b\\c\nd"), "\"a\\\"b\\\\c\\nd\"");
         assert_eq!(js_string("日本語"), "\"日本語\"");
         assert_eq!(js_string("\u{1}"), "\"\\u0001\"");
+    }
+
+    fn rect(x: f64, y: f64, width: f64, height: f64) -> NSRect {
+        NSRect::new(NSPoint::new(x, y), NSSize::new(width, height))
+    }
+
+    #[test]
+    fn the_find_bar_goes_under_a_bar_it_would_overlap() {
+        let page = rect(0.0, 0.0, 800.0, 600.0);
+        let alone = frame(page, WIDTH, [None, None]);
+        assert!((alone.origin.y + HEIGHT + MARGIN - 600.0).abs() < f64::EPSILON);
+        let under = frame(page, WIDTH, [None, Some(rect(80.0, 500.0, 640.0, 88.0))]);
+        assert!((under.origin.y + HEIGHT + spacing::SMALL - 500.0).abs() < f64::EPSILON);
+        assert!((under.origin.x - alone.origin.x).abs() < f64::EPSILON);
+    }
+
+    #[test]
+    fn the_find_bar_stays_beside_a_bar_that_leaves_it_room() {
+        let page = rect(0.0, 0.0, 1600.0, 600.0);
+        let beside = frame(page, WIDTH, [None, Some(rect(480.0, 548.0, 640.0, HEIGHT))]);
+        assert!((beside.origin.y - frame(page, WIDTH, [None, None]).origin.y).abs() < f64::EPSILON);
+    }
+
+    #[test]
+    fn bars_stack_under_every_bar_they_would_overlap() {
+        let page = rect(0.0, 0.0, 800.0, 600.0);
+        let strip = rect(0.0, 560.0, 800.0, 40.0);
+        let under_strip = frame(page, WIDTH, [Some(strip), None]);
+        assert!((under_strip.origin.y + HEIGHT + spacing::SMALL - 560.0).abs() < f64::EPSILON);
+        let both = frame(
+            page,
+            WIDTH,
+            [Some(strip), Some(rect(80.0, 500.0, 640.0, 56.0))],
+        );
+        assert!((both.origin.y + HEIGHT + spacing::SMALL - 500.0).abs() < f64::EPSILON);
+    }
+
+    #[test]
+    fn a_narrow_area_narrows_the_bar_down_to_its_buttons() {
+        assert!((fitted_width(1000.0) - WIDTH).abs() < f64::EPSILON);
+        assert!((fitted_width(200.0) - (200.0 - MARGIN * 2.0)).abs() < f64::EPSILON);
+        assert!((fitted_width(100.0) - MIN_WIDTH).abs() < f64::EPSILON);
     }
 }
