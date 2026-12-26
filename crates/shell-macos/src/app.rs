@@ -155,6 +155,8 @@ define_class!(
         fn should_terminate(&self, _app: &NSApplication) -> NSApplicationTerminateReply {
             let mtm = self.mtm();
             if crate::window::terminal_close::app_may_quit(mtm) && crate::downloads::may_quit(mtm) {
+                // Sheets left open do not keep the app from quitting; what they ask is denied.
+                crate::swift_ui::deny_all();
                 crate::terminal_restore::begin_capture();
                 save_all_sessions();
                 crate::terminal_restore::end_capture();

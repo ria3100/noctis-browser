@@ -379,14 +379,8 @@ private struct StripDotMark: View {
         }
         .frame(width: diameter, height: diameter)
         .opacity(dot.mark == .busy && dim ? SidebarLayout.blinkMinOpacity : 1)
-        .onChange(of: dot.mark == .busy, initial: true) { _, busy in
-            guard busy, !reduceMotion else {
-                dim = false
-                return
-            }
-            withAnimation(.easeInOut(duration: SidebarLayout.blinkDuration).repeatForever(autoreverses: true)) {
-                dim = true
-            }
+        .onChange(of: dot.mark == .busy && !reduceMotion, initial: true) { _, blinks in
+            blink(&dim, blinks)
         }
     }
 }
