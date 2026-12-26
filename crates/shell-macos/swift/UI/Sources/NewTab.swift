@@ -93,7 +93,7 @@ struct NewTabScreen: View {
         let count = model.snapshot.shortcuts.count + (model.snapshot.canAdd ? 1 : 0)
         let fit = Int(((width + Spacing.standard) / (Sizing.tile + Spacing.standard)).rounded(.down))
         let columns = max(1, min(NewTabLayout.columns, fit, count))
-        return LazyVGrid(columns: Array(repeating: GridItem(.fixed(Sizing.tile), spacing: Spacing.standard), count: columns), spacing: Spacing.standard) {
+        return LazyVGrid(columns: Array(repeating: GridItem(.fixed(Sizing.tile), spacing: Spacing.standard, alignment: .top), count: columns), spacing: Spacing.standard) {
             ForEach(Array(model.snapshot.shortcuts.enumerated()), id: \.offset) { index, shortcut in
                 Tile(shortcut.title, image: model.shortcutIcons[safe: index] ?? nil, symbol: "globe", tooltip: shortcut.url) {
                     model.rust.newTab(.openShortcut(index: UInt32(index), url: shortcut.url))
