@@ -512,7 +512,13 @@ impl WindowController {
 
     /// The drag of the tab Swift knows as `key` ended without a drop.
     pub(crate) fn cancel_swift_tab_drag(&self, key: u64) {
-        self.end_swift_tab_drag(key);
+        let Some(drag) = self.end_swift_tab_drag(key) else {
+            return;
+        };
+        let now = self.ivars().tabs.borrow().layout().arrangement(drag.id);
+        if drag.origin.is_some_and(|origin| origin.arrangement != now) {
+            save_all_sessions();
+        }
     }
 
     /// Ends the drag of the tab Swift knows as `key` and undoes what it moved.
