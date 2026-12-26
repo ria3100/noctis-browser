@@ -166,17 +166,23 @@ impl WindowController {
             bar.reading.forget();
             self.hold_approval_input();
         }
-        match current {
-            Some((_, _, text, per_site)) => {
-                bar.label.setStringValue(&NSString::from_str(&text));
-                bar.label.setToolTip(Some(&NSString::from_str(&text)));
-                bar.per_site.set(per_site);
-                bar.glass.refresh_theme();
-                bar.set_hidden(false);
-                self.layout_approval_bar(self.page_area());
-            }
-            None => bar.set_hidden(true),
+        if let Some((_, _, text, per_site)) = current {
+            bar.label.setStringValue(&NSString::from_str(&text));
+            bar.label.setToolTip(Some(&NSString::from_str(&text)));
+            bar.per_site.set(per_site);
+            bar.glass.refresh_theme();
+            bar.set_hidden(false);
+            self.layout_approval_bar(self.page_area());
+        } else {
+            bar.set_hidden(true);
+            self.layout_find_bar(self.page_area());
         }
+    }
+
+    /// Where the bar is while it shows a confirmation.
+    pub(super) fn approval_bar_frame(&self) -> Option<NSRect> {
+        let bar = self.ivars().approval_bar.get()?;
+        bar.shown.borrow().is_some().then(|| bar.glass.view.frame())
     }
 
     pub(super) fn layout_approval_bar(&self, page: NSRect) {
@@ -204,6 +210,7 @@ impl WindowController {
         }
         self.wait_again_if_allow_appeared();
         self.update_swift_approval_bar();
+        self.layout_find_bar(page);
     }
 
     /// Starts the wait before the bar's buttons take a click.

@@ -34,6 +34,18 @@ const COUNT_WIDTH: f64 = 64.0;
 /// Short English text so it fits in `COUNT_WIDTH`.
 pub const NOT_FOUND_LABEL: &str = "Not found";
 
+/// The bar's frame at the top right of `page`, or under `above` (another bar at the page's top)
+/// where the two would overlap.
+pub fn frame(page: NSRect, above: Option<NSRect>) -> NSRect {
+    let x = page.origin.x + page.size.width - WIDTH - MARGIN;
+    let top = above
+        .filter(|a| a.origin.x < x + WIDTH && x < a.origin.x + a.size.width)
+        .map_or(page.origin.y + page.size.height - MARGIN, |a| {
+            a.origin.y - spacing::SMALL
+        });
+    NSRect::new(NSPoint::new(x, top - HEIGHT), NSSize::new(WIDTH, HEIGHT))
+}
+
 pub struct FindBar {
     pub view: Retained<NSView>,
     content: Content,
@@ -310,12 +322,35 @@ pub fn count_script(query: &str, case_sensitive: bool) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::js_string;
+    use super::{HEIGHT, MARGIN, frame, js_string};
+    use crate::ui::tokens::spacing;
+    use objc2_foundation::{NSPoint, NSRect, NSSize};
 
     #[test]
     fn escapes_js_strings() {
         assert_eq!(js_string("a\"b\\c\nd"), "\"a\\\"b\\\\c\\nd\"");
         assert_eq!(js_string("日本語"), "\"日本語\"");
         assert_eq!(js_string("\u{1}"), "\"\\u0001\"");
+    }
+
+    fn rect(x: f64, y: f64, width: f64, height: f64) -> NSRect {
+        NSRect::new(NSPoint::new(x, y), NSSize::new(width, height))
+    }
+
+    #[test]
+    fn the_find_bar_goes_under_a_bar_it_would_overlap() {
+        let page = rect(0.0, 0.0, 800.0, 600.0);
+        let alone = frame(page, None);
+        assert!((alone.origin.y + HEIGHT + MARGIN - 600.0).abs() < f64::EPSILON);
+        let under = frame(page, Some(rect(80.0, 500.0, 640.0, 88.0)));
+        assert!((under.origin.y + HEIGHT + spacing::SMALL - 500.0).abs() < f64::EPSILON);
+        assert!((under.origin.x - alone.origin.x).abs() < f64::EPSILON);
+    }
+
+    #[test]
+    fn the_find_bar_stays_beside_a_bar_that_leaves_it_room() {
+        let page = rect(0.0, 0.0, 1600.0, 600.0);
+        let beside = frame(page, Some(rect(480.0, 548.0, 640.0, HEIGHT)));
+        assert!((beside.origin.y - frame(page, None).origin.y).abs() < f64::EPSILON);
     }
 }

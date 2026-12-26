@@ -16,12 +16,12 @@ use objc2_web_kit::WKWebView;
 use super::inspector_slot;
 use super::responsive::Emulation;
 use super::terminal_strip::STRIP_HEIGHT;
+use crate::terminal;
 use crate::ui::animation_duration;
 use crate::ui::is_same_object;
 use crate::ui::tokens::{motion, spacing};
 use crate::window::sidebar::{SIDEBAR_COMPACT_WIDTH, SIDEBAR_DIVIDER_WIDTH};
 use crate::window::{TabId, WindowController};
-use crate::{find_bar, terminal};
 
 /// Gap between the page panel and the window edges, chat and terminal.
 pub(crate) const PAGE_MARGIN: f64 = spacing::STANDARD;
@@ -234,16 +234,8 @@ impl WindowController {
         if let Some(link_status) = ivars.link_status.get() {
             link_status.layout(self.page_area());
         }
-        if let Some(find_bar) = ivars.find_bar.get() {
-            find_bar.view.setFrame(NSRect::new(
-                NSPoint::new(
-                    page.origin.x + page.size.width - find_bar::WIDTH - find_bar::MARGIN,
-                    page.origin.y + page.size.height - find_bar::HEIGHT - find_bar::MARGIN,
-                ),
-                NSSize::new(find_bar::WIDTH, find_bar::HEIGHT),
-            ));
-        }
         self.layout_approval_bar(page);
+        self.layout_find_bar(page);
         self.layout_copy_notice(page);
         // A tab that joined Split View is shown now.
         if ivars.split.get().is_some() && !ivars.held_dialogs.borrow().is_empty() {
