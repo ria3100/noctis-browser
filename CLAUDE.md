@@ -1,18 +1,25 @@
 # CLAUDE.md
 
-Noctis is a web browser for macOS (WebKit, Rust + objc2). See README.md for the overview and layout, and docs/FEATURES.md for features.
+Noctis is a web browser for macOS (WebKit, Rust + objc2, screens in SwiftUI). See README.md for the overview and layout, and docs/FEATURES.md for features.
 
 ## Build and verify
 
 ```sh
-nix develop -c bash -c 'cargo fmt --all; cargo test -q --workspace; pnpm -C crates/shell-macos/js install --frozen-lockfile --prefer-offline --silent; pnpm -C crates/shell-macos/js --silent verify; cargo clippy -q --workspace --all-targets --message-format=short; scripts/bundle.sh'
+scripts/check.sh              # every check, then the .app
+scripts/check.sh --no-bundle  # only the checks
+scripts/check.sh --fix        # also formats the code
 ```
 
 - Keep clippy warnings at zero (pedantic is enabled; configuration is in `[workspace.lints]` in Cargo.toml and in clippy.toml).
-- In a git worktree, end the command with `scripts/bundle.sh --test` instead of `scripts/bundle.sh` (the default bundle stops there). A test build has the bundle ID `<ID>.test`, is never chosen to open links or files, and always runs with a temporary profile, so its settings and data stay apart from the installed app's.
-- After changing the UI, launch the `.app` and check it on screen. Test with a test build (`scripts/bundle.sh --test`); with the real bundle ID, use `NOCTIS_TEMPORARY_PROFILE=1` so the user's data is not touched.
-- If libghostty is missing, run `scripts/build-libghostty.sh` first.
-- `cargo test` runs first because it exports the ts-rs types that the TypeScript check reads; `pnpm verify` (format, type check, lint, tests, bundle) runs before the Rust build that embeds its output.
+- In a git worktree the script makes a test build (`scripts/bundle.sh --test`; the default bundle stops there). A test build has the bundle ID `<ID>.test`, is never chosen to open links or files, and always runs with a temporary profile, so its settings and data stay apart from the installed app's.
+- After changing the UI, launch the `.app` and check it on screen. Tests that run the app use only a test build. Close only what you launched, with a normal quit, then check that no crash report (`~/Library/Logs/DiagnosticReports/noctis*.ips`) was added and no process is left.
+- If libghostty is missing, run `scripts/build-libghostty.sh` first (a worktree uses the main checkout's).
+- The order in the script matters: `cargo test` exports the types that the TypeScript check reads, and the Rust build embeds the output of the JS build.
+
+## Public repository
+
+- Do not write about unfixed security problems in code, documents or commit messages, nor in a way that lets a reader tell there is one.
+- Do not name other browsers or products, except where a feature works with them (importing, extensions, agents).
 
 ## Scripts injected into web views
 
@@ -28,6 +35,12 @@ nix develop -c bash -c 'cargo fmt --all; cargo test -q --workspace; pnpm -C crat
 - The UI is localized (10 languages, English is the source). See "UI strings" below.
 - All code comments, including doc comments, `// SAFETY:` comments and `#[expect]` `reason` strings, are written in English.
 - Repository documents (Markdown, etc.) are written in English.
+
+## Swift screens
+
+- Rust owns state and decisions; Swift (`crates/shell-macos/swift/`) owns what is drawn and how it is handled, and sends typed actions back. The rules at the boundary are in docs/migration/ARCHITECTURE.md.
+- The types between them are declared in `src/swift_ui/contract.rs`. Never edit `swift/UI/Generated/Contract.swift` by hand; `cargo test` writes it, and it is committed.
+- `build.rs` compiles the Swift modules with Xcode's `swiftc` (Swift 6, main-actor isolation by default), so Xcode is required.
 
 ## UI strings
 
