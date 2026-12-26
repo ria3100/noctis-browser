@@ -193,8 +193,6 @@ pub(crate) use registry::{
 };
 pub(crate) use settings::{Theme, search_engine};
 pub(crate) use tabs::{Activation, AddressText, AgentTab};
-pub(crate) use toolbar::toolbar_symbol;
-pub(crate) use toolbar_button::toolbar_button;
 
 use crate::cocoa::{NavigationActionExt, WebViewExt, keep_when_closed};
 use std::cell::{Cell, OnceCell, RefCell};

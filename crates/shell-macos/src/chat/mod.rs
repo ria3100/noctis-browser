@@ -18,15 +18,13 @@ use objc2::rc::Retained;
 use objc2::runtime::{AnyObject, ProtocolObject, Sel};
 use objc2::{DefinedClass, MainThreadMarker, MainThreadOnly, define_class, msg_send, sel};
 use objc2_app_kit::{
-    NSAccessibility, NSApplication, NSAutoresizingMaskOptions, NSBox, NSBoxType, NSButton, NSColor,
-    NSControlStateValueOff, NSControlStateValueOn, NSEvent, NSEventModifierFlags, NSFont, NSImage,
-    NSImageSymbolConfiguration, NSLayoutConstraint, NSMenu, NSMenuItem, NSPopUpButton,
-    NSScrollView, NSStackView, NSTextDelegate, NSTextField, NSTextView, NSTextViewDelegate, NSView,
+    NSAccessibility, NSApplication, NSAutoresizingMaskOptions, NSColor, NSControlStateValueOff,
+    NSControlStateValueOn, NSEvent, NSEventModifierFlags, NSFont, NSLayoutConstraint, NSMenu,
+    NSMenuItem, NSScrollView, NSTextDelegate, NSTextField, NSTextView, NSTextViewDelegate, NSView,
     NSVisualEffectView,
 };
 use objc2_foundation::{
-    NSArray, NSNotification, NSNumber, NSObject, NSObjectProtocol, NSPoint, NSRect, NSSize,
-    NSString,
+    NSArray, NSNotification, NSNumber, NSObject, NSObjectProtocol, NSRect, NSSize, NSString,
 };
 use objc2_web_kit::{
     WKNavigation, WKNavigationAction, WKNavigationActionPolicy, WKNavigationDelegate,
@@ -40,16 +38,11 @@ use crate::cocoa::{
     NavigationActionExt, TargetAction, WebViewExt, menu_item, set_represented_object,
 };
 use crate::space::{Scope, SpaceId};
-use crate::ui::tokens::{color, radius, spacing};
-use crate::ui::{self, secondary_symbol_button};
-use crate::window::{
-    IconButton, TabId, WindowController, all_controllers, controller_for_view, toolbar_button,
-    toolbar_symbol,
-};
+use crate::ui;
+use crate::ui::tokens::{radius, spacing};
+use crate::window::{TabId, WindowController, all_controllers, controller_for_view};
 
 /// Alpha of the window background tint over the column's backdrop while active; higher than the sidebar for legibility.
-const HIDDEN_TABS_SYMBOL: &str = "eye.slash";
-
 const BACKDROP_ACTIVE_TINT_ALPHA: f64 = 0.85;
 
 /// Same, while inactive (25% translucent).
@@ -62,12 +55,6 @@ pub(crate) const CHAT_MAX_WIDTH: f64 = 640.0;
 
 /// NSUserDefaults key for the column width.
 pub(crate) const DEFAULTS_CHAT_WIDTH: &str = "ChatWidth";
-
-/// Height of the session picker row, in points.
-const HEADER_HEIGHT: f64 = 36.0;
-
-/// Points.
-const INPUT_HEIGHT: f64 = 88.0;
 
 /// Height of the row below the input (attach button, attached tabs, send button), in points.
 const INPUT_BOTTOM_ROW_HEIGHT: f64 = 34.0;
@@ -83,10 +70,6 @@ const INPUT_MARGIN: f64 = spacing::MEDIUM;
 
 /// Inset of the text inside the input (sides and top), in points.
 const INPUT_TEXT_INSET: f64 = spacing::MEDIUM;
-
-const INPUT_CORNER_RADIUS: f64 = radius::PANEL;
-
-const SEND_SYMBOL_POINT_SIZE: f64 = 22.0;
 
 /// Maximum title length in menus, in characters.
 const TITLE_MAX_CHARS: usize = 40;
@@ -105,18 +88,11 @@ mod swift;
 #[derive(Default)]
 pub(crate) struct ChatPanelIvars {
     root: OnceCell<Retained<NSVisualEffectView>>,
-    popup: OnceCell<Retained<NSPopUpButton>>,
     web_view: OnceCell<Retained<WKWebView>>,
     input: OnceCell<Retained<NSTextView>>,
     placeholder: OnceCell<Retained<NSTextField>>,
-    send: OnceCell<Retained<NSButton>>,
-    /// Lists the window's hidden tabs; shown only while there are any.
-    hidden_tabs: OnceCell<Retained<IconButton>>,
-    /// Set instead of the AppKit header and input box when they are drawn in Swift.
     swift: OnceCell<swift::Parts>,
     hidden_tab_count: Cell<usize>,
-    attach: OnceCell<Retained<IconButton>>,
-    chips: OnceCell<Retained<NSStackView>>,
     /// Tab keys to attach to the next message.
     attached: RefCell<Vec<u64>>,
     session: Cell<Option<SessionId>>,
@@ -135,23 +111,10 @@ define_class!(
     pub(crate) struct ChatPanel;
 
     impl ChatPanel {
-        #[unsafe(method(sendMessage:))]
-        fn send_message(&self, _sender: Option<&AnyObject>) {
-            self.send_or_stop();
-        }
-
         #[unsafe(method(selectSession:))]
         fn select_session(&self, sender: Option<&NSMenuItem>) {
             if let Some(item) = sender {
                 self.show_session(SessionId::from_tag(item.tag()));
-            }
-        }
-
-        #[unsafe(method(showNewChatMenu:))]
-        fn show_new_chat_menu(&self, sender: Option<&NSButton>) {
-            if let Some(button) = sender {
-                let menu = self.new_chat_menu();
-                pop_up_below(&menu, button);
             }
         }
 
@@ -168,34 +131,10 @@ define_class!(
             }
         }
 
-        #[unsafe(method(showHiddenTabsMenu:))]
-        fn show_hidden_tabs_menu(&self, sender: Option<&NSButton>) {
-            if let Some(button) = sender {
-                let menu = self.hidden_tabs_menu();
-                pop_up_below(&menu, button);
-            }
-        }
-
         #[unsafe(method(showHiddenTab:))]
         fn show_hidden_tab(&self, sender: Option<&NSMenuItem>) {
             if let Some(id) = sender.and_then(|item| TabId::from_tag(item.tag())) {
                 crate::window::show_hidden_tab(id.raw());
-            }
-        }
-
-        #[unsafe(method(showMoreMenu:))]
-        fn show_more_menu(&self, sender: Option<&NSButton>) {
-            if let Some(button) = sender {
-                let menu = self.more_menu();
-                pop_up_below(&menu, button);
-            }
-        }
-
-        #[unsafe(method(showAttachMenu:))]
-        fn show_attach_menu(&self, sender: Option<&NSButton>) {
-            if let Some(button) = sender {
-                let menu = self.attach_menu();
-                menu.popUpMenuPositioningItem_atLocation_inView(None, NSPoint::new(0.0, 0.0), Some(button));
             }
         }
 
@@ -232,14 +171,6 @@ define_class!(
                 }
             }
             self.refresh_chips();
-        }
-
-        #[unsafe(method(removeAttachment:))]
-        fn remove_attachment(&self, sender: Option<&NSButton>) {
-            if let Some(key) = sender.and_then(|b| u64::try_from(b.tag()).ok()) {
-                self.ivars().attached.borrow_mut().retain(|k| *k != key);
-                self.refresh_chips();
-            }
         }
 
         #[unsafe(method(copyExternalCommand:))]
@@ -448,10 +379,6 @@ impl ChatPanel {
         self.ivars().input.get().expect("built in new")
     }
 
-    #[expect(
-        clippy::too_many_lines,
-        reason = "builds the column's views and constraints in one place"
-    )]
     fn build(&self) {
         let mtm = self.mtm();
         let root = ui::chrome_backdrop(mtm);
@@ -459,211 +386,19 @@ impl ChatPanel {
         ui::round_corners(&root, radius::PANEL);
         root.setAutoresizingMask(NSAutoresizingMaskOptions::ViewHeightSizable);
         root.setClipsToBounds(true);
-        if self.build_swift(&root) {
-            return;
-        }
 
-        // Top: session picker, new chat and more actions.
-        let popup =
-            NSPopUpButton::initWithFrame_pullsDown(NSPopUpButton::alloc(mtm), NSRect::ZERO, false);
-        popup.setBordered(false);
-        popup.setFont(Some(&NSFont::systemFontOfSize(NSFont::systemFontSize())));
-        popup.setTranslatesAutoresizingMaskIntoConstraints(false);
-        // Long titles shrink and truncate instead of overlapping the buttons on the right.
-        popup.setContentCompressionResistancePriority_forOrientation(
-            1.0,
-            objc2_app_kit::NSLayoutConstraintOrientation::Horizontal,
-        );
-        popup.setContentHuggingPriority_forOrientation(
-            750.0,
-            objc2_app_kit::NSLayoutConstraintOrientation::Horizontal,
-        );
-        popup.setAccessibilityLabel(Some(&NSString::from_str(&tr!("agent-chat-picker"))));
-        root.addSubview(&popup);
-        // Right-hand buttons look like toolbar buttons (background on hover).
-        let new_chat = toolbar_button(
-            mtm,
-            "noctis.chat.new",
-            toolbar_symbol("square.and.pencil", &tr!("agent-chat-new")).as_deref(),
-            &tr!("agent-chat-new"),
-            self,
-            sel!(showNewChatMenu:),
-        );
-        root.addSubview(&new_chat);
-        let hidden_tabs = toolbar_button(
-            mtm,
-            "noctis.chat.hidden-tabs",
-            toolbar_symbol(HIDDEN_TABS_SYMBOL, &tr!("agent-chat-hidden-tabs")).as_deref(),
-            &tr!("agent-chat-hidden-tabs"),
-            self,
-            sel!(showHiddenTabsMenu:),
-        );
-        hidden_tabs.setHidden(true);
-        root.addSubview(&hidden_tabs);
-        let more = toolbar_button(
-            mtm,
-            "noctis.chat.more",
-            toolbar_symbol("ellipsis", &tr!("agent-chat-more")).as_deref(),
-            &tr!("agent-chat-more"),
-            self,
-            sel!(showMoreMenu:),
-        );
-        root.addSubview(&more);
-        let top_line = separator(mtm);
-        root.addSubview(&top_line);
-
-        // Middle: conversation.
         let web_view = make_chat_web_view(mtm);
         // SAFETY: The delegate is weak; WindowController keeps the ChatPanel alive until the window closes.
         unsafe { web_view.setNavigationDelegate(Some(ProtocolObject::from_ref(self))) };
         web_view.setTranslatesAutoresizingMaskIntoConstraints(false);
-        root.addSubview(&web_view);
-
-        // Bottom: input.
-        let input_box = NSView::new(mtm);
-        let input_fill = ui::field_box(mtm, INPUT_CORNER_RADIUS);
-        input_fill.setTranslatesAutoresizingMaskIntoConstraints(false);
-        input_box.addSubview(&input_fill);
-        input_box.setTranslatesAutoresizingMaskIntoConstraints(false);
-        root.addSubview(&input_box);
         let (scroll, input, placeholder) = self.make_input();
-        input_box.addSubview(&scroll);
-        input_box.addSubview(&placeholder);
-        let send = secondary_symbol_button(
-            mtm,
-            "arrow.up.circle.fill",
-            &tr!("agent-chat-send"),
-            self,
-            sel!(sendMessage:),
-        );
-        send.setImage(send_symbol("arrow.up.circle.fill", &tr!("agent-chat-send")).as_deref());
-        send.setToolTip(Some(&NSString::from_str(&tr!("agent-chat-send-tooltip"))));
-        input_box.addSubview(&send);
-        // Bottom left: attach button and attached tabs.
-        let attach = toolbar_button(
-            mtm,
-            "noctis.chat.attach",
-            toolbar_symbol("paperclip", &tr!("agent-chat-attach")).as_deref(),
-            &tr!("agent-chat-attach"),
-            self,
-            sel!(showAttachMenu:),
-        );
-        input_box.addSubview(&attach);
-        let chips = NSStackView::new(mtm);
-        chips.setOrientation(objc2_app_kit::NSUserInterfaceLayoutOrientation::Horizontal);
-        chips.setSpacing(spacing::SMALL);
-        chips.setTranslatesAutoresizingMaskIntoConstraints(false);
-        // When space runs out, clip the trailing tabs.
-        chips.setClippingResistancePriority_forOrientation(
-            250.0,
-            objc2_app_kit::NSLayoutConstraintOrientation::Horizontal,
-        );
-        input_box.addSubview(&chips);
-
-        let constraints = [
-            popup
-                .centerYAnchor()
-                .constraintEqualToAnchor_constant(&root.topAnchor(), HEADER_HEIGHT / 2.0),
-            popup
-                .leadingAnchor()
-                .constraintEqualToAnchor_constant(&root.leadingAnchor(), PADDING),
-            popup
-                .trailingAnchor()
-                .constraintLessThanOrEqualToAnchor_constant(&hidden_tabs.leadingAnchor(), -PADDING),
-            hidden_tabs
-                .trailingAnchor()
-                .constraintEqualToAnchor(&new_chat.leadingAnchor()),
-            hidden_tabs
-                .centerYAnchor()
-                .constraintEqualToAnchor(&popup.centerYAnchor()),
-            new_chat
-                .trailingAnchor()
-                .constraintEqualToAnchor(&more.leadingAnchor()),
-            new_chat
-                .centerYAnchor()
-                .constraintEqualToAnchor(&popup.centerYAnchor()),
-            more.centerYAnchor()
-                .constraintEqualToAnchor(&popup.centerYAnchor()),
-            more.trailingAnchor()
-                .constraintEqualToAnchor_constant(&root.trailingAnchor(), -PADDING / 2.0),
-            top_line
-                .topAnchor()
-                .constraintEqualToAnchor_constant(&root.topAnchor(), HEADER_HEIGHT),
-            top_line
-                .leadingAnchor()
-                .constraintEqualToAnchor(&root.leadingAnchor()),
-            top_line
-                .trailingAnchor()
-                .constraintEqualToAnchor(&root.trailingAnchor()),
-            web_view
-                .topAnchor()
-                .constraintEqualToAnchor(&top_line.bottomAnchor()),
-            web_view
-                .leadingAnchor()
-                .constraintEqualToAnchor(&root.leadingAnchor()),
-            web_view
-                .trailingAnchor()
-                .constraintEqualToAnchor(&root.trailingAnchor()),
-            web_view
-                .bottomAnchor()
-                .constraintEqualToAnchor_constant(&input_box.topAnchor(), -PADDING),
-            input_box
-                .leadingAnchor()
-                .constraintEqualToAnchor_constant(&root.leadingAnchor(), INPUT_MARGIN),
-            input_box
-                .trailingAnchor()
-                .constraintEqualToAnchor_constant(&root.trailingAnchor(), -INPUT_MARGIN),
-            input_box
-                .bottomAnchor()
-                .constraintEqualToAnchor_constant(&root.bottomAnchor(), -INPUT_MARGIN),
-            input_fill
-                .topAnchor()
-                .constraintEqualToAnchor(&input_box.topAnchor()),
-            input_fill
-                .bottomAnchor()
-                .constraintEqualToAnchor(&input_box.bottomAnchor()),
-            input_fill
-                .leadingAnchor()
-                .constraintEqualToAnchor(&input_box.leadingAnchor()),
-            input_fill
-                .trailingAnchor()
-                .constraintEqualToAnchor(&input_box.trailingAnchor()),
-            input_box
-                .heightAnchor()
-                .constraintEqualToConstant(INPUT_HEIGHT),
-            attach
-                .leadingAnchor()
-                .constraintEqualToAnchor_constant(&input_box.leadingAnchor(), 3.0),
-            attach
-                .centerYAnchor()
-                .constraintEqualToAnchor(&send.centerYAnchor()),
-            chips
-                .leadingAnchor()
-                .constraintEqualToAnchor_constant(&attach.trailingAnchor(), 2.0),
-            chips
-                .centerYAnchor()
-                .constraintEqualToAnchor(&send.centerYAnchor()),
-            chips
-                .trailingAnchor()
-                .constraintLessThanOrEqualToAnchor_constant(&send.leadingAnchor(), -6.0),
-            send.trailingAnchor()
-                .constraintEqualToAnchor_constant(&input_box.trailingAnchor(), -7.0),
-            send.bottomAnchor()
-                .constraintEqualToAnchor_constant(&input_box.bottomAnchor(), -7.0),
-        ];
-        NSLayoutConstraint::activateConstraints(&NSArray::from_retained_slice(&constraints));
-        place_input(&input_box, &scroll, &placeholder);
+        self.add_swift_parts(&root, &web_view, &scroll, &placeholder);
 
         let ivars = self.ivars();
         let _ = ivars.root.set(root);
-        let _ = ivars.popup.set(popup);
         let _ = ivars.web_view.set(web_view.clone());
         let _ = ivars.input.set(input);
         let _ = ivars.placeholder.set(placeholder);
-        let _ = ivars.send.set(send);
-        let _ = ivars.hidden_tabs.set(hidden_tabs);
-        let _ = ivars.attach.set(attach);
-        let _ = ivars.chips.set(chips);
         web_view.load_html(&chat_html(), None);
     }
 
@@ -814,42 +549,8 @@ impl ChatPanel {
             .collect();
         let mut attached = self.ivars().attached.borrow_mut();
         attached.retain(|key| tabs.iter().any(|t| t.id.raw() == *key));
-        let Some(chips) = self.ivars().chips.get() else {
-            drop(attached);
-            self.update_swift_composer();
-            return;
-        };
-        for view in chips.arrangedSubviews() {
-            chips.removeArrangedSubview(&view);
-            view.removeFromSuperview();
-        }
-        let mtm = self.mtm();
-        for key in attached.iter() {
-            let Some(tab) = tabs.iter().find(|t| t.id.raw() == *key) else {
-                continue;
-            };
-            let title = if tab.title.trim().is_empty() {
-                &tab.url
-            } else {
-                &tab.title
-            };
-            let chip = crate::cocoa::button(
-                mtm,
-                &truncate(title, CHIP_TITLE_MAX_CHARS),
-                self,
-                sel!(removeAttachment:),
-            );
-            chip.setBezelStyle(objc2_app_kit::NSBezelStyle::AccessoryBar);
-            chip.setControlSize(objc2_app_kit::NSControlSize::Small);
-            chip.setImage(ui::symbol_image("xmark", &tr!("agent-chat-detach")).as_deref());
-            chip.setImagePosition(objc2_app_kit::NSCellImagePosition::ImageTrailing);
-            chip.setTag(isize::try_from(*key).unwrap_or(-1));
-            chip.setToolTip(Some(&NSString::from_str(&tr!(
-                "agent-chat-detach-tooltip",
-                title = title.as_str()
-            ))));
-            chips.addArrangedSubview(&chip);
-        }
+        drop(attached);
+        self.update_swift_composer();
     }
 
     /// Summarize-page and ask-about-page actions. Sends `prompt` immediately if given; otherwise attaches
@@ -1093,13 +794,7 @@ impl ChatPanel {
     }
 
     fn refresh_sessions(&self) {
-        let Some(popup) = self.ivars().popup.get() else {
-            self.update_swift_header();
-            return;
-        };
-        popup.setMenu(Some(&self.session_menu()));
-        let tag = self.ivars().session.get().map_or(0, SessionId::tag);
-        popup.selectItemWithTag(tag);
+        self.update_swift_header();
     }
 
     /// The conversations of all spaces, grouped by space.
@@ -1357,9 +1052,6 @@ impl ChatPanel {
         let external =
             ivars.session.get().and_then(Self::session_kind) == Some(AgentKind::External);
         self.input().setEditable(!external);
-        if let Some(attach) = ivars.attach.get() {
-            attach.setHidden(external);
-        }
         if let Some(placeholder) = ivars.placeholder.get() {
             placeholder.setStringValue(&NSString::from_str(&if external {
                 tr!("agent-chat-external-placeholder")
@@ -1367,30 +1059,6 @@ impl ChatPanel {
                 tr!("agent-chat-message-placeholder")
             }));
             placeholder.setHidden(self.input().string().length() > 0);
-        }
-        if let Some(send) = ivars.send.get() {
-            let (symbol, description, tooltip) = if busy {
-                (
-                    "stop.circle.fill",
-                    tr!("agent-chat-stop"),
-                    tr!("agent-chat-stop"),
-                )
-            } else {
-                (
-                    "arrow.up.circle.fill",
-                    tr!("agent-chat-send"),
-                    tr!("agent-chat-send-tooltip"),
-                )
-            };
-            send.setImage(send_symbol(symbol, &description).as_deref());
-            send.setToolTip(Some(&NSString::from_str(&tooltip)));
-            send.setHidden(external);
-            let color = if busy || self.input().string().length() > 0 {
-                color::text()
-            } else {
-                color::tertiary_text()
-            };
-            send.setContentTintColor(Some(&color));
         }
         self.update_swift_composer();
         if ivars.loaded.get() {
@@ -1491,22 +1159,6 @@ fn place_input(input_box: &NSView, scroll: &NSScrollView, placeholder: &NSTextFi
             .constraintEqualToAnchor_constant(&input_box.topAnchor(), INPUT_TEXT_INSET),
     ];
     NSLayoutConstraint::activateConstraints(&NSArray::from_retained_slice(&constraints));
-}
-
-fn separator(mtm: MainThreadMarker) -> Retained<NSBox> {
-    let line = NSBox::new(mtm);
-    line.setBoxType(NSBoxType::Separator);
-    line.setTranslatesAutoresizingMaskIntoConstraints(false);
-    line
-}
-
-fn pop_up_below(menu: &NSMenu, button: &NSButton) {
-    let bounds = button.bounds();
-    menu.popUpMenuPositioningItem_atLocation_inView(
-        None,
-        NSPoint::new(0.0, bounds.size.height + 4.0),
-        Some(button),
-    );
 }
 
 /// Conversation web view with a non-persistent data store and a transparent background.
@@ -1798,14 +1450,7 @@ impl ChatPanel {
 
     fn refresh_hidden_tabs(&self, count: usize) {
         self.ivars().hidden_tab_count.set(count);
-        let Some(button) = self.ivars().hidden_tabs.get() else {
-            self.update_swift_header();
-            return;
-        };
-        button.setHidden(count == 0);
-        let label = tr!("agent-chat-hidden-tabs-header", count = count);
-        button.setToolTip(Some(&NSString::from_str(&label)));
-        button.setAccessibilityLabel(Some(&NSString::from_str(&label)));
+        self.update_swift_header();
     }
 }
 
@@ -1821,16 +1466,6 @@ impl WindowController {
     pub(crate) fn chat_panel(&self) -> Option<Retained<ChatPanel>> {
         self.chat_panel_cell().get().cloned()
     }
-}
-
-/// Slightly enlarged send/stop button image.
-fn send_symbol(name: &str, description: &str) -> Option<Retained<NSImage>> {
-    let configuration = NSImageSymbolConfiguration::configurationWithPointSize_weight(
-        SEND_SYMBOL_POINT_SIZE,
-        // SAFETY: Reads an immutable AppKit-defined constant.
-        unsafe { objc2_app_kit::NSFontWeightRegular },
-    );
-    ui::symbol_image(name, description)?.imageWithSymbolConfiguration(&configuration)
 }
 
 #[cfg(test)]

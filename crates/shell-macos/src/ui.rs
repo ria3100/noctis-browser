@@ -231,18 +231,6 @@ pub(crate) fn caption_label(mtm: MainThreadMarker, text: &str) -> Retained<NSTex
     label
 }
 
-/// The faint, bordered box behind a large text field, rounded by `corner_radius`.
-pub(crate) fn field_box(mtm: MainThreadMarker, corner_radius: f64) -> Retained<NSBox> {
-    let field_box = NSBox::new(mtm);
-    field_box.setBoxType(NSBoxType::Custom);
-    field_box.setTitlePosition(NSTitlePosition::NoTitle);
-    field_box.setBorderWidth(1.0);
-    field_box.setCornerRadius(corner_radius);
-    field_box.setFillColor(&tokens::fill::color(tokens::fill::HOVER));
-    field_box.setBorderColor(&tokens::fill::border());
-    field_box
-}
-
 /// Rounds the corners and clips overflowing content.
 pub(crate) fn round_corners(view: &NSView, radius: f64) {
     view.setWantsLayer(true);
