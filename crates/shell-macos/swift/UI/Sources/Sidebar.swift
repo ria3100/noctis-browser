@@ -1592,11 +1592,21 @@ private struct SpaceHeaderRow: View {
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(L10n.spacesHeaderAccessibility(name: name))
         .accessibilityHint(collapsible ? help : "")
-        .accessibilityAddTraits(current ? [.isButton, .isSelected] : .isButton)
-        .accessibilityAction {
-            if collapsible { model.toggle(.toggleSpace(space: space)) }
-        }
+        .accessibilityAddTraits(current ? .isSelected : [])
+        .accessibilityHeader(press: collapsible ? { model.toggle(.toggleSpace(space: space)) } : nil)
         .accessibilityAction(.showMenu) { model.showMenu(of: .space(space)) }
+    }
+}
+
+private extension View {
+    /// A button that does `press`, or only a heading without one.
+    @ViewBuilder
+    func accessibilityHeader(press: (() -> Void)?) -> some View {
+        if let press {
+            accessibilityAddTraits(.isButton).accessibilityAction(.default, press)
+        } else {
+            accessibilityAddTraits(.isHeader)
+        }
     }
 }
 
