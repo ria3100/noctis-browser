@@ -37,18 +37,18 @@ for confirming a sheet or panel, use text buttons. Emphasize at most one button 
 | Purpose | AppKit | Noctis example |
 |---|---|---|
 | Single-line input in a custom screen | `NSTextField` with `ui::field::FieldCell` | `ui::field::text_field`; `set_error` and `error_label` for a reason below (space sheet key) |
-| Search in a custom screen | `NSSearchField` with `ui::field::SearchFieldCell` | `ui::field::search_field` (find bar, settings search) |
+| Search in a custom screen | `NSSearchField` with `ui::field::SearchFieldCell` | `ui::field::search_field` (the screens drawn in Swift use `SearchField`) |
 | Address bar, large search | `NSTextField` / `NSSearchField` | `window/address_bar.rs`, `ui::field::large_search_field` |
 
 - Enter commits, Esc cancels (or closes). In the address bar, Esc closes the suggestions and puts back the page's address, selected (`address_bar_command`). Receive suggestions while typing via `controlTextDidChange:`.
 - When a field is brought to the front, select all its text (`cocoa::select_all_text`) so it is easy to overwrite.
-- Auxiliary text such as match counts uses `secondaryLabelColor`. Make the field wide enough for the longest string. Short status text in narrow fields may be in English (`find_bar::NOT_FOUND_LABEL`). A toggle beside a field (the find bar's Match Case) is a `PushOnPushOff` `IconButton` that keeps the selected fill while on (`find_bar::set_case_sensitive`).
+- Auxiliary text such as match counts uses `secondaryLabelColor`. Make the field wide enough for the longest string. Short status text in narrow fields may be in English (`find_bar::NOT_FOUND_LABEL`).
 
 ## 4. Materials and Liquid Glass
 
 **Idea**
 - **Use Liquid Glass only for the control layer**: the toolbar, the sidebar, floating find bars, clusters of floating buttons, and so on.
-- A brief confirmation (e.g. after Copy Page URL) is a small `FloatingGlass` capsule at the top center of the page with a green checkmark, hidden after 1.5 seconds (`window/copy_notice.rs`). Do not use a sheet or a notification for it. Screenshots use it too, and Select Area covers the web view with `AreaSelector` (`window/screenshot.rs`): a darkened layer with a crosshair cursor and the dragged rectangle left clear.
+- A brief confirmation (e.g. after Copy Page URL) is a small capsule (`Overlays.swift`) at the top center of the page with a green checkmark, hidden after 1.5 seconds (`window/copy_notice.rs`). Do not use a sheet or a notification for it. Screenshots use it too, and Select Area covers the web view with `AreaSelector` (`window/screenshot.rs`): a darkened layer with a crosshair cursor and the dragged rectangle left clear.
   Don't use it on content (the web view, list rows, the body of settings).
 - **Don't stack it.** Never put Glass on top of Glass. Glass contents should be text, symbols, and ordinary controls.
 - **Keep color restrained.** Use `tintColor` only to make one primary action stand out. For colors that indicate state, like the purple
@@ -92,8 +92,8 @@ for confirming a sheet or panel, use text buttons. Emphasize at most one button 
 | `window/sidebar.rs` sidebar | Same as above | — |
 | `window/toolbar_button.rs` toolbar buttons | `IconButton` (no Glass base) | — |
 | `window/address_bar.rs` address bar | No Glass. An `NSBox` (`style_address_plate`: rounded corners, same fill as the active tab row in the sidebar; purple in private windows). The other pane's capsule in Split View (`PeerAddress`) is the same | — |
-| `find_bar.rs` find-in-page bar | `ui::FloatingGlass` (`Regular`, capsule) | — |
-| `link_status.rs` link URL (bottom left of the page) | `ui::FloatingGlass` (`Regular`, capsule, 26pt tall). Receives updates via the private delegate method `_webView:mouseDidMoveOverElement:withFlags:userInfo:`; the text is `noctis_core::link_display` in a `HostElidingLabel` (tail truncation, host elided from its start) | — |
+| `find_bar.rs` find-in-page bar | drawn in Swift (`FindBar.swift`) | — |
+| `link_status.rs` link URL (bottom left of the page) | drawn in Swift (`Overlays.swift`), 26pt tall. Receives updates via the private delegate method `_webView:mouseDidMoveOverElement:withFlags:userInfo:`; the text is `noctis_core::link_display` in a `HostElidingLabel` (tail truncation, host elided from its start) | — |
 | `suggestions.rs` address bar suggestions | `NSVisualEffectView` (`Menu`) in a child window, `radius::PANEL` corners (rows `radius::ROW`, 4pt inset) | Same as above |
 
 ## 5. Color

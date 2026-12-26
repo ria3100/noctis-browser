@@ -2,7 +2,7 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-//! The palette's content drawn in Swift (`NOCTIS_SWIFT_UI=1`). The panel, the search, the menu
+//! The palette's content, drawn in Swift. The panel, the search, the menu
 //! items and running a result stay here; Swift draws the results and keeps the highlight.
 
 use objc2::rc::Weak;
@@ -60,6 +60,7 @@ impl Palette {
                 palette.perform_swift(action);
             }
         }) else {
+            eprintln!("noctis: could not make the command palette");
             return;
         };
         let height = panel_height(snapshot.rows.len(), snapshot.opens_pages);

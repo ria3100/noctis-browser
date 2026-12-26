@@ -7,29 +7,24 @@
 use block2::RcBlock;
 use objc2::rc::Retained;
 use objc2::{DefinedClass, MainThreadMarker, MainThreadOnly, Message};
-use objc2_app_kit::{
-    NSFont, NSImageView, NSLayoutAttribute, NSPasteboard, NSPasteboardTypeString, NSStackView,
-    NSTextField, NSUserInterfaceLayoutOrientation, NSView,
-};
-use objc2_foundation::{NSArray, NSEdgeInsets, NSPoint, NSRect, NSSize, NSString, NSTimer};
+use objc2_app_kit::{NSFont, NSPasteboard, NSPasteboardTypeString, NSTextField, NSView};
+use objc2_foundation::{NSPoint, NSRect, NSSize, NSString, NSTimer};
 
 use super::WindowController;
 use crate::cocoa::WebViewExt;
 use crate::swift_ui::SwiftView;
 use crate::swift_ui::contract::{NoticeSnapshot, NoticeTone};
-use crate::ui::FloatingGlass;
-use crate::ui::tokens::{color, radius, spacing};
+use crate::ui::tokens::spacing;
 
 const HEIGHT: f64 = 32.0;
 /// Inset from the page's top edge.
 const MARGIN: f64 = spacing::MEDIUM;
-const CORNER_RADIUS: f64 = radius::capsule(HEIGHT);
 const DONE_SYMBOL: &str = "checkmark.circle.fill";
 const HINT_SYMBOL: &str = "info.circle.fill";
 const FAILED_SYMBOL: &str = "exclamationmark.triangle.fill";
 const SHOW_SECONDS: f64 = 1.5;
 /// The icon's frame in the Swift notice (`Overlays.swift`).
-const SWIFT_ICON_WIDTH: f64 = 16.0;
+const ICON_WIDTH: f64 = 16.0;
 
 /// What a notice reports, which sets its icon.
 #[derive(Clone, Copy)]
@@ -41,57 +36,24 @@ pub(crate) enum Notice {
 
 pub(crate) struct CopyNotice {
     view: Retained<NSView>,
-    content: Content,
-}
-
-enum Content {
-    AppKit {
-        glass: FloatingGlass,
-        icon: Retained<NSImageView>,
-        label: Retained<NSTextField>,
-        stack: Retained<NSStackView>,
-    },
-    /// The Swift view (`NOCTIS_SWIFT_UI=1`).
-    Swift {
-        swift: SwiftView,
-        /// Measures the text, for the width; never shown.
-        measure: Retained<NSTextField>,
-    },
+    swift: SwiftView,
+    /// Measures the text, for the width; never shown.
+    measure: Retained<NSTextField>,
 }
 
 impl CopyNotice {
     fn show(&self, kind: Notice, text: &str) {
-        match &self.content {
-            Content::AppKit {
-                glass, icon, label, ..
-            } => {
-                let (symbol, color) = match kind {
-                    Notice::Done => (DONE_SYMBOL, color::success()),
-                    Notice::Hint => (HINT_SYMBOL, color::secondary_text()),
-                    Notice::Failed => (FAILED_SYMBOL, color::warning()),
-                };
-                icon.setImage(crate::ui::symbol_image(symbol, "").as_deref());
-                icon.setContentTintColor(Some(&color));
-                label.setStringValue(&NSString::from_str(text));
-                glass.refresh_theme();
-            }
-            Content::Swift { swift, measure } => {
-                measure.setStringValue(&NSString::from_str(text));
-                swift.update(&snapshot(kind, text));
-            }
-        }
+        self.measure.setStringValue(&NSString::from_str(text));
+        self.swift.update(&snapshot(kind, text));
         self.view.setHidden(false);
     }
 
     fn width(&self) -> f64 {
-        match &self.content {
-            Content::AppKit { stack, .. } => stack.fittingSize().width,
-            Content::Swift { measure, .. } => (measure.intrinsicContentSize().width
-                + SWIFT_ICON_WIDTH
-                + spacing::STANDARD
-                + 2.0 * spacing::MEDIUM)
-                .ceil(),
-        }
+        (self.measure.intrinsicContentSize().width
+            + ICON_WIDTH
+            + spacing::STANDARD
+            + 2.0 * spacing::MEDIUM)
+            .ceil()
     }
 }
 
@@ -108,10 +70,7 @@ fn snapshot(kind: Notice, text: &str) -> NoticeSnapshot {
     }
 }
 
-fn make_swift(mtm: MainThreadMarker, kind: Notice, text: &str) -> Option<CopyNotice> {
-    if !crate::swift_ui::enabled() {
-        return None;
-    }
+fn make(mtm: MainThreadMarker, kind: Notice, text: &str) -> Option<CopyNotice> {
     let swift = crate::swift_ui::make_notice_view(&snapshot(kind, text))?;
     let measure = NSTextField::labelWithString(&NSString::from_str(""), mtm);
     measure.setFont(Some(&NSFont::systemFontOfSize(
@@ -119,7 +78,8 @@ fn make_swift(mtm: MainThreadMarker, kind: Notice, text: &str) -> Option<CopyNot
     )));
     Some(CopyNotice {
         view: swift.view.clone(),
-        content: Content::Swift { swift, measure },
+        swift,
+        measure,
     })
 }
 
@@ -177,13 +137,19 @@ impl WindowController {
     }
 
     pub(super) fn show_notice(&self, kind: Notice, text: &str) {
-        let notice = self.ivars().copy_notice.get_or_init(|| {
-            let notice = make_swift(self.mtm(), kind, text).unwrap_or_else(|| make(self.mtm()));
+        if self.ivars().copy_notice.get().is_none() {
+            let Some(notice) = make(self.mtm(), kind, text) else {
+                eprintln!("noctis: could not make the notice");
+                return;
+            };
             if let Some(root) = self.ivars().window.get().and_then(|w| w.contentView()) {
                 root.addSubview(&notice.view);
             }
-            notice
-        });
+            let _ = self.ivars().copy_notice.set(notice);
+        }
+        let Some(notice) = self.ivars().copy_notice.get() else {
+            return;
+        };
         notice.show(kind, text);
         self.layout_copy_notice(self.page_area());
         let generation = self.ivars().copy_notice_generation.get() + 1;
@@ -214,61 +180,6 @@ impl WindowController {
             ),
             NSSize::new(width, HEIGHT),
         ));
-    }
-}
-
-fn make(mtm: MainThreadMarker) -> CopyNotice {
-    let frame = NSRect::new(NSPoint::new(0.0, 0.0), NSSize::new(HEIGHT, HEIGHT));
-    let glass = FloatingGlass::new(mtm, frame, CORNER_RADIUS);
-    let content = NSView::initWithFrame(NSView::alloc(mtm), frame);
-    glass.glass.setContentView(Some(&content));
-
-    let icon = NSImageView::new(mtm);
-    let label = NSTextField::labelWithString(&NSString::from_str(""), mtm);
-    label.setFont(Some(&NSFont::systemFontOfSize(
-        NSFont::smallSystemFontSize(),
-    )));
-    let views: [Retained<NSView>; 2] = [
-        Retained::into_super(Retained::into_super(icon.clone())),
-        Retained::into_super(Retained::into_super(label.clone())),
-    ];
-    let stack = NSStackView::stackViewWithViews(&NSArray::from_retained_slice(&views), mtm);
-    stack.setOrientation(NSUserInterfaceLayoutOrientation::Horizontal);
-    stack.setAlignment(NSLayoutAttribute::CenterY);
-    stack.setSpacing(spacing::STANDARD);
-    stack.setEdgeInsets(NSEdgeInsets {
-        top: 0.0,
-        left: spacing::MEDIUM,
-        bottom: 0.0,
-        right: spacing::MEDIUM,
-    });
-    stack.setTranslatesAutoresizingMaskIntoConstraints(false);
-    content.addSubview(&stack);
-    for constraint in [
-        stack
-            .leadingAnchor()
-            .constraintEqualToAnchor(&content.leadingAnchor()),
-        stack
-            .trailingAnchor()
-            .constraintEqualToAnchor(&content.trailingAnchor()),
-        stack
-            .topAnchor()
-            .constraintEqualToAnchor(&content.topAnchor()),
-        stack
-            .bottomAnchor()
-            .constraintEqualToAnchor(&content.bottomAnchor()),
-    ] {
-        constraint.setActive(true);
-    }
-    glass.view.setHidden(true);
-    CopyNotice {
-        view: glass.view.clone(),
-        content: Content::AppKit {
-            glass,
-            icon,
-            label,
-            stack,
-        },
     }
 }
 

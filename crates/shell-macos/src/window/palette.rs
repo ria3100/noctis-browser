@@ -14,41 +14,30 @@ mod swift;
 use std::cell::{Cell, OnceCell, RefCell};
 
 use objc2::rc::{Retained, Weak};
-use objc2::runtime::{ProtocolObject, Sel};
-use objc2::{DefinedClass, MainThreadMarker, MainThreadOnly, define_class, msg_send, sel};
+use objc2::runtime::ProtocolObject;
+use objc2::{DefinedClass, MainThreadMarker, MainThreadOnly, define_class, msg_send};
 use objc2_app_kit::NSEventModifierFlags;
 use objc2_app_kit::{
-    NSApplication, NSBackingStoreType, NSBox, NSBoxType, NSClickGestureRecognizer, NSColor,
-    NSControl, NSControlTextEditingDelegate, NSFocusRingType, NSFont, NSImageView, NSLineBreakMode,
-    NSMenu, NSMenuItem, NSPanel, NSResponder, NSStackView, NSTextField, NSTextFieldDelegate,
-    NSTextView, NSTitlePosition, NSUserInterfaceLayoutOrientation, NSVisualEffectBlendingMode,
-    NSVisualEffectState, NSVisualEffectView, NSWindow, NSWindowDelegate, NSWindowStyleMask,
+    NSApplication, NSBackingStoreType, NSColor, NSMenu, NSMenuItem, NSPanel, NSResponder, NSWindow,
+    NSWindowDelegate, NSWindowStyleMask,
 };
 use objc2_foundation::{
     NSNotification, NSObject, NSObjectProtocol, NSPoint, NSRect, NSSize, NSString, NSURL,
 };
 
 use crate::cocoa::{WebViewExt, keep_when_closed};
-use crate::ui::tokens::{color, radius, spacing, text};
-use crate::ui::{round_corners, symbol_image};
 use crate::window::{TabId, WindowController, all_controllers};
 
 const WIDTH: f64 = 600.0;
 const FIELD_HEIGHT: f64 = 48.0;
 
-const ROW_HEIGHT: f64 = 36.0;
 const MAX_ROWS: usize = 10;
 
 const TOP_OFFSET: f64 = 90.0;
 
-const CORNER_RADIUS: f64 = radius::PANEL;
-
-const FIELD_FONT_SIZE: f64 = text::HEADING;
-
 const MAX_TABS: usize = 6;
 const MAX_COMMANDS: usize = 6;
 const MAX_PAGES: usize = 5;
-const HINT_HEIGHT: f64 = 24.0;
 
 enum Action {
     /// Brings another window to the front if needed.
@@ -120,17 +109,10 @@ struct Entry {
 pub(crate) struct PaletteIvars {
     owner: OnceCell<Weak<WindowController>>,
     panel: OnceCell<Retained<NSPanel>>,
-    field: OnceCell<Retained<NSTextField>>,
-    icon: OnceCell<Retained<NSImageView>>,
-    list: OnceCell<Retained<NSStackView>>,
-    /// Modifier keys for opening pages; shown while a result opens a page.
-    hint: OnceCell<Retained<NSTextField>>,
     entries: RefCell<Vec<Entry>>,
     /// Menu items enabled when the palette opened; titles include the menu path.
     commands: RefCell<Vec<(String, Retained<NSMenuItem>)>>,
-    rows: RefCell<Vec<Retained<NSBox>>>,
-    selected: Cell<usize>,
-    /// The Swift content while the palette is open (`NOCTIS_SWIFT_UI=1`), and what it last got.
+    /// The content while the palette is open, and what it last got.
     swift: RefCell<Option<crate::swift_ui::SwiftView>>,
     swift_query: RefCell<String>,
     generation: Cell<u64>,
@@ -146,58 +128,7 @@ define_class!(
     #[ivars = PaletteIvars]
     pub(crate) struct Palette;
 
-    impl Palette {
-        #[unsafe(method(rowClicked:))]
-        fn row_clicked(&self, sender: &NSClickGestureRecognizer) {
-            let index = sender.view().and_then(|view| {
-                self.ivars()
-                    .rows
-                    .borrow()
-                    .iter()
-                    .position(|row| crate::ui::is_same_object(&**row, &*view))
-            });
-            if let Some(index) = index {
-                self.ivars().selected.set(index);
-                self.run_selected();
-            }
-        }
-    }
-
     unsafe impl NSObjectProtocol for Palette {}
-
-    unsafe impl NSControlTextEditingDelegate for Palette {
-        #[unsafe(method(controlTextDidChange:))]
-        fn control_text_did_change(&self, _notification: &NSNotification) {
-            self.refresh();
-        }
-
-        #[unsafe(method(control:textView:doCommandBySelector:))]
-        fn control_do_command(&self, _control: &NSControl, _text_view: &NSTextView, command: Sel) -> bool {
-            let count = self.ivars().entries.borrow().len();
-            let selected = self.ivars().selected.get();
-            if command == sel!(moveDown:) {
-                if count > 0 {
-                    self.select((selected + 1) % count);
-                }
-                true
-            } else if command == sel!(moveUp:) {
-                if count > 0 {
-                    self.select((selected + count - 1) % count);
-                }
-                true
-            } else if command == sel!(insertNewline:) || command == sel!(insertNewlineIgnoringFieldEditor:) || crate::ui::current_return_key(self.mtm()).is_some() {
-                self.run_selected();
-                true
-            } else if command == sel!(cancelOperation:) {
-                self.close();
-                true
-            } else {
-                false
-            }
-        }
-    }
-
-    unsafe impl NSTextFieldDelegate for Palette {}
 
     unsafe impl NSWindowDelegate for Palette {
         /// Closes when another window is clicked.
@@ -251,61 +182,7 @@ impl Palette {
         panel.setBackgroundColor(Some(&NSColor::clearColor()));
         panel.setHasShadow(true);
         panel.setDelegate(Some(ProtocolObject::from_ref(self)));
-        if crate::swift_ui::enabled() {
-            let _ = self.ivars().panel.set(panel);
-            return;
-        }
-
-        let effect = NSVisualEffectView::new(mtm);
-        effect.setMaterial(color::FLOATING);
-        effect.setBlendingMode(NSVisualEffectBlendingMode::BehindWindow);
-        effect.setState(NSVisualEffectState::Active);
-        round_corners(&effect, CORNER_RADIUS);
-        panel.setContentView(Some(&effect));
-
-        let icon = NSImageView::new(mtm);
-        icon.setImage(symbol_image("magnifyingglass", &tr!("window-search")).as_deref());
-        icon.setContentTintColor(Some(&color::secondary_text()));
-        icon.setFrame(NSRect::new(
-            NSPoint::new(18.0, 0.0),
-            NSSize::new(20.0, FIELD_HEIGHT),
-        ));
-        effect.addSubview(&icon);
-
-        let field = NSTextField::new(mtm);
-        field.setBezeled(false);
-        field.setDrawsBackground(false);
-        field.setFocusRingType(NSFocusRingType::None);
-        field.setFont(Some(&NSFont::systemFontOfSize(FIELD_FONT_SIZE)));
-        field.setPlaceholderString(Some(&NSString::from_str(&tr!(
-            "window-palette-placeholder"
-        ))));
-        // SAFETY: The delegate is weak; the palette is owned by the window's ivars and outlives the panel.
-        unsafe { field.setDelegate(Some(ProtocolObject::from_ref(self))) };
-        effect.addSubview(&field);
-
-        let list = NSStackView::new(mtm);
-        list.setOrientation(NSUserInterfaceLayoutOrientation::Vertical);
-        list.setSpacing(0.0);
-        effect.addSubview(&list);
-
-        let hint = NSTextField::labelWithString(
-            &NSString::from_str(&tr!("window-palette-open-hint")),
-            mtm,
-        );
-        hint.setFont(Some(&NSFont::systemFontOfSize(text::caption())));
-        hint.setTextColor(Some(&color::secondary_text()));
-        hint.setAlignment(objc2_app_kit::NSTextAlignment::Center);
-        hint.setLineBreakMode(NSLineBreakMode::ByTruncatingTail);
-        hint.setHidden(true);
-        effect.addSubview(&hint);
-
-        let ivars = self.ivars();
-        let _ = ivars.hint.set(hint);
-        let _ = ivars.panel.set(panel);
-        let _ = ivars.field.set(field);
-        let _ = ivars.icon.set(icon);
-        let _ = ivars.list.set(list);
+        let _ = self.ivars().panel.set(panel);
     }
 
     fn owner(&self) -> Option<Retained<WindowController>> {
@@ -327,21 +204,7 @@ impl Palette {
             .map_or_else(Vec::new, |menu| menu_commands(&menu, "", self.is_private()));
         ivars.commands.replace(commands);
         crate::ui::match_appearance(panel, window);
-        let Some(field) = ivars.field.get() else {
-            return self.show_swift(window, panel);
-        };
-        field.setStringValue(&NSString::from_str(""));
-        self.refresh();
-        let frame = window.frame();
-        let height = panel.frame().size.height;
-        panel.setFrameOrigin(NSPoint::new(
-            frame.origin.x + ((frame.size.width - WIDTH) / 2.0).round(),
-            frame.origin.y + frame.size.height - TOP_OFFSET - height,
-        ));
-        // SAFETY: Only attaches the panel as a child window; it is removed on close.
-        unsafe { window.addChildWindow_ordered(panel, objc2_app_kit::NSWindowOrderingMode::Above) };
-        panel.makeKeyAndOrderFront(None);
-        panel.makeFirstResponder(Some(field));
+        self.show_swift(window, panel);
     }
 
     fn close(&self) {
@@ -366,26 +229,9 @@ impl Palette {
         if *self.ivars().listed_scope.borrow() == scope {
             return;
         }
-        if self.ivars().field.get().is_some() {
-            self.refresh();
-        } else {
-            let query = self.ivars().swift_query.borrow().clone();
-            let symbol = self.find(&query);
-            self.update_swift(symbol);
-        }
-    }
-
-    fn refresh(&self) {
-        let query = self
-            .ivars()
-            .field
-            .get()
-            .map_or_else(String::new, |f| f.stringValue().to_string());
+        let query = self.ivars().swift_query.borrow().clone();
         let symbol = self.find(&query);
-        if let Some(icon) = self.ivars().icon.get() {
-            icon.setImage(symbol_image(symbol, &tr!("window-search")).as_deref());
-        }
-        self.rebuild_rows();
+        self.update_swift(symbol);
     }
 
     /// Makes the results for `query` and returns the field's icon for their scope.
@@ -410,7 +256,6 @@ impl Palette {
             .generation
             .set(self.ivars().generation.get() + 1);
         self.ivars().entries.replace(entries);
-        self.ivars().selected.set(0);
         scope.map_or("magnifyingglass", Scope::symbol)
     }
 
@@ -546,169 +391,6 @@ impl Palette {
                 action: Action::Menu(item.clone()),
             })
             .collect()
-    }
-
-    fn rebuild_rows(&self) {
-        let ivars = self.ivars();
-        let (Some(panel), Some(field), Some(list)) =
-            (ivars.panel.get(), ivars.field.get(), ivars.list.get())
-        else {
-            return;
-        };
-        for view in list.arrangedSubviews() {
-            list.removeArrangedSubview(&view);
-            view.removeFromSuperview();
-        }
-        let mut rows = Vec::new();
-        for entry in ivars.entries.borrow().iter().take(MAX_ROWS) {
-            let row = self.make_row(entry);
-            list.addArrangedSubview(&row);
-            rows.push(row);
-        }
-        ivars.rows.replace(rows);
-        #[expect(clippy::cast_precision_loss, reason = "the row count is small")]
-        let list_height = ivars.entries.borrow().len().min(MAX_ROWS) as f64 * ROW_HEIGHT;
-        let padding = if list_height > 0.0 { 8.0 } else { 0.0 };
-        let opens_pages = ivars
-            .entries
-            .borrow()
-            .iter()
-            .take(MAX_ROWS)
-            .any(|e| matches!(e.action, Action::Open(_)));
-        let hint_height = if opens_pages { HINT_HEIGHT } else { 0.0 };
-        if let Some(hint) = ivars.hint.get() {
-            hint.setHidden(!opens_pages);
-            hint.setFrame(NSRect::new(
-                NSPoint::new(12.0, 4.0),
-                NSSize::new(WIDTH - 24.0, HINT_HEIGHT - 8.0),
-            ));
-        }
-        let height = FIELD_HEIGHT + list_height + padding + hint_height;
-        let mut frame = panel.frame();
-        // Keep the top edge fixed while resizing.
-        frame.origin.y += frame.size.height - height;
-        frame.size.height = height;
-        panel.setFrame_display(frame, true);
-        field.setFrame(NSRect::new(
-            NSPoint::new(46.0, height - FIELD_HEIGHT + 12.0),
-            NSSize::new(WIDTH - 64.0, 26.0),
-        ));
-        if let Some(icon) = ivars.icon.get() {
-            icon.setFrameOrigin(NSPoint::new(18.0, height - FIELD_HEIGHT));
-        }
-        list.setFrame(NSRect::new(
-            NSPoint::new(6.0, hint_height + padding / 2.0),
-            NSSize::new(WIDTH - 12.0, list_height),
-        ));
-        self.select(0);
-    }
-
-    fn make_row(&self, entry: &Entry) -> Retained<NSBox> {
-        let mtm = self.mtm();
-        let row = NSBox::new(mtm);
-        row.setBoxType(NSBoxType::Custom);
-        row.setTitlePosition(NSTitlePosition::NoTitle);
-        row.setBorderWidth(0.0);
-        row.setCornerRadius(radius::ROW);
-        row.setContentViewMargins(NSSize::new(0.0, 0.0));
-        row.setFillColor(&NSColor::clearColor());
-        row.heightAnchor()
-            .constraintEqualToConstant(ROW_HEIGHT)
-            .setActive(true);
-        row.widthAnchor()
-            .constraintEqualToConstant(WIDTH - 12.0)
-            .setActive(true);
-
-        let icon = NSImageView::new(mtm);
-        icon.setImage(symbol_image(entry.symbol, "").as_deref());
-        icon.setContentTintColor(Some(&color::secondary_text()));
-        let title = NSTextField::labelWithString(&NSString::from_str(&entry.title), mtm);
-        title.setLineBreakMode(NSLineBreakMode::ByTruncatingTail);
-        title.setContentCompressionResistancePriority_forOrientation(
-            250.0,
-            objc2_app_kit::NSLayoutConstraintOrientation::Horizontal,
-        );
-        let detail = NSTextField::labelWithString(&NSString::from_str(&entry.detail), mtm);
-        detail.setTextColor(Some(&color::secondary_text()));
-        detail.setFont(Some(&NSFont::systemFontOfSize(
-            NSFont::smallSystemFontSize(),
-        )));
-        detail.setLineBreakMode(NSLineBreakMode::ByTruncatingMiddle);
-        detail.setContentCompressionResistancePriority_forOrientation(
-            200.0,
-            objc2_app_kit::NSLayoutConstraintOrientation::Horizontal,
-        );
-        let views: [&objc2_app_kit::NSView; 3] = [&icon, &title, &detail];
-        let stack =
-            NSStackView::stackViewWithViews(&objc2_foundation::NSArray::from_slice(&views), mtm);
-        stack.setOrientation(NSUserInterfaceLayoutOrientation::Horizontal);
-        stack.setSpacing(spacing::STANDARD);
-        stack.setEdgeInsets(objc2_foundation::NSEdgeInsets {
-            top: 0.0,
-            left: spacing::MEDIUM,
-            bottom: 0.0,
-            right: spacing::MEDIUM,
-        });
-        stack.setTranslatesAutoresizingMaskIntoConstraints(false);
-        if let Some(content) = row.contentView() {
-            content.addSubview(&stack);
-            for (a, b) in [
-                (stack.leadingAnchor(), content.leadingAnchor()),
-                (stack.trailingAnchor(), content.trailingAnchor()),
-            ] {
-                a.constraintEqualToAnchor(&b).setActive(true);
-            }
-            stack
-                .centerYAnchor()
-                .constraintEqualToAnchor(&content.centerYAnchor())
-                .setActive(true);
-        }
-        // SAFETY: The target is self, which outlives the panel; the action is rowClicked:.
-        let click = unsafe {
-            NSClickGestureRecognizer::initWithTarget_action(
-                NSClickGestureRecognizer::alloc(mtm),
-                Some(self),
-                Some(sel!(rowClicked:)),
-            )
-        };
-        row.addGestureRecognizer(&click);
-        row
-    }
-
-    fn select(&self, index: usize) {
-        self.ivars().selected.set(index);
-        for (i, row) in self.ivars().rows.borrow().iter().enumerate() {
-            let fill = if i == index {
-                crate::ui::row::selected_fill(false)
-            } else {
-                NSColor::clearColor()
-            };
-            row.setFillColor(&fill);
-            if let Some(content) = row.contentView()
-                && let Some(stack) = content.subviews().firstObject()
-            {
-                for view in stack.subviews() {
-                    if let Ok(label) = view.downcast::<NSTextField>() {
-                        let color = if label
-                            .font()
-                            .is_some_and(|f| f.pointSize() < NSFont::systemFontSize())
-                        {
-                            color::secondary_text()
-                        } else {
-                            color::text()
-                        };
-                        label.setTextColor(Some(&color));
-                    }
-                }
-            }
-        }
-    }
-
-    fn run_selected(&self) {
-        let flags = NSApplication::sharedApplication(self.mtm())
-            .currentEvent()
-            .map_or(NSEventModifierFlags::empty(), |e| e.modifierFlags());
-        self.run_row(self.ivars().selected.get(), flags);
     }
 
     /// Closes the palette and runs result `index`, opening pages by `flags`.

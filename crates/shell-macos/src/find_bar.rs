@@ -2,26 +2,18 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-//! In-page find bar, floating in Liquid Glass at the page's top right. Behavior lives in WindowController.
+//! In-page find bar, floating at the page's top right. Behavior lives in WindowController.
 
-use crate::cocoa::{TargetAction, select_all_text};
-use crate::ui::is_same_object;
+use crate::cocoa::select_all_text;
 use std::cell::{Cell, RefCell};
 use std::fmt::Write;
 
 use crate::swift_ui::SwiftView;
 use crate::swift_ui::contract::FindBarSnapshot;
-use crate::ui::FloatingGlass;
-use crate::ui::icon_button::{self, IconButton};
-use crate::ui::tokens::{color, radius, spacing};
+use crate::ui::tokens::spacing;
 use objc2::rc::Retained;
-use objc2::runtime::{AnyObject, ProtocolObject};
-use objc2::{MainThreadMarker, MainThreadOnly, sel};
-use objc2_app_kit::{
-    NSControl, NSFont, NSLayoutAttribute, NSSearchField, NSSearchFieldDelegate, NSStackView,
-    NSTextField, NSUserInterfaceLayoutOrientation, NSView, NSWindow,
-};
-use objc2_foundation::{NSArray, NSEdgeInsets, NSPoint, NSRect, NSSize, NSString};
+use objc2_app_kit::{NSControl, NSView, NSWindow};
+use objc2_foundation::{NSPoint, NSRect, NSSize};
 
 pub const WIDTH: f64 = 392.0;
 /// The narrowest the bar gets, which still holds a little of the field and its buttons.
@@ -29,11 +21,7 @@ const MIN_WIDTH: f64 = 160.0;
 pub const HEIGHT: f64 = 40.0;
 /// Inset from the page's top-right corner.
 pub const MARGIN: f64 = spacing::MEDIUM;
-/// Capsule shape, matching macOS 26 toolbar buttons.
-const CORNER_RADIUS: f64 = radius::capsule(HEIGHT);
-const FIELD_WIDTH: f64 = 190.0;
-const COUNT_WIDTH: f64 = 64.0;
-/// Short English text so it fits in `COUNT_WIDTH`.
+/// Short English text so it fits beside the field.
 pub const NOT_FOUND_LABEL: &str = "Not found";
 
 /// Where the top of a bar spanning `x` for `width` goes: just inside the top of `page`, or under
@@ -76,87 +64,43 @@ pub fn depth_under(target: NSRect, bar: NSRect) -> Option<f64> {
 
 pub struct FindBar {
     pub view: Retained<NSView>,
-    content: Content,
-}
-
-enum Content {
-    AppKit(Box<Controls>),
-    /// The Swift bar (`NOCTIS_SWIFT_UI=1`), with the text of its field.
-    Swift {
-        swift: SwiftView,
-        query: RefCell<String>,
-        revision: Cell<u64>,
-    },
-}
-
-struct Controls {
-    glass: FloatingGlass,
-    field: Retained<NSSearchField>,
-    /// e.g. "3 / 12" or "Not found".
-    count: Retained<NSTextField>,
-    /// Match case toggle.
-    case_sensitive: Retained<IconButton>,
+    swift: SwiftView,
+    /// The text of the field.
+    query: RefCell<String>,
+    revision: Cell<u64>,
 }
 
 impl FindBar {
-    /// A bar drawn by `swift`.
-    pub(crate) fn swift(swift: SwiftView) -> Self {
+    pub(crate) fn new(swift: SwiftView) -> Self {
         swift.view.setHidden(true);
         Self {
             view: swift.view.clone(),
-            content: Content::Swift {
-                swift,
-                query: RefCell::new(String::new()),
-                revision: Cell::new(0),
-            },
+            swift,
+            query: RefCell::new(String::new()),
+            revision: Cell::new(0),
         }
-    }
-
-    /// Whether the bar is the Swift one, which folds what does not fit.
-    pub(crate) fn folds(&self) -> bool {
-        matches!(self.content, Content::Swift { .. })
     }
 
     pub(crate) fn query(&self) -> String {
-        match &self.content {
-            Content::AppKit(controls) => controls.field.stringValue().to_string(),
-            Content::Swift { query, .. } => query.borrow().clone(),
-        }
+        self.query.borrow().clone()
     }
 
-    /// Takes the text typed in the Swift field.
+    /// Takes the text typed in the field.
     pub(crate) fn typed(&self, text: String) {
-        if let Content::Swift { query, .. } = &self.content {
-            query.replace(text);
-        }
+        self.query.replace(text);
     }
 
     /// Puts `text` in the field, in place of what is typed there.
     pub(crate) fn set_query(&self, text: &str) {
-        match &self.content {
-            Content::AppKit(controls) => {
-                controls.field.setStringValue(&NSString::from_str(text));
-            }
-            Content::Swift {
-                query, revision, ..
-            } => {
-                text.clone_into(&mut query.borrow_mut());
-                revision.set(revision.get() + 1);
-            }
-        }
+        text.clone_into(&mut self.query.borrow_mut());
+        self.revision.set(self.revision.get() + 1);
     }
 
     /// Focuses the field with its text selected. The bar is shown.
     pub(crate) fn focus(&self, window: &NSWindow) {
-        let field = match &self.content {
-            Content::AppKit(controls) => Some(Retained::into_super(controls.field.clone())),
-            Content::Swift { .. } => {
-                // The field is made at layout.
-                self.view.layoutSubtreeIfNeeded();
-                crate::swift_ui::text_field(&self.view)
-            }
-        };
-        let Some(field) = field else {
+        // The field is made at layout.
+        self.view.layoutSubtreeIfNeeded();
+        let Some(field) = crate::swift_ui::text_field(&self.view) else {
             return;
         };
         window.makeFirstResponder(Some(&field));
@@ -165,158 +109,20 @@ impl FindBar {
 
     /// Whether `control` is the bar's field.
     pub(crate) fn is_field(&self, control: &NSControl) -> bool {
-        match &self.content {
-            Content::AppKit(controls) => is_same_object(&*controls.field, control),
-            // Swift makes the field itself; it is the only control under the bar that takes text.
-            Content::Swift { .. } => control.isDescendantOf(&self.view),
-        }
-    }
-
-    pub(crate) fn refresh_theme(&self) {
-        if let Content::AppKit(controls) = &self.content {
-            controls.glass.refresh_theme();
-        }
+        // Swift makes the field itself; it is the only control under the bar that takes text.
+        control.isDescendantOf(&self.view)
     }
 
     /// Shows the count and the Match Case state. When nothing matched, `not_found` is what the
-    /// Swift bar shows for it.
+    /// bar shows for it.
     pub(crate) fn show(&self, count: &str, not_found: Option<String>, case_sensitive: bool) {
-        match &self.content {
-            Content::AppKit(controls) => {
-                controls.count.setStringValue(&NSString::from_str(count));
-                set_case_sensitive(&controls.case_sensitive, case_sensitive);
-            }
-            Content::Swift {
-                swift,
-                query,
-                revision,
-            } => {
-                let snapshot = FindBarSnapshot {
-                    query: query.borrow().clone(),
-                    revision: revision.get(),
-                    count: not_found.unwrap_or_else(|| count.to_owned()),
-                    case_sensitive,
-                };
-                swift.update(&snapshot);
-            }
-        }
-    }
-}
-
-/// Controls call `findFieldChanged:` / `findCaseSensitiveChanged:` / `findPrevious:` / `findNext:` /
-/// `closeFindBar:` on `target` (WindowController).
-pub fn make(
-    mtm: MainThreadMarker,
-    target: &AnyObject,
-    delegate: &ProtocolObject<dyn NSSearchFieldDelegate>,
-) -> FindBar {
-    let frame = NSRect::new(NSPoint::new(0.0, 0.0), NSSize::new(WIDTH, HEIGHT));
-    // Only the glass's contentView is guaranteed to render inside the glass, so put everything in `content`.
-    let glass = FloatingGlass::new(mtm, frame, CORNER_RADIUS);
-    let view = glass.view.clone();
-    let content = NSView::initWithFrame(NSView::alloc(mtm), frame);
-    glass.glass.setContentView(Some(&content));
-
-    let field = crate::ui::field::search_field(mtm);
-    field.setPlaceholderString(Some(&NSString::from_str(&tr!("window-find-placeholder"))));
-    // Search on every keystroke; Enter goes to the next match.
-    field.setSendsSearchStringImmediately(true);
-    field.set_target_action(target, sel!(findFieldChanged:));
-    // SAFETY: The delegate (WindowController) lives until the app exits.
-    unsafe { field.setDelegate(Some(delegate)) };
-    field
-        .widthAnchor()
-        .constraintEqualToConstant(FIELD_WIDTH)
-        .setActive(true);
-
-    let count = NSTextField::labelWithString(&NSString::from_str(""), mtm);
-    count.setFont(Some(&NSFont::monospacedDigitSystemFontOfSize_weight(
-        NSFont::smallSystemFontSize(),
-        0.0,
-    )));
-    count.setTextColor(Some(&color::secondary_text()));
-    count.setAlignment(objc2_app_kit::NSTextAlignment::Right);
-    count
-        .widthAnchor()
-        .constraintEqualToConstant(COUNT_WIDTH)
-        .setActive(true);
-
-    let icon_button = |symbol: &str, label: &str, action| {
-        let button = IconButton::new(mtm, label, target, action);
-        button.setImage(crate::ui::symbol_image(symbol, label).as_deref());
-        for side in [button.widthAnchor(), button.heightAnchor()] {
-            side.constraintEqualToConstant(icon_button::SIZE)
-                .setActive(true);
-        }
-        button
-    };
-    let button = |symbol: &str, label: &str, action| {
-        Retained::into_super(Retained::into_super(Retained::into_super(icon_button(
-            symbol, label, action,
-        ))))
-    };
-    let case_sensitive = icon_button(
-        "textformat",
-        &tr!("window-find-case-sensitive"),
-        sel!(findCaseSensitiveChanged:),
-    );
-    case_sensitive.setButtonType(objc2_app_kit::NSButtonType::PushOnPushOff);
-    set_case_sensitive(&case_sensitive, false);
-    let views: [Retained<NSView>; 6] = [
-        Retained::into_super(Retained::into_super(Retained::into_super(field.clone()))),
-        Retained::into_super(Retained::into_super(count.clone())),
-        Retained::into_super(Retained::into_super(Retained::into_super(
-            case_sensitive.clone(),
-        ))),
-        button(
-            "chevron.up",
-            &tr!("window-find-previous"),
-            sel!(findPrevious:),
-        ),
-        button("chevron.down", &tr!("window-find-next"), sel!(findNext:)),
-        button("xmark", &tr!("window-find-close"), sel!(closeFindBar:)),
-    ];
-    let stack = NSStackView::stackViewWithViews(&NSArray::from_retained_slice(&views), mtm);
-    stack.setOrientation(NSUserInterfaceLayoutOrientation::Horizontal);
-    stack.setAlignment(NSLayoutAttribute::CenterY);
-    stack.setSpacing(spacing::STANDARD);
-    stack.setEdgeInsets(NSEdgeInsets {
-        top: 0.0,
-        left: spacing::MEDIUM,
-        bottom: 0.0,
-        right: spacing::MEDIUM,
-    });
-    stack.setTranslatesAutoresizingMaskIntoConstraints(false);
-    content.addSubview(&stack);
-    for (a, b) in [
-        (stack.leadingAnchor(), content.leadingAnchor()),
-        (stack.trailingAnchor(), content.trailingAnchor()),
-    ] {
-        a.constraintEqualToAnchor(&b).setActive(true);
-    }
-    stack
-        .centerYAnchor()
-        .constraintEqualToAnchor(&content.centerYAnchor())
-        .setActive(true);
-    view.setHidden(true);
-    FindBar {
-        view,
-        content: Content::AppKit(Box::new(Controls {
-            glass,
-            field,
-            count,
+        self.swift.update(&FindBarSnapshot {
+            query: self.query(),
+            revision: self.revision.get(),
+            count: not_found.unwrap_or_else(|| count.to_owned()),
             case_sensitive,
-        })),
+        });
     }
-}
-
-fn set_case_sensitive(button: &IconButton, on: bool) {
-    button.setState(if on {
-        objc2_app_kit::NSControlStateValueOn
-    } else {
-        objc2_app_kit::NSControlStateValueOff
-    });
-    button.set_on(on);
 }
 
 /// Encodes `text` as a double-quoted JavaScript string literal.

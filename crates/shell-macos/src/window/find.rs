@@ -438,7 +438,7 @@ impl WindowController {
     }
 
     /// Puts the find bar at the page's top right, clear of the device bar and a confirmation. The
-    /// Swift bar stays within the active side of Split View and narrows with it.
+    /// bar stays within the active side of Split View and narrows with it.
     pub(super) fn layout_find_bar(&self, page: objc2_foundation::NSRect) {
         if let Some(find_bar) = self.ivars().find_bar.get() {
             let above = [
@@ -446,21 +446,17 @@ impl WindowController {
                 self.approval_bar_frame(),
                 self.ivars().find_avoids.get(),
             ];
-            let (area, width) = if find_bar.folds() {
-                let area = self
-                    .active_tab()
-                    .and_then(|id| self.split_frame(id, page.size))
-                    .map_or(page, |side| {
-                        let x = page.origin.x + side.origin.x;
-                        objc2_foundation::NSRect::new(
-                            objc2_foundation::NSPoint::new(x, page.origin.y),
-                            objc2_foundation::NSSize::new(side.size.width, page.size.height),
-                        )
-                    });
-                (area, find_bar::fitted_width(area.size.width))
-            } else {
-                (page, find_bar::WIDTH)
-            };
+            let area = self
+                .active_tab()
+                .and_then(|id| self.split_frame(id, page.size))
+                .map_or(page, |side| {
+                    let x = page.origin.x + side.origin.x;
+                    objc2_foundation::NSRect::new(
+                        objc2_foundation::NSPoint::new(x, page.origin.y),
+                        objc2_foundation::NSSize::new(side.size.width, page.size.height),
+                    )
+                });
+            let width = find_bar::fitted_width(area.size.width);
             find_bar.view.setFrame(find_bar::frame(area, width, above));
         }
     }
@@ -477,11 +473,7 @@ impl WindowController {
         find_bar.show(&snapshot.result.text(), not_found, snapshot.case_sensitive);
     }
 
-    /// The Swift find bar, or `None` to use the AppKit one.
-    pub(super) fn make_swift_find_bar(&self) -> Option<find_bar::FindBar> {
-        if !crate::swift_ui::enabled() {
-            return None;
-        }
+    pub(super) fn make_find_bar(&self) -> Option<find_bar::FindBar> {
         let snapshot = FindBarSnapshot {
             query: String::new(),
             revision: 0,
@@ -494,7 +486,7 @@ impl WindowController {
                 controller.perform_find_bar(action);
             }
         })
-        .map(find_bar::FindBar::swift)
+        .map(find_bar::FindBar::new)
     }
 
     fn perform_find_bar(&self, action: FindBarAction) {
@@ -531,7 +523,6 @@ impl WindowController {
             return;
         };
         find_bar.set_query(text);
-        find_bar.refresh_theme();
         self.set_find_bar_open(true);
         self.find(Direction::Forward, FindMode::NewQuery);
     }

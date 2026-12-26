@@ -422,9 +422,17 @@ impl WindowController {
         {
             return;
         }
-        let popup = self.ivars().suggestions.get_or_init(|| {
-            suggestions::SuggestionsPopup::new(self.mtm(), self.swift_suggestions())
-        });
+        if self.ivars().suggestions.get().is_none() {
+            let Some(view) = self.swift_suggestions() else {
+                eprintln!("noctis: could not make the suggestions");
+                return;
+            };
+            let popup = suggestions::SuggestionsPopup::new(self.mtm(), view);
+            let _ = self.ivars().suggestions.set(popup);
+        }
+        let Some(popup) = self.ivars().suggestions.get() else {
+            return;
+        };
         popup.show(window, anchor, &snapshot.typed, snapshot.entries.clone());
         *self.ivars().suggestions_shown.borrow_mut() = Some(snapshot);
     }

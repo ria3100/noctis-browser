@@ -2,14 +2,14 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-//! The responsive design bar drawn in Swift (`NOCTIS_SWIFT_UI=1`). Rust keeps the devices, the
+//! The responsive design bar, drawn in Swift. Rust keeps the devices, the
 //! limits and what each control does.
 
 use objc2::rc::{Retained, Weak};
 use objc2::{MainThreadOnly, Message};
 use objc2_app_kit::{NSAutoresizingMaskOptions, NSView};
 
-use super::{Bar, Content, DEVICES, Emulation, SCALES, make_canvas};
+use super::{Bar, DEVICES, Emulation, SCALES, make_canvas};
 use crate::swift_ui::SwiftView;
 use crate::swift_ui::contract::{Action, ResponsiveAction, ResponsiveDevice, ResponsiveSnapshot};
 use crate::ui::FlippedView;
@@ -59,11 +59,7 @@ fn snapshot(tab: u64, emulation: &Emulation) -> ResponsiveSnapshot {
 }
 
 impl WindowController {
-    /// The Swift bar, or `None` to use the AppKit one.
-    pub(super) fn make_swift_responsive_bar(&self) -> Option<Bar> {
-        if !crate::swift_ui::enabled() {
-            return None;
-        }
+    pub(super) fn make_responsive_bar(&self) -> Option<Bar> {
         let tab = self.active_tab()?;
         let emulation = self.active_emulation()?;
         let controller = Weak::from_retained(&self.retain());
@@ -90,7 +86,7 @@ impl WindowController {
         view.addSubview(&swift.view);
         Some(Bar {
             view,
-            content: Content::Swift(SwiftBar { view: swift }),
+            swift: SwiftBar { view: swift },
             canvas: make_canvas(mtm),
         })
     }
