@@ -772,7 +772,7 @@ nonisolated public struct SettingsReveal: Codable, Hashable, Sendable {
 
 nonisolated public struct SettingsSnapshot: Codable, Hashable, Sendable {
     public var pane: SettingsPane
-    public var navWidth: Double
+    public var nav: SettingsNav
     public var coveredTop: Double
     public var opening: UInt64
     public var reveal: SettingsReveal?
@@ -786,9 +786,9 @@ nonisolated public struct SettingsSnapshot: Codable, Hashable, Sendable {
     public var extensions: ExtensionsSnapshot
     public var sitePermissions: SitePermissionsSnapshot
 
-    public init(pane: SettingsPane, navWidth: Double, coveredTop: Double, opening: UInt64, reveal: SettingsReveal?, general: GeneralSnapshot, appearance: AppearanceSnapshot, tabs: TabsSnapshot, browsing: BrowsingSnapshot, terminal: TerminalSnapshot, privacy: PrivacySnapshot, agent: AgentSettingsSnapshot, extensions: ExtensionsSnapshot, sitePermissions: SitePermissionsSnapshot) {
+    public init(pane: SettingsPane, nav: SettingsNav, coveredTop: Double, opening: UInt64, reveal: SettingsReveal?, general: GeneralSnapshot, appearance: AppearanceSnapshot, tabs: TabsSnapshot, browsing: BrowsingSnapshot, terminal: TerminalSnapshot, privacy: PrivacySnapshot, agent: AgentSettingsSnapshot, extensions: ExtensionsSnapshot, sitePermissions: SitePermissionsSnapshot) {
         self.pane = pane
-        self.navWidth = navWidth
+        self.nav = nav
         self.coveredTop = coveredTop
         self.opening = opening
         self.reveal = reveal
@@ -2244,6 +2244,39 @@ nonisolated public enum ExtensionProfiles: Codable, Hashable, Sendable {
             try container.encode("several", forKey: .type)
             try container.encode(all, forKey: .all)
             try container.encode(enabled, forKey: .enabled)
+        }
+    }
+}
+
+nonisolated public enum SettingsNav: Codable, Hashable, Sendable {
+    case column(width: Double)
+    case bar(height: Double)
+
+    private enum CodingKeys: String, CodingKey {
+        case type, height, width
+    }
+
+    public init(from decoder: any Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        switch try container.decode(String.self, forKey: .type) {
+        case "column":
+            self = .column(width: try container.decode(Double.self, forKey: .width))
+        case "bar":
+            self = .bar(height: try container.decode(Double.self, forKey: .height))
+        case let other:
+            throw DecodingError.dataCorruptedError(forKey: .type, in: container, debugDescription: "unknown \(other)")
+        }
+    }
+
+    public func encode(to encoder: any Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        switch self {
+        case let .column(width):
+            try container.encode("column", forKey: .type)
+            try container.encode(width, forKey: .width)
+        case let .bar(height):
+            try container.encode("bar", forKey: .type)
+            try container.encode(height, forKey: .height)
         }
     }
 }

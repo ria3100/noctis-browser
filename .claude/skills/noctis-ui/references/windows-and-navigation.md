@@ -208,7 +208,11 @@ show it with `WindowController::confirm` (or `sheet::present` on another window,
 
 - Settings cover the main window below the toolbar, not a window of their own: the categories where the sidebar is and the
   chosen one as a rounded panel. They close with Esc, the close button, ⌘W or by going to another tab. The address bar shows `noctis://settings/<category>`; entering such an address opens them.
-- The agent column stays usable beside settings and takes its width from the chosen category, as it does from the page. A confirmation
+- The agent column stays usable beside settings and takes its width from them (`settings_frames`): from a category column wider than 240pt
+  first, and once the pane would be narrower than 360pt the categories move into a menu in an 80pt bar above it, with the search field
+  and the close button (`SettingsNav::Bar`). The pane keeps at least 312pt: beyond that the agent column is shown narrower, down to its
+  280pt minimum, without changing its saved width. Check a new row at 312pt in German; groups of buttons wrap with `WrappingControls`.
+- A confirmation
   goes over the top of the category, which then starts below it.
 - Links into Settings open a section, not just the category: `open_settings_at(Pane::Agent, Some("prompts"))` or `noctis://settings/agent#prompts`.
 

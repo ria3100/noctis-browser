@@ -22,6 +22,7 @@ use crate::chat::{
 use crate::ui::animation_duration;
 use crate::ui::tokens::motion;
 use crate::window::layout::PanelChange;
+use crate::window::settings_window::chat_width_beside_settings;
 use crate::window::{TabId, WindowController, controller_for_view};
 
 /// Open/close animation duration, in seconds.
@@ -29,6 +30,8 @@ const CHAT_ANIMATION_DURATION: f64 = motion::STANDARD;
 
 /// Width of the drag handle on the column's left edge, in points.
 pub(crate) const CHAT_DIVIDER_WIDTH: f64 = 6.0;
+/// How far a press on the drag handle can be from the column's edge.
+const DRAG_TOLERANCE: f64 = super::layout::PAGE_MARGIN + CHAT_DIVIDER_WIDTH;
 
 define_class!(
     /// Drag handle on the chat column's left edge for resizing.
@@ -103,9 +106,21 @@ impl WindowController {
     /// Column width while open; 0 when closed.
     pub(crate) fn chat_column_width(&self) -> f64 {
         if self.ivars().chat_visible.get() {
-            self.ivars().chat_width.get()
+            self.fitted_chat_width()
         } else {
             0.0
+        }
+    }
+
+    /// The column's own width, or less while open settings need the room.
+    fn fitted_chat_width(&self) -> f64 {
+        let width = self.ivars().chat_width.get();
+        let root = self.ivars().window.get().and_then(|w| w.contentView());
+        match root {
+            Some(root) if self.settings_visible() => {
+                chat_width_beside_settings(root.bounds().size.width, width)
+            }
+            _ => width,
         }
     }
 
@@ -298,6 +313,11 @@ impl WindowController {
             return;
         };
         let width = (root.bounds().size.width - x).clamp(CHAT_MIN_WIDTH, CHAT_MAX_WIDTH);
+        let fitted = self.fitted_chat_width();
+        // Settings hold the column narrower than its own width, which only a drag to less changes.
+        if fitted < self.ivars().chat_width.get() && width > fitted - DRAG_TOLERANCE {
+            return;
+        }
         self.ivars().chat_width.set(width);
         self.layout_content();
     }
@@ -306,7 +326,7 @@ impl WindowController {
     /// `bottom` the top of the bottom terminal, `height` the height from there to the toolbar.
     pub(crate) fn layout_chat(&self, right: f64, bottom: f64, height: f64) {
         let ivars = self.ivars();
-        let width = ivars.chat_width.get();
+        let width = self.fitted_chat_width();
         let visible = ivars.chat_visible.get();
         if let Some(panel) = ivars.chat_panel.get() {
             // When closed, slide right out of the window (there is margin to the right of `right`).

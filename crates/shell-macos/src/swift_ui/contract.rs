@@ -706,8 +706,7 @@ contract! {
     /// The settings screen: the shown pane and the values of every pane built in Swift.
     struct SettingsSnapshot {
         pane: SettingsPane,
-        /// The category column's width: the sidebar's when settings opened.
-        nav_width: f64,
+        nav: SettingsNav,
         /// Height at the top of the pane that a confirmation covers; the pane starts below it.
         covered_top: f64,
         /// Changes each time settings are asked for, which starts the screen over: no search.
@@ -1198,6 +1197,14 @@ contract! {
         Single { enabled: bool },
         /// `enabled` names the profiles it is on in, when not all.
         Several { all: bool, enabled: Vec<String> },
+    }
+
+    /// Where the settings categories are.
+    enum SettingsNav {
+        /// A column beside the pane, where the sidebar is.
+        Column { width: f64 },
+        /// A menu in a bar above the pane, which has no room for the column beside it.
+        Bar { height: f64 },
     }
 
     enum ConnectTargetKind {

@@ -189,17 +189,28 @@ extension SettingsPane {
 }
 
 /// Settings over the window: the categories where the sidebar is, the chosen pane where the page
-/// is.
+/// is. Without room for both, the categories are a menu in a bar above the pane.
 struct SettingsScreen: View {
     @Bindable var model: SettingsModel
 
     var body: some View {
         let sections = SettingsPanes.sections(model: model)
-        HStack(spacing: 0) {
-            SettingsCategories(model: model, found: found(in: sections))
-                .frame(width: model.snapshot.navWidth)
-            SettingsPage(model: model, sections: sections, found: found(in: sections))
+        let found = found(in: sections)
+        let narrow = model.snapshot.nav.isBar
+        // One layout, so the pane keeps its place when the categories move.
+        let layout = narrow ? AnyLayout(VStackLayout(spacing: 0)) : AnyLayout(HStackLayout(spacing: 0))
+        layout {
+            switch model.snapshot.nav {
+            case let .column(width):
+                SettingsCategories(model: model, found: found)
+                    .frame(width: width)
+            case let .bar(height):
+                SettingsBar(model: model, found: found)
+                    .frame(height: height, alignment: .top)
+            }
+            SettingsPage(model: model, sections: sections, found: found, narrow: narrow)
                 .surface(.page, in: .rect(cornerRadius: Radius.panel))
+                .padding(.leading, narrow ? Spacing.standard : 0)
                 .padding(.trailing, Spacing.standard)
                 .padding(.bottom, Spacing.standard)
         }
@@ -211,6 +222,75 @@ struct SettingsScreen: View {
         return SettingsPane.all.flatMap { pane in
             (sections[pane] ?? []).flatMap(\.items).filter { $0.matches(model.query) }
         }
+    }
+}
+
+extension SettingsNav {
+    fileprivate var isBar: Bool {
+        if case .bar = self { true } else { false }
+    }
+}
+
+private struct SettingsCloseButton: View {
+    let model: SettingsModel
+
+    var body: some View {
+        IconButton(L10n.settingsClose, symbol: "xmark", tooltip: L10n.settingsCloseTooltip, action: model.close)
+    }
+}
+
+private struct SettingsSearchField: View {
+    @Bindable var model: SettingsModel
+    let found: [SettingsItem]
+
+    var body: some View {
+        SearchField(
+            L10n.settingsSearchPlaceholder,
+            text: $model.query,
+            clearLabel: L10n.windowSearchFieldClear,
+            placeholder: L10n.settingsSearchPlaceholder,
+            onSubmit: {
+                if let first = found.first { model.open(first) }
+            },
+            onCommand: { selector in
+                guard selector == #selector(NSResponder.cancelOperation(_:)), model.query.isEmpty else { return false }
+                model.close()
+                return true
+            }
+        )
+    }
+}
+
+/// The categories as a menu, with the search field below it.
+private struct SettingsBar: View {
+    @Bindable var model: SettingsModel
+    let found: [SettingsItem]
+
+    var body: some View {
+        let pane = model.snapshot.pane
+        VStack(spacing: Spacing.standard) {
+            HStack(spacing: Spacing.standard) {
+                // A menu, not a picker: choosing the shown category again ends a search.
+                Menu {
+                    ForEach(SettingsPane.all, id: \.self) { choice in
+                        Toggle(isOn: Binding { choice == pane } set: { _ in model.select(choice) }) {
+                            Label(choice.title, systemImage: choice.symbol)
+                        }
+                    }
+                } label: {
+                    Text(pane.title)
+                }
+                .fixedSize()
+                .accessibilityLabel(L10n.settingsTitle)
+                .accessibilityValue(pane.title)
+                Spacer(minLength: 0)
+                SettingsCloseButton(model: model)
+            }
+            .frame(height: Sizing.control)
+            SettingsSearchField(model: model, found: found)
+        }
+        .padding(.horizontal, Spacing.standard)
+        .padding(.top, Spacing.medium)
     }
 }
 
@@ -227,25 +307,12 @@ private struct SettingsCategories: View {
                     .foregroundStyle(ColorRole.text)
                     .accessibilityAddTraits(.isHeader)
                 Spacer()
-                IconButton(L10n.settingsClose, symbol: "xmark", tooltip: L10n.settingsCloseTooltip, action: model.close)
+                SettingsCloseButton(model: model)
             }
             .padding(.leading, Spacing.standard)
             .padding(.top, Spacing.medium)
-            SearchField(
-                L10n.settingsSearchPlaceholder,
-                text: $model.query,
-                clearLabel: L10n.windowSearchFieldClear,
-                placeholder: L10n.settingsSearchPlaceholder,
-                onSubmit: {
-                    if let first = found.first { model.open(first) }
-                },
-                onCommand: { selector in
-                    guard selector == #selector(NSResponder.cancelOperation(_:)), model.query.isEmpty else { return false }
-                    model.close()
-                    return true
-                }
-            )
-            .padding(.bottom, Spacing.small)
+            SettingsSearchField(model: model, found: found)
+                .padding(.bottom, Spacing.small)
             VStack(spacing: 0) {
                 ForEach(SettingsPane.all, id: \.self) { pane in
                     let shown = isShown(pane, searching: searching)
@@ -274,6 +341,7 @@ private struct SettingsPage: View {
     @Bindable var model: SettingsModel
     let sections: [SettingsPane: [SettingsSection]]
     let found: [SettingsItem]
+    let narrow: Bool
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
@@ -307,8 +375,9 @@ private struct SettingsPage: View {
                 // At least 0, so what does not fit is cut at the trailing edge instead of
                 // widening the screen.
                 .frame(minWidth: 0, maxWidth: Sizing.formWidth, alignment: .leading)
-                .padding(Spacing.section)
-                .padding(.top, Spacing.section)
+                .padding(.vertical, Spacing.section)
+                .padding(.top, narrow ? 0 : Spacing.section)
+                .padding(.horizontal, narrow ? Spacing.standard : Spacing.section)
                 .frame(minWidth: 0, maxWidth: .infinity)
             }
             .safeAreaPadding(.top, model.snapshot.coveredTop)

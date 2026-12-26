@@ -22,7 +22,7 @@ use super::contract::{
     AgentClientState, AgentSettingsSnapshot, ApprovedClientRow, ConnectTargetKind,
     ConnectTargetRow, ExtensionProfiles, ExtensionRow, ExtensionSource, PermissionChoice,
     PermissionKind, QuickPromptDelivery, QuickPromptRow, QuickPromptTarget, RecipeRow,
-    RecipeSchedule, SitePermissionRow, SitePermissionsSnapshot, SpaceChoice,
+    RecipeSchedule, SettingsNav, SitePermissionRow, SitePermissionsSnapshot, SpaceChoice,
 };
 use super::{CommandOwner, SwiftView, ffi, make_view, register_view};
 use crate::terminal_settings::{self, FONT_SIZES, SCROLLBACK_SIZES};
@@ -83,7 +83,7 @@ pub(crate) fn snapshot(
 ) -> SettingsSnapshot {
     SettingsSnapshot {
         pane: contract_pane(controller.settings_pane()),
-        nav_width: controller.settings_nav_width(),
+        nav: controller.settings_nav(),
         covered_top: controller.settings_covered_top(),
         opening: controller.settings_opening(),
         reveal: reveal_section.map(|section| SettingsReveal {
@@ -642,7 +642,7 @@ pub(crate) fn refresh_all() {
 pub(crate) fn sample_snapshot() -> SettingsSnapshot {
     SettingsSnapshot {
         pane: SettingsPane::General,
-        nav_width: 240.0,
+        nav: SettingsNav::Column { width: 240.0 },
         covered_top: 0.0,
         opening: 0,
         reveal: None,

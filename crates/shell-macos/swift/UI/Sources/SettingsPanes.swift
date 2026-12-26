@@ -832,11 +832,12 @@ enum SettingsPanes {
                 description: L10n.agentPromptsRowDescription(text: shortened(prompt.text), target: prompt.target.title, delivery: prompt.delivery.title),
                 reveals: true
             ) {
-                HStack(spacing: Spacing.standard) {
+                WrappingControls {
                     IconButton(L10n.agentPromptsMoveUp, symbol: "chevron.up") { run(.moveQuickPrompt(prompt: prompt.id, up: true)) }
                         .disabled(index == 0)
                     IconButton(L10n.agentPromptsMoveDown, symbol: "chevron.down") { run(.moveQuickPrompt(prompt: prompt.id, up: false)) }
                         .disabled(index == rows.count - 1)
+                } second: {
                     Button(L10n.agentPromptsEditButton) { run(.editQuickPrompt(prompt: prompt.id)) }
                         .buttonStyle(.normal)
                     Button(L10n.agentPromptsDeleteAsk) { run(.deleteQuickPrompt(prompt: prompt.id)) }
@@ -870,9 +871,10 @@ enum SettingsPanes {
                 description: "\(summary)\n\(shortened(recipe.prompt))",
                 reveals: true
             ) {
-                HStack(spacing: Spacing.standard) {
+                WrappingControls {
                     Button(recipe.asksVariables ? L10n.recipesRunAsk : L10n.recipesRun) { run(.runRecipe(recipe: recipe.id)) }
                         .buttonStyle(.normal)
+                } second: {
                     Button(L10n.recipesEdit) { run(.editRecipe(recipe: recipe.id)) }
                         .buttonStyle(.normal)
                     Button(L10n.recipesDeleteAsk) { run(.deleteRecipe(recipe: recipe.id)) }
@@ -933,6 +935,25 @@ private struct SavingField: View {
 
     private func commit() {
         if text != value { save(text) }
+    }
+}
+
+/// Two groups of controls in a row, or the second below the first where the row is too narrow.
+private struct WrappingControls<First: View, Second: View>: View {
+    @ViewBuilder let first: First
+    @ViewBuilder let second: Second
+
+    var body: some View {
+        ViewThatFits(in: .horizontal) {
+            HStack(spacing: Spacing.standard) {
+                first
+                second
+            }
+            VStack(alignment: .leading, spacing: Spacing.standard) {
+                HStack(spacing: Spacing.standard) { first }
+                HStack(spacing: Spacing.standard) { second }
+            }
+        }
     }
 }
 

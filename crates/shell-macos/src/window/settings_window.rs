@@ -20,9 +20,18 @@ use objc2_foundation::{NSArray, NSObject, NSPoint, NSRect, NSSize, NSString};
 use super::WindowController;
 use super::layout::PAGE_MARGIN;
 use super::sidebar::SIDEBAR_WIDTH;
+use crate::chat::CHAT_MIN_WIDTH;
+use crate::swift_ui::contract::SettingsNav;
 
 /// Followed by the pane slug.
 const SETTINGS_URL_PREFIX: &str = "noctis://settings";
+
+/// The narrowest pane with the category column beside it.
+const MIN_PAGE_WIDTH_BESIDE_COLUMN: f64 = 360.0;
+/// The narrowest pane the agent column leaves, if it can shrink that far.
+const MIN_PAGE_WIDTH: f64 = 312.0;
+/// Height of the bar above the pane that replaces the category column.
+const NAV_BAR_HEIGHT: f64 = 80.0;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub(crate) enum Pane {
@@ -180,7 +189,10 @@ pub(crate) struct SettingsUi {
     /// Overlay background; its translucency follows window activity.
     backdrop: Retained<NSVisualEffectView>,
     /// Category column width, matched to the sidebar width when opened.
+    /// The category column's width with room to spare: the sidebar's when settings opened.
     nav_width: Cell<f64>,
+    /// The column's width now; `None` while a bar above the pane replaces it.
+    column: Cell<Option<f64>>,
     /// Where the pane is in the window, beside the category column and the agent column.
     page: Cell<NSRect>,
     /// Height at the pane's top that a confirmation covers.
@@ -197,22 +209,49 @@ pub(crate) struct SettingsUi {
     permissions_space: RefCell<Option<crate::space::SpaceId>>,
 }
 
-/// The settings screen's width in an area of `size` below the toolbar, and the pane's frame there.
-/// The agent column takes its width from the pane, which can shrink to nothing as the page can.
-fn settings_frames(size: NSSize, nav_width: f64, chat_width: f64) -> (f64, NSRect) {
-    let right = if chat_width > 0.0 {
+/// The settings in an area below the toolbar.
+#[derive(Clone, Copy, PartialEq, Debug)]
+struct SettingsFrames {
+    /// The category column's width, if there is room for it.
+    column: Option<f64>,
+    screen_width: f64,
+    /// The pane's frame in the area.
+    page: NSRect,
+}
+
+/// Lays settings out in an area of `size`. The agent column takes its width from them: first from
+/// the category column, down to its standard width, then the categories move above the pane.
+fn settings_frames(size: NSSize, nav_width: f64, chat_width: f64) -> SettingsFrames {
+    let screen_width = if chat_width > 0.0 {
         size.width - PAGE_MARGIN - chat_width
     } else {
         size.width
+    }
+    .max(0.0);
+    let right = screen_width - PAGE_MARGIN;
+    let column = Some(nav_width.min(right - MIN_PAGE_WIDTH_BESIDE_COLUMN))
+        .filter(|column| *column >= SIDEBAR_WIDTH);
+    let (left, above) = match column {
+        Some(column) => (column, 0.0),
+        None => (PAGE_MARGIN, NAV_BAR_HEIGHT),
     };
-    let page = NSRect::new(
-        NSPoint::new(nav_width, PAGE_MARGIN),
-        NSSize::new(
-            (right - PAGE_MARGIN - nav_width).max(0.0),
-            (size.height - PAGE_MARGIN).max(0.0),
+    SettingsFrames {
+        column,
+        screen_width,
+        page: NSRect::new(
+            NSPoint::new(left, PAGE_MARGIN),
+            NSSize::new(
+                (right - left).max(0.0),
+                (size.height - above - PAGE_MARGIN).max(0.0),
+            ),
         ),
-    );
-    (right.max(nav_width), page)
+    }
+}
+
+/// The width of an agent column `chat_width` wide beside settings in a window `width` wide.
+pub(super) fn chat_width_beside_settings(width: f64, chat_width: f64) -> f64 {
+    let room = width - MIN_PAGE_WIDTH - 3.0 * PAGE_MARGIN;
+    chat_width.min(room.max(CHAT_MIN_WIDTH))
 }
 
 /// Pins `view` to all edges of `parent`; `insets` are top, left, bottom, right.
@@ -245,6 +284,7 @@ impl WindowController {
             overlay,
             backdrop,
             nav_width: Cell::new(SIDEBAR_WIDTH),
+            column: Cell::new(Some(SIDEBAR_WIDTH)),
             page: Cell::default(),
             covered_top: Cell::default(),
             pane: Cell::new(Pane::General),
@@ -365,17 +405,21 @@ impl WindowController {
         let origin = NSPoint::new(0.0, 0.0);
         ui.overlay
             .setFrame(NSRect::new(origin, NSSize::new(width, height)));
-        let (screen_width, page) = settings_frames(
+        let frames = settings_frames(
             NSSize::new(width, height),
             ui.nav_width.get(),
             self.chat_column_width(),
         );
         if let Some(screen) = ui.screen.borrow().as_ref() {
-            screen
-                .view
-                .setFrame(NSRect::new(origin, NSSize::new(screen_width, height)));
+            screen.view.setFrame(NSRect::new(
+                origin,
+                NSSize::new(frames.screen_width, height),
+            ));
         }
-        ui.page.set(page);
+        ui.page.set(frames.page);
+        if ui.column.replace(frames.column) != frames.column {
+            self.refresh_swift_settings();
+        }
     }
 
     /// Where the shown pane is in the window; `None` while settings are closed.
@@ -502,12 +546,18 @@ impl WindowController {
             .map_or(0, |ui| ui.opening.get())
     }
 
-    /// The category column's width.
-    pub(crate) fn settings_nav_width(&self) -> f64 {
-        self.ivars()
+    pub(crate) fn settings_nav(&self) -> SettingsNav {
+        let column = self
+            .ivars()
             .settings_ui
             .get()
-            .map_or(SIDEBAR_WIDTH, |ui| ui.nav_width.get())
+            .map_or(Some(SIDEBAR_WIDTH), |ui| ui.column.get());
+        column.map_or(
+            SettingsNav::Bar {
+                height: NAV_BAR_HEIGHT,
+            },
+            |width| SettingsNav::Column { width },
+        )
     }
 
     /// Sends the settings screen, if shown, the current values.
@@ -586,26 +636,58 @@ impl WindowController {
 
 #[cfg(test)]
 mod tests {
-    use super::{Location, PAGE_MARGIN, Pane, parse_settings_url, settings_frames};
+    use super::{
+        CHAT_MIN_WIDTH, Location, MIN_PAGE_WIDTH, MIN_PAGE_WIDTH_BESIDE_COLUMN, NAV_BAR_HEIGHT,
+        PAGE_MARGIN, Pane, chat_width_beside_settings, parse_settings_url, settings_frames,
+    };
     use objc2_foundation::NSSize;
 
     #[test]
     fn the_agent_column_takes_its_width_from_the_settings_pane() {
         let size = NSSize::new(1200.0, 760.0);
-        let (screen, page) = settings_frames(size, 240.0, 0.0);
-        assert_eq!(screen, 1200.0);
-        assert_eq!(page.size.width, 1200.0 - 240.0 - PAGE_MARGIN);
-        let (screen, page) = settings_frames(size, 240.0, 360.0);
-        assert_eq!(screen, 1200.0 - 360.0 - PAGE_MARGIN);
-        assert_eq!(page.size.width, screen - 240.0 - PAGE_MARGIN);
-        assert_eq!(page.origin.y + page.size.height, 760.0);
+        let alone = settings_frames(size, 240.0, 0.0);
+        assert_eq!(alone.column, Some(240.0));
+        assert_eq!(alone.screen_width, 1200.0);
+        assert_eq!(alone.page.size.width, 1200.0 - 240.0 - PAGE_MARGIN);
+        let beside = settings_frames(size, 240.0, 360.0);
+        assert_eq!(beside.column, Some(240.0));
+        assert_eq!(beside.screen_width, 1200.0 - 360.0 - PAGE_MARGIN);
+        assert_eq!(
+            beside.page.size.width,
+            beside.screen_width - 240.0 - PAGE_MARGIN
+        );
+        assert_eq!(beside.page.origin.y + beside.page.size.height, 760.0);
     }
 
     #[test]
-    fn a_pane_without_room_shrinks_to_nothing_beside_the_categories() {
-        let (screen, page) = settings_frames(NSSize::new(500.0, 400.0), 240.0, 360.0);
-        assert_eq!(screen, 240.0);
-        assert_eq!(page.size.width, 0.0);
+    fn a_wide_category_column_gives_way_to_the_pane() {
+        let frames = settings_frames(NSSize::new(1000.0, 760.0), 480.0, 360.0);
+        assert_eq!(frames.page.size.width, MIN_PAGE_WIDTH_BESIDE_COLUMN);
+        assert_eq!(frames.column, Some(frames.page.origin.x));
+    }
+
+    #[test]
+    fn without_room_for_the_column_the_categories_go_above_the_pane() {
+        for sidebar in [240.0, 480.0] {
+            let frames = settings_frames(NSSize::new(700.0, 760.0), sidebar, 360.0);
+            assert_eq!(frames.column, None);
+            assert_eq!(frames.page.origin.x, PAGE_MARGIN);
+            assert!(frames.page.size.width >= MIN_PAGE_WIDTH);
+            assert_eq!(
+                frames.page.origin.y + frames.page.size.height,
+                760.0 - NAV_BAR_HEIGHT
+            );
+        }
+    }
+
+    #[test]
+    fn the_agent_column_shrinks_only_as_far_as_settings_need() {
+        assert_eq!(chat_width_beside_settings(1200.0, 640.0), 640.0);
+        assert_eq!(chat_width_beside_settings(700.0, 360.0), 360.0);
+        let fitted = chat_width_beside_settings(700.0, 640.0);
+        let frames = settings_frames(NSSize::new(700.0, 760.0), 240.0, fitted);
+        assert_eq!(frames.page.size.width, MIN_PAGE_WIDTH);
+        assert_eq!(chat_width_beside_settings(400.0, 640.0), CHAT_MIN_WIDTH);
     }
 
     #[test]
