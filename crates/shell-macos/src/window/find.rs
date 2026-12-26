@@ -194,11 +194,27 @@ impl WindowController {
         }
     }
 
-    /// Puts the find bar at the page's top right, clear of the device bar and a confirmation.
+    /// Puts the find bar at the page's top right, clear of the device bar and a confirmation. The
+    /// Swift bar stays within the active side of Split View and narrows with it.
     pub(super) fn layout_find_bar(&self, page: objc2_foundation::NSRect) {
         if let Some(find_bar) = self.ivars().find_bar.get() {
             let above = [self.responsive_bar_frame(page), self.approval_bar_frame()];
-            find_bar.view.setFrame(find_bar::frame(page, above));
+            let (area, width) = if find_bar.folds() {
+                let area = self
+                    .active_tab()
+                    .and_then(|id| self.split_frame(id, page.size))
+                    .map_or(page, |side| {
+                        let x = page.origin.x + side.origin.x;
+                        objc2_foundation::NSRect::new(
+                            objc2_foundation::NSPoint::new(x, page.origin.y),
+                            objc2_foundation::NSSize::new(side.size.width, page.size.height),
+                        )
+                    });
+                (area, find_bar::fitted_width(area.size.width))
+            } else {
+                (page, find_bar::WIDTH)
+            };
+            find_bar.view.setFrame(find_bar::frame(area, width, above));
         }
     }
 
