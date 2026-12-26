@@ -410,7 +410,7 @@ fn day_formatter() -> Retained<NSDateFormatter> {
     formatter.setDateStyle(NSDateFormatterStyle::FullStyle);
     formatter.setTimeStyle(NSDateFormatterStyle::NoStyle);
     formatter.setDoesRelativeDateFormatting(true);
-    formatter.setLocale(Some(&super::sidebar_widgets::clock_locale()));
+    formatter.setLocale(Some(&crate::i18n::locale()));
     formatter
 }
 

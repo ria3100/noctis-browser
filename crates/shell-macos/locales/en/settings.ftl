@@ -42,7 +42,6 @@ settings-translation-model-description = Larger models translate more slowly and
 
 settings-theme = Theme
 settings-theme-description = Private windows are always dark.
-settings-sidebar-widgets = Sidebar Widgets
 
 settings-tab-sleep = Put unused tabs to sleep
 settings-tab-sleep-description = Closes the pages of tabs not shown for this long to free memory (they reload when shown). Tabs playing audio, using the camera, microphone or screen sharing, or in Picture in Picture don’t sleep.

@@ -42,7 +42,6 @@ settings-translation-model-description = 大きいモデルほど訳すのが遅
 
 settings-theme = テーマ
 settings-theme-description = プライベートウィンドウは常にダークです。
-settings-sidebar-widgets = サイドバーのウィジェット
 
 settings-tab-sleep = 使っていないタブをスリープ
 settings-tab-sleep-description = この時間表示していないタブのページを閉じて、メモリを空けます（表示すると読み込み直します）。音を出しているタブ、カメラ・マイク・画面共有を使っているタブ、ピクチャ・イン・ピクチャ中のタブはスリープしません。

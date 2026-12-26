@@ -42,7 +42,6 @@ settings-translation-model-description = Les modèles plus grands traduisent plu
 
 settings-theme = Thème
 settings-theme-description = Les fenêtres privées sont toujours sombres.
-settings-sidebar-widgets = Widgets de la barre latérale
 
 settings-tab-sleep = Mettre en veille les onglets inutilisés
 settings-tab-sleep-description = Ferme les pages des onglets non affichés pendant cette durée pour libérer de la mémoire (elles se rechargent à l’affichage). Les onglets qui diffusent du son, utilisent la caméra, le micro ou le partage d’écran, ou sont en image dans l’image ne sont pas mis en veille.

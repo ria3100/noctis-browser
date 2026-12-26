@@ -245,7 +245,7 @@ impl WindowController {
                     continue;
                 }
                 let url = super::site_stacks::tab_url(tab);
-                let title = super::sidebar_widgets::tab_title(tab);
+                let title = super::tabs::tab_title(tab);
                 if url.is_empty() || !matches_words(typed, &format!("{title} {url}")) {
                     continue;
                 }

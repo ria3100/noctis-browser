@@ -42,57 +42,9 @@ sidebar-bookmarks-empty = Keine Lesezeichen
 sidebar-suggestion-bookmark = Lesezeichen
 sidebar-suggestion-history = Verlauf
 
-sidebar-widget-agents = Agenten
-sidebar-widget-downloads = Downloads
-sidebar-widget-media = Medien
-sidebar-widget-clock = Uhr
-sidebar-widget-agents-description = Wird gezeigt, während ein Agent oder Terminal läuft oder auf Bestätigung wartet.
-sidebar-widget-downloads-description = Wird während eines Downloads und noch 5 Minuten nach dessen Abschluss gezeigt.
-sidebar-widget-media-description = Wird gezeigt, wenn ein Tab Ton wiedergibt.
-sidebar-widget-clock-description = Immer sichtbar.
-sidebar-widget-settings = Widget-Einstellungen …
-sidebar-widget-more = { $count } weitere
-sidebar-widget-move-up = Nach oben
-sidebar-widget-move-down = Nach unten
-
-sidebar-agent-awaiting-approval = Wartet auf Bestätigung
-sidebar-agent-operating = Agent arbeitet in diesem Tab
-sidebar-agent-responding = Agent antwortet
-sidebar-terminal = Terminal
-sidebar-terminal-running = Läuft im Terminal
-sidebar-space-terminal = { $space } Terminal { $number }
-
-sidebar-download-finished = Abgeschlossen
-sidebar-download-in-progress = Wird geladen
-
-sidebar-media-play = Wiedergeben
-sidebar-media-pause = Pausieren
 sidebar-media-mute = Tab stummschalten
 sidebar-media-unmute = Tab-Ton einschalten
-sidebar-media-playing = Wiedergabe
-sidebar-media-paused = Pausiert
-sidebar-media-playing-muted = Wiedergabe, stumm
-sidebar-media-paused-muted = Pausiert, stumm
 
-sidebar-clock-design = Schrift
-sidebar-clock-design-default = Standard
-sidebar-clock-design-rounded = Abgerundet
-sidebar-clock-design-monospaced = Dicktengleich
-sidebar-clock-design-serif = Serifen
-sidebar-clock-alignment = Ausrichtung
-sidebar-clock-alignment-leading = Links
-sidebar-clock-alignment-center = Zentriert
-sidebar-clock-weight-light = Leicht
-sidebar-clock-weight-regular = Normal
-sidebar-clock-weight-medium = Mittel
-sidebar-clock-weight-bold = Fett
-sidebar-clock-line = Zeile { $number }
-sidebar-clock-line-format = Format von Zeile { $number }
-sidebar-clock-line-size = Größe von Zeile { $number }
-sidebar-clock-line-weight = Stärke von Zeile { $number }
-# Date format patterns (Unicode LDML), e.g. "H:mm"; adapt the examples to the language.
-sidebar-clock-format-description = Formatbeispiele: H:mm (Uhrzeit), d. MMM (Datum), dd.MM.yyyy, EEEE (Wochentag). Leere Zeilen werden nicht gezeigt.
-sidebar-clock-format-placeholder = Format (leer zum Ausblenden)
 sidebar-suggestion-tab = Offener Tab
 sidebar-suggestion-search = Suchvorschlag
 sidebar-suggestion-switch-to-tab = Zum Tab wechseln

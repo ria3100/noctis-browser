@@ -39,57 +39,9 @@ sidebar-bookmarks-empty = 沒有書籤
 sidebar-suggestion-bookmark = 書籤
 sidebar-suggestion-history = 瀏覽記錄
 
-sidebar-widget-agents = 代理程式
-sidebar-widget-downloads = 下載項目
-sidebar-widget-media = 媒體
-sidebar-widget-clock = 時鐘
-sidebar-widget-agents-description = 在代理程式或終端機執行中或等待核准時顯示。
-sidebar-widget-downloads-description = 在下載期間及下載完成後 5 分鐘內顯示。
-sidebar-widget-media-description = 在標籤頁播放聲音時顯示。
-sidebar-widget-clock-description = 一律顯示。
-sidebar-widget-settings = 小工具設定…
-sidebar-widget-more = 還有 { $count } 個
-sidebar-widget-move-up = 上移
-sidebar-widget-move-down = 下移
-
-sidebar-agent-awaiting-approval = 正在等待核准
-sidebar-agent-operating = 代理程式正在此標籤頁中操作
-sidebar-agent-responding = 代理程式正在回覆
-sidebar-terminal = 終端機
-sidebar-terminal-running = 正在終端機中執行
-sidebar-space-terminal = { $space } 終端機 { $number }
-
-sidebar-download-finished = 已完成
-sidebar-download-in-progress = 正在下載
-
-sidebar-media-play = 播放
-sidebar-media-pause = 暫停
 sidebar-media-mute = 將標籤頁靜音
 sidebar-media-unmute = 取消標籤頁靜音
-sidebar-media-playing = 播放中
-sidebar-media-paused = 已暫停
-sidebar-media-playing-muted = 播放中，已靜音
-sidebar-media-paused-muted = 已暫停，已靜音
 
-sidebar-clock-design = 字體
-sidebar-clock-design-default = 標準
-sidebar-clock-design-rounded = 圓體
-sidebar-clock-design-monospaced = 等寬
-sidebar-clock-design-serif = 襯線
-sidebar-clock-alignment = 對齊
-sidebar-clock-alignment-leading = 靠左
-sidebar-clock-alignment-center = 置中
-sidebar-clock-weight-light = 細
-sidebar-clock-weight-regular = 標準
-sidebar-clock-weight-medium = 中
-sidebar-clock-weight-bold = 粗
-sidebar-clock-line = 第 { $number } 行
-sidebar-clock-line-format = 第 { $number } 行的格式
-sidebar-clock-line-size = 第 { $number } 行的大小
-sidebar-clock-line-weight = 第 { $number } 行的字重
-# Date format patterns (Unicode LDML), e.g. "H:mm"; adapt the examples to the language.
-sidebar-clock-format-description = 格式範例：H:mm（時間）、M月d日（日期）、yyyy/MM/dd、EEEE（星期）。空白行不會顯示。
-sidebar-clock-format-placeholder = 格式（留空以隱藏）
 sidebar-suggestion-tab = 開啟的標籤頁
 sidebar-suggestion-search = 搜尋建議
 sidebar-suggestion-switch-to-tab = 切換至標籤頁

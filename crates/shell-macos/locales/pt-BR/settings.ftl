@@ -42,7 +42,6 @@ settings-translation-model-description = Modelos maiores traduzem mais devagar e
 
 settings-theme = Tema
 settings-theme-description = Janelas privadas são sempre escuras.
-settings-sidebar-widgets = Widgets da Barra Lateral
 
 settings-tab-sleep = Suspender abas sem uso
 settings-tab-sleep-description = Fecha as páginas das abas não exibidas por esse tempo para liberar memória (elas são recarregadas ao serem exibidas). Abas reproduzindo áudio, usando a câmera, o microfone ou o compartilhamento de tela, ou em Picture in Picture não entram em repouso.

@@ -59,7 +59,6 @@ mod sidebar;
 mod sidebar_hover;
 mod sidebar_order;
 mod sidebar_swift;
-mod sidebar_widgets;
 pub(crate) mod site_info;
 pub(crate) mod site_permissions_settings;
 pub(crate) mod site_stacks;
@@ -96,7 +95,6 @@ mod toolbar_state;
 mod toolbar_swift;
 mod translation;
 pub(crate) mod user_activity;
-mod widget_drag;
 
 pub(crate) use address_bar::{HostElidingLabel, elide_host};
 pub(crate) use browser_import::{
@@ -476,7 +474,6 @@ pub(crate) struct Ivars {
     /// The focus before the user opened the agent column.
     chat_focus: RefCell<Option<focus_return::FocusReturn>>,
     chat_width: Cell<f64>,
-    sidebar_widgets: OnceCell<sidebar_widgets::SidebarWidgets>,
     settings_visible: Cell<bool>,
     settings_focus: RefCell<Option<focus_return::FocusReturn>>,
     settings_ui: OnceCell<settings_window::SettingsUi>,
@@ -1995,82 +1992,6 @@ define_class!(
             if let Some(command) = command::command_of(sender) {
                 self.perform(command);
             }
-        }
-
-        #[unsafe(method(sidebarWidgetRowClicked:))]
-        fn sidebar_widget_row_clicked_action(&self, sender: &NSButton) {
-            self.sidebar_widget_row_clicked(sender.tag());
-        }
-
-        #[unsafe(method(sidebarMediaPlayPause:))]
-        fn sidebar_media_play_pause_action(&self, sender: &NSButton) {
-            self.sidebar_media_play_pause(sender.tag());
-        }
-
-        #[unsafe(method(sidebarMediaMute:))]
-        fn sidebar_media_mute_action(&self, sender: &NSButton) {
-            self.sidebar_media_mute(sender.tag());
-        }
-
-        #[unsafe(method(sidebarWidgetMenuToggled:))]
-        fn sidebar_widget_menu_toggled(&self, sender: &NSMenuItem) {
-            if let Some(kind) = sidebar_widgets::WidgetKind::from_tag(sender.tag()) {
-                sidebar_widgets::toggle_widget(kind);
-            }
-        }
-
-        #[unsafe(method(showWidgetSettings:))]
-        fn show_widget_settings(&self, _sender: Option<&AnyObject>) {
-            self.open_settings_at(settings_window::Pane::Appearance, Some("widgets"));
-        }
-
-        #[unsafe(method(sidebarWidgetSwitched:))]
-        fn sidebar_widget_switched(&self, sender: &objc2_app_kit::NSSwitch) {
-            if let Some(kind) = sidebar_widgets::WidgetKind::from_tag(sender.tag()) {
-                sidebar_widgets::set_widget_enabled(
-                    kind,
-                    sender.state() == objc2_app_kit::NSControlStateValueOn,
-                );
-            }
-        }
-
-        #[unsafe(method(sidebarWidgetMoveUp:))]
-        fn sidebar_widget_move_up(&self, sender: &NSButton) {
-            if let Some(kind) = sidebar_widgets::WidgetKind::from_tag(sender.tag()) {
-                sidebar_widgets::move_widget(kind, true);
-            }
-        }
-
-        #[unsafe(method(sidebarWidgetMoveDown:))]
-        fn sidebar_widget_move_down(&self, sender: &NSButton) {
-            if let Some(kind) = sidebar_widgets::WidgetKind::from_tag(sender.tag()) {
-                sidebar_widgets::move_widget(kind, false);
-            }
-        }
-
-        #[unsafe(method(clockFormatChanged:))]
-        fn clock_format_changed(&self, sender: &NSTextField) {
-            sidebar_widgets::set_clock_format(sender.tag(), &sender.stringValue().to_string());
-        }
-
-        #[unsafe(method(clockSizeChanged:))]
-        fn clock_size_changed(&self, sender: &objc2_app_kit::NSPopUpButton) {
-            sidebar_widgets::set_clock_size(sender.tag(), sender.selectedTag());
-        }
-
-        #[unsafe(method(clockWeightChanged:))]
-        fn clock_weight_changed(&self, sender: &objc2_app_kit::NSPopUpButton) {
-            sidebar_widgets::set_clock_weight(sender.tag(), sender.selectedTag());
-        }
-
-        #[unsafe(method(clockDesignChanged:))]
-        fn clock_design_changed(&self, sender: &objc2_app_kit::NSPopUpButton) {
-            sidebar_widgets::set_clock_design(sender.selectedTag());
-        }
-
-        #[unsafe(method(clockAlignmentChanged:))]
-        fn clock_alignment_changed(&self, sender: &objc2_app_kit::NSPopUpButton) {
-            sidebar_widgets::set_clock_alignment(sender.selectedTag());
         }
 
         #[unsafe(method(closeSettings:))]

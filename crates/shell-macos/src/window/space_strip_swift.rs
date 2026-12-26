@@ -34,8 +34,7 @@ impl WindowController {
     pub(crate) fn add_swift_space_strip(
         &self,
         sidebar: &NSView,
-        below: &NSView,
-        gap: f64,
+        bottom: f64,
     ) -> Option<Retained<NSView>> {
         if !crate::swift_ui::enabled() {
             return None;
@@ -65,7 +64,7 @@ impl WindowController {
                 .constraintEqualToAnchor(&sidebar.trailingAnchor()),
             ns_view
                 .bottomAnchor()
-                .constraintEqualToAnchor_constant(&below.topAnchor(), -gap),
+                .constraintEqualToAnchor_constant(&sidebar.bottomAnchor(), -bottom),
             height.clone(),
         ] {
             constraint.setActive(true);

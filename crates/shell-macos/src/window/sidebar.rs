@@ -80,6 +80,7 @@ pub(crate) const ROW_TITLE_FONT_SIZE: f64 = text::SIDEBAR_ROW;
 const TAB_LIST_SPACING: f64 = spacing::STANDARD;
 /// Space above and below the row of space dots.
 const SPACE_STRIP_GAP: f64 = spacing::SMALL;
+const SPACE_STRIP_BOTTOM: f64 = SIDEBAR_PADDING + SPACE_STRIP_GAP;
 /// Space between a private window's New Tab row and the tab list.
 const NEW_TAB_ROW_GAP: f64 = spacing::SMALL;
 
@@ -363,10 +364,9 @@ impl WindowController {
             .set(self.observe_tab_list_scroll(&scroll.contentView()));
         sidebar.addSubview(&scroll);
 
-        let widgets = self.make_sidebar_widgets(&sidebar, SIDEBAR_PADDING);
         let strip = self
-            .add_swift_space_strip(&sidebar, &widgets, SPACE_STRIP_GAP)
-            .unwrap_or_else(|| self.add_space_strip(&sidebar, &widgets, SPACE_STRIP_GAP));
+            .add_swift_space_strip(&sidebar, SPACE_STRIP_BOTTOM)
+            .unwrap_or_else(|| self.add_space_strip(&sidebar, SPACE_STRIP_BOTTOM));
         // Private windows have no space headers to add tabs from, so they keep a New Tab row.
         let list_top = if self.is_private() {
             let new_tab = self.add_new_tab_row(&sidebar);

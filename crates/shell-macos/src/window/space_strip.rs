@@ -181,12 +181,7 @@ fn stronger(a: Dot, b: Dot) -> Dot {
 impl WindowController {
     /// Built once per window in `sidebar`, its bottom `gap` above `below`; returns the view at its
     /// top.
-    pub(crate) fn add_space_strip(
-        &self,
-        sidebar: &NSView,
-        below: &NSView,
-        gap: f64,
-    ) -> Retained<NSView> {
+    pub(crate) fn add_space_strip(&self, sidebar: &NSView, bottom: f64) -> Retained<NSView> {
         let mtm = self.mtm();
         let stack = NSStackView::new(mtm);
         stack.setOrientation(NSUserInterfaceLayoutOrientation::Horizontal);
@@ -239,7 +234,7 @@ impl WindowController {
             ),
             scroll
                 .bottomAnchor()
-                .constraintEqualToAnchor_constant(&below.topAnchor(), -gap),
+                .constraintEqualToAnchor_constant(&sidebar.bottomAnchor(), -bottom),
             scroll.heightAnchor().constraintEqualToConstant(height),
             document
                 .topAnchor()

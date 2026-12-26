@@ -83,11 +83,6 @@ check that the address bar does not drop below `ADDRESS_BAR_MIN_WIDTH` (240pt) i
 - Width changes by dragging the right edge (`SidebarDivider`) within `SIDEBAR_MIN_WIDTH`–`SIDEBAR_MAX_WIDTH` (160–480pt, default 240pt).
   Narrower than `SIDEBAR_COMPACT_THRESHOLD` (110pt), it becomes compact (`SIDEBAR_COMPACT_WIDTH` 52pt, icons only).
   Width is saved in NSUserDefaults `SidebarWidth` (not exposed in Settings).
-- Sidebar widgets are turned off for now (`WIDGETS_ENABLED`): the sidebar gets an empty container and Appearance has no `widgets` section. When on, the widgets at the bottom (`window/sidebar_widgets.rs`) are untitled rounded cards stacked below the tab list (fill at 6% of the label color, 10pt corners,
-  8pt spacing). Except for the clock, each appears only when it has content; all are hidden in compact mode or when the sidebar is hidden.
-  Content is checked by a 1-second timer (shared by all windows), and rows are rebuilt only when the summary changes. Each row is a fully clickable transparent button,
-  with media play/mute buttons placed on top. Order and visibility are saved in `SidebarWidgets` ("agents,-media,…"),
-  the clock style in `SidebarClock` (JSON); both are changed in the "Appearance" settings pane (「外観」) and the context menu.
   Show, hide, and compact transitions animate over `SIDEBAR_ANIMATION_DURATION` (0.25 s).
 - Rows are `TAB_ROW_HEIGHT` (32pt). The selected row is filled with `fill::SELECTED` (`fill::color` follows the theme; the Split View group background uses `fill::HOVER`).
   The close button (× at `TAB_CLOSE_SYMBOL_SIZE` 14pt in an `IconButton`; terminal strip items use 10pt) appears only on the hovered row (`NSTrackingArea` with `InVisibleRect`, `hovered_tab`) (`refresh_row_close`). The audio button left of it is an `IconButton` too.
@@ -122,7 +117,7 @@ check that the address bar does not drop below `ADDRESS_BAR_MIN_WIDTH` (240pt) i
   whole in the tooltip; `PROFILE_NAME_HEIGHT` 16pt, or 0 and hidden with one profile, in the compact sidebar and in private windows. It sits outside
   the tab list (the list ends above it), so it neither scrolls nor slides with swipes, and is updated with the dots by `refresh_space_strip`.
   Right-click gives `profile_context_menu`; VoiceOver reads it as static text, `spaces-profile-name-accessibility` ("Main, profile").
-- Space dots (`window/space_strip.rs`, `SPACE_STRIP_HEIGHT` 30pt) sit between the tab list and the widgets: a horizontal NSScrollView of
+- Space dots (`window/space_strip.rs`, `SPACE_STRIP_HEIGHT` 30pt) sit below the tab list: a horizontal NSScrollView of
   `SpaceDot`s (`window/space_dot.rs`: a dot `NSBox` centered in an `IconButton` as tall as the row) with `PROFILE_GAP` (8pt) more between
   profiles. What it lists is `space_nav::strip_entries` (core), and nothing when that is one dot (`shown_entries`): a profile in the
   all-spaces view with more than one space is one dot. Pressing it goes to the current space if it is in the profile, else
@@ -363,7 +358,7 @@ check that the address bar does not drop below `ADDRESS_BAR_MIN_WIDTH` (240pt) i
   (HTML in `downloads_page.html` with the bundled `scripts::DOWNLOADS_PAGE` inlined; file icons at `noctis://downloads/icon/<id>`).
   Rust sends the whole list as `scripts::DownloadsPage` on every change; the page posts `DownloadsMessage` to `noctisDownloads`,
   which only accepts the main frame of a `noctis://downloads` page. `noctis:` URLs never load in subframes and are not recorded in history.
-- View > Show Downloads, the sidebar widget and the toolbar panel switch to an existing downloads tab in the current space or open one.
+- View > Show Downloads and the toolbar panel switch to an existing downloads tab in the current space or open one.
 - Row links: Pause / Stop while running, Resume / Stop while paused, Retry when failed, Show in Finder when finished.
 
 ### New tab page (`window/new_tab_page/`)
@@ -433,7 +428,7 @@ active tab (`close_front_item`), and nothing while one of its panels (the comman
   | Category | Slug | Sections |
   |---|---|---|
   | General | `general` | `system` (default browser, language), `shortcuts` (⇧⌘W, tour) |
-  | Appearance | `appearance` | `colors` (theme), `widgets` (sidebar widgets; the clock's rows nested under the Clock row) |
+  | Appearance | `appearance` | `colors` (theme) |
   | Tabs | `tabs` | `behavior` (tab sleep, site stacks), `new-tab` |
   | Browsing | `browsing` | `search`, `downloads`, `translation`, `zoom`, `video` |
   | Terminal | `terminal` | `terminal` (Use terminal), `appearance`, `behavior`, `new-tab` |
@@ -454,12 +449,11 @@ active tab (`close_front_item`), and nothing while one of its panels (the comman
   `Row::help` puts the text behind a "?" beside the title (`form::row_with_help`, VoiceOver name `settings-help-label`); search matches it too.
   `Row::reveal` makes the row a `ui::reveal::reveal_row`: the control (edit, delete, reorder, Revoke, Reset, Block Again) is transparent until the pointer is over the row or it has the focus, and stays in the key loop and for VoiceOver.
   On/off uses `form::switch`, choices use `form::popup` (200pt wide; `settings_popup` widens it to its longest choice up to 300pt, and it narrows back before the row title is cut off), and actions use `ui::button::button` (`Kind::Normal`, `Kind::Destructive` for Clear… and Delete…).
-  `form::row` gives a row's switch or pop-up button (also a switch inside a stack) the row title as its accessibility label; controls without a row title of their own (the clock's line fields, the filter list disclosure) get `setAccessibilityLabel`.
+  `form::row` gives a row's switch or pop-up button (also a switch inside a stack) the row title as its accessibility label; controls without a row title of their own (the filter list disclosure) get `setAccessibilityLabel`.
   Descriptions: none when the name says it all; one short line when useful; longer explanations in `help`. What deletes data, sends data outside, costs or risks keeps a short note on screen (`*-note` keys) with the full text in `help`.
-  Rows that only apply in some state are hidden (clock rows when the clock widget is off) or disabled (a recipe's weekday and time when the schedule does not use them).
+  Rows that only apply in some state are hidden or disabled (a recipe's weekday and time when the schedule does not use them).
   Long or rarely needed status goes behind a disclosure (`NSBezelStyle::Disclosure`, filter list details).
   Deleting an item from a list asks first (`confirm_delete`, Cancel is the default); an editing sheet keeps Add / Save disabled until the required fields are filled (`ui::enable_when_filled`).
-  Reordering a list uses a grip (`widget_drag.rs`) for dragging, and keeps the ↑↓ buttons for keyboard and VoiceOver; the grip itself is hidden from accessibility.
 - Wording in Settings:
   - Switch titles say what turning it on does, as an action phrase (ja 「広告とトラッカーをブロックする」, en "Block ads and trackers"). Pop-up rows are named by the setting (「翻訳エンジン」).
   - Descriptions and help texts are full sentences ending with 「。」 / "." in every language; Japanese descriptions use です・ます.
@@ -468,13 +462,13 @@ active tab (`close_front_item`), and nothing while one of its panels (the comman
   - Theme choices are ordered System, Light, Dark everywhere.
   - Use 「拡張機能」 (not 「拡張」) and 「選択…」 for choosing a file or folder.
   - Buttons that open a confirmation or ask for more input end with "…" (Register…, Revoke…, Delete…, Run… for a recipe with variables, Choose…); buttons that act at once do not (Update Now), nor does the button inside the confirmation sheet (Delete).
-- Form values (`ui/form.rs`, measured against the system's settings on macOS 26) are shared by Settings, the tour and the sidebar widget settings:
+- Form values (`ui/form.rs`, measured against the system's settings on macOS 26) are shared by Settings and the tour:
 
   | Item | Value |
   |---|---|
   | Settings group | heading 13pt semibold, text color, inset `TEXT_INSET` (16pt), 8pt above the card; 24pt between groups |
   | Settings card | `radius::PANEL`, 1pt border `fill::border()`, fill `fill::CARD`, separators from edge to edge |
-  | Card (tour, widgets) | `radius::PANEL`, fill `fill::HOVER` |
+  | Card (tour) | `radius::PANEL`, fill `fill::HOVER` |
   | Card heading | 13pt bold, secondary label color, 8pt above the card |
   | Row | min height 44pt, insets 12pt (top/bottom and left/right; left/right 16pt in Settings), 16pt between labels and control |
   | Row text | title 13pt regular, description 11pt secondary, 2pt apart |

@@ -160,8 +160,6 @@ pub(crate) trait WebViewExt {
         script: &str,
         completion: Option<&DynBlock<dyn Fn(*mut AnyObject, *mut NSError)>>,
     );
-    /// Pauses all audio and video on the page, including iframes.
-    fn pause_all_media(&self);
 }
 
 // SAFETY (all unsafe blocks below): WKWebView is MainThreadOnly, so `&self` proves we are on the
@@ -259,10 +257,6 @@ impl WebViewExt for WKWebView {
                 completion,
             );
         }
-    }
-    fn pause_all_media(&self) {
-        // SAFETY: Called with no completion handler (nil).
-        unsafe { self.pauseAllMediaPlaybackWithCompletionHandler(None) };
     }
 }
 

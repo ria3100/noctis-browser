@@ -42,7 +42,6 @@ settings-translation-model-description = Größere Modelle übersetzen langsamer
 
 settings-theme = Design
 settings-theme-description = Private Fenster sind immer dunkel.
-settings-sidebar-widgets = Widgets in der Seitenleiste
 
 settings-tab-sleep = Ungenutzte Tabs ruhen lassen
 settings-tab-sleep-description = Schließt die Seiten von Tabs, die so lange nicht angezeigt wurden, um Speicher freizugeben (sie werden beim Anzeigen neu geladen). Tabs, die Audio wiedergeben, Kamera, Mikrofon oder Bildschirmfreigabe nutzen oder Bild-in-Bild zeigen, werden nicht in den Ruhezustand versetzt.

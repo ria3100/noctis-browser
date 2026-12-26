@@ -28,7 +28,7 @@ fn rows(controller: &WindowController, order: &[TabId]) -> Vec<SwitcherRow> {
         .iter()
         .filter_map(|id| {
             let tab = tabs.iter().find(|t| t.id == *id)?;
-            let title = crate::window::sidebar_widgets::tab_title(tab);
+            let title = crate::window::tabs::tab_title(tab);
             Some(SwitcherRow {
                 id: id.0,
                 title: crate::ui::display_text(&title).into_owned(),

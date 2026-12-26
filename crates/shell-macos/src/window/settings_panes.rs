@@ -42,10 +42,7 @@ impl WindowController {
                     reveal: false,
                     control: self.theme_popup(),
                 }],
-            )]
-            .into_iter()
-            .chain(super::sidebar_widgets::WIDGETS_ENABLED.then(|| self.widget_settings_section()))
-            .collect(),
+            )],
             Pane::Tabs => self.tabs_sections(),
             Pane::Browsing => self.browsing_sections(),
             Pane::Terminal => self.terminal_sections(),
@@ -656,7 +653,7 @@ pub(crate) fn filter_list_date(seconds: i64) -> String {
     let formatter = NSDateFormatter::new();
     formatter.setDateStyle(NSDateFormatterStyle::MediumStyle);
     formatter.setTimeStyle(NSDateFormatterStyle::ShortStyle);
-    formatter.setLocale(Some(&super::sidebar_widgets::clock_locale()));
+    formatter.setLocale(Some(&crate::i18n::locale()));
     #[expect(clippy::cast_precision_loss, reason = "UNIX seconds")]
     let date = NSDate::dateWithTimeIntervalSince1970(seconds as f64);
     formatter.stringFromDate(&date).to_string()

@@ -22,7 +22,7 @@ use url::Url;
 use crate::app::save_all_sessions;
 use crate::space::{DataScope, ProfileId, Scope, SpaceId, data_scope};
 use crate::ui::tokens::radius;
-use crate::webkit::{private_configuration, show_error_page, space_configuration};
+use crate::webkit::{private_configuration, show_error_page, space_configuration, tab_label};
 use crate::window::page_web_view::PageWebView;
 use crate::window::{OBSERVED_KEYS, Tab, TabId, WindowController};
 use crate::{notifications, session, space};
@@ -96,6 +96,14 @@ pub(crate) struct AgentTab {
 
 /// Number of closed tabs kept for ⌘⇧T.
 pub(crate) const MAX_CLOSED_TABS: usize = 20;
+
+/// The page's title, or the saved one of an unloaded tab.
+pub(super) fn tab_title(tab: &Tab) -> String {
+    match &tab.pending {
+        Some(pending) => pending.title.clone(),
+        None => tab_label(&tab.web_view),
+    }
+}
 
 /// Saveable form of a tab; `None` for a tab with nothing open.
 pub(crate) fn snapshot_tab(tab: &Tab) -> Option<session::SavedTab> {
