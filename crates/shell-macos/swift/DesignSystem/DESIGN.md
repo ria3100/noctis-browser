@@ -167,7 +167,7 @@ Use the system's glass (`glassEffect`, `GlassEffectContainer`); do not imitate i
 
 ### The window's glass
 
-- One piece per window, square, at the very back of a clear window, as large as it. Never a second piece for a part of the frame, so that no seam shows and glass never lies on glass.
+- One piece per window, square, at the very back of a clear window. It reaches a little past the window, so that the light on its edge draws no line around it. Never a second piece for a part of the frame, so that no seam shows and glass never lies on glass.
 - The app keeps its style and color in one place (in Noctis `tokens::glass` in `src/ui/tokens.rs`). The color is a layer right under the glass, not the glass's `tintColor`, which turns against the theme in an inactive window: lighter in dark, darker in light.
 - The color is the window color, as weak as contrast allows: 0.2 in light and 0.4 in dark while the window is active, 0.35 and 0.55 while it is not.
 - A panel of content on the frame (a conversation, a terminal, a new tab page) is a layer of the window color at 0.75 or more, without a blur of its own.

@@ -14,7 +14,7 @@ use objc2_app_kit::{
     NSAutoresizingMaskOptions, NSBox, NSBoxType, NSColor, NSGlassEffectView, NSResponder,
     NSTitlePosition, NSView, NSWindow, NSWorkspace,
 };
-use objc2_foundation::{NSObject, NSPoint};
+use objc2_foundation::{NSObject, NSPoint, NSRect, NSSize};
 
 use super::tokens;
 
@@ -36,6 +36,10 @@ pub(crate) const TERMINAL_PANEL: PanelTint = PanelTint {
     active: 0.95,
     inactive: 0.9,
 };
+
+/// How far the glass reaches past the window, in points, so that the light on its edge is not a
+/// line around the window.
+const GLASS_OVERHANG: f64 = 8.0;
 
 define_class!(
     /// Fills the window behind everything else, and leaves clicks to the window's content.
@@ -74,7 +78,16 @@ impl WindowGlass {
         // SAFETY: Calls NSView's `init`.
         let this: Retained<Self> = unsafe { msg_send![super(this), init] };
         fill(&this, &this.ivars().color);
-        fill(&this, &this.ivars().glass);
+        let glass = &this.ivars().glass;
+        fill(&this, glass);
+        let size = this.bounds().size;
+        glass.setFrame(NSRect::new(
+            NSPoint::new(-GLASS_OVERHANG, -GLASS_OVERHANG),
+            NSSize::new(
+                size.width + 2.0 * GLASS_OVERHANG,
+                size.height + 2.0 * GLASS_OVERHANG,
+            ),
+        ));
         fill(&root, &this);
         this.set_active(true);
         // The glass shows what is behind the window only through a clear one.
