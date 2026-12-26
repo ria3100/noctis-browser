@@ -249,6 +249,7 @@ mod tests {
 
     fn reply(choices: &[usize]) -> Reply {
         Reply {
+            answered: true,
             confirmed: true,
             choices: choices.to_vec(),
             ..Reply::default()

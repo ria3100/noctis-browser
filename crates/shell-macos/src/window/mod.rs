@@ -437,7 +437,7 @@ pub(crate) struct Ivars {
     /// Private windows: sites the user chose to open over `http` (by `https_only::http_origin`).
     http_allowed: RefCell<Vec<String>>,
     /// Sheets currently shown (e.g. page dialogs), retained until closed.
-    pub(crate) sheets: RefCell<Vec<Retained<NSWindow>>>,
+    pub(crate) sheets: RefCell<Vec<std::rc::Rc<crate::sheet::Shown>>>,
     terminal_panel: OnceCell<Retained<NSView>>,
     /// Terminal currently in the bottom panel.
     terminal_view: RefCell<Option<Retained<terminal::TerminalView>>>,
@@ -1294,8 +1294,10 @@ define_class!(
             match site_permissions::answer(Some(&saved), denied_by_default) {
                 Answer::Allow => done.call((objc2::runtime::Bool::YES,)),
                 Answer::Deny => done.call((objc2::runtime::Bool::NO,)),
-                Answer::Ask => self.present_notification_permission(origin, move |allowed| {
-                    notifications::set_permission(&profile, &key, allowed);
+                Answer::Ask => self.present_notification_permission(origin, move |reply| {
+                    let allowed = reply.decide(|allowed| {
+                        notifications::set_permission(&profile, &key, allowed);
+                    });
                     done.call((objc2::runtime::Bool::new(allowed),));
                 }),
             }
@@ -2657,6 +2659,7 @@ impl WindowController {
         for tab in &tabs {
             self.release_tab(tab, tabs::Teardown::WindowClosed);
         }
+        self.withdraw_sheets();
         self.hide_suggestions();
         if let Some(window) = self.ivars().window.get() {
             // SAFETY: Removes the observers added in open_window with the same self and keys.
@@ -2705,8 +2708,8 @@ impl WindowController {
 
 impl WindowController {
     /// Camera, microphone and location permission: uses the space's stored decision, otherwise
-    /// asks and stores it. Multiple `permissions` (camera + mic) are granted only if all are
-    /// allowed. Private windows ask every time and store nothing.
+    /// asks and stores the user's answer. Multiple `permissions` (camera + mic) are granted only
+    /// if all are allowed. Private windows ask every time and store nothing.
     fn ask_site_permission(
         &self,
         web_view: &WKWebView,
@@ -2730,7 +2733,11 @@ impl WindowController {
             match site_permissions::answer(None, denied_by_default) {
                 Answer::Allow => done(true),
                 Answer::Deny => done(false),
-                Answer::Ask => self.present_permission(origin, what, false, done),
+                Answer::Ask => {
+                    self.present_permission(origin, what, false, move |reply| {
+                        done(reply.confirmed);
+                    });
+                }
             }
             return;
         };
@@ -2751,11 +2758,12 @@ impl WindowController {
             Answer::Ask => {}
         }
         let permissions = permissions.to_vec();
-        self.present_permission(origin, what, true, move |granted| {
-            for permission in &permissions {
-                site_permissions::set(&profile, *permission, &key, granted);
-            }
-            done(granted);
+        self.present_permission(origin, what, true, move |reply| {
+            done(reply.decide(|granted| {
+                for permission in &permissions {
+                    site_permissions::set(&profile, *permission, &key, granted);
+                }
+            }));
         });
     }
 }

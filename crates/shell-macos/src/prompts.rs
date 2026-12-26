@@ -24,7 +24,7 @@ use objc2_foundation::{
 };
 use objc2_web_kit::{WKFrameInfo, WKOpenPanelParameters, WKSecurityOrigin, WKWebView};
 
-use crate::sheet::{Confirmation, Kind};
+use crate::sheet::{Confirmation, Kind, Reply};
 use crate::window::WindowController;
 
 /// From this dialog of a page on, its sheet offers to stop the page's dialogs.
@@ -566,34 +566,34 @@ impl WindowController {
         });
     }
 
-    /// Asks permission for camera, microphone, location, etc. Always calls `done(granted)` once.
+    /// Asks permission for camera, microphone, location, etc. Always calls `done` once.
     pub(crate) fn present_permission(
         &self,
         origin: &WKSecurityOrigin,
         what: &str,
         remembered: bool,
-        done: impl Fn(bool) + 'static,
+        done: impl Fn(&Reply) + 'static,
     ) {
         let origin = forwarding_target(origin, objc2::sel!(host));
         // SAFETY: `forwarding_target` returned the real WKSecurityOrigin that responds to `host`.
         let host = unsafe { origin.host() }.to_string();
         self.confirm(
             &permission_confirmation(&host, what, remembered),
-            move |reply| done(reply.confirmed),
+            move |reply| done(&reply),
         );
     }
 
-    /// Sheet for a page's notification permission request; calls `done(granted)`.
+    /// Sheet for a page's notification permission request; calls `done` once.
     pub(crate) fn present_notification_permission(
         &self,
         origin: &WKSecurityOrigin,
-        done: impl Fn(bool) + 'static,
+        done: impl Fn(&Reply) + 'static,
     ) {
         let origin = forwarding_target(origin, objc2::sel!(host));
         // SAFETY: `forwarding_target` returned the real WKSecurityOrigin that responds to `host`.
         let host = unsafe { origin.host() }.to_string();
         self.confirm(&notification_confirmation(&host), move |reply| {
-            done(reply.confirmed);
+            done(&reply);
         });
     }
 }
