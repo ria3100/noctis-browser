@@ -53,6 +53,8 @@ enum SidebarLayout {
     static let dwellSlop: CGFloat = 4
     /// The width at a row's trailing edge where a dragged tab is on its Split View button.
     static let splitZone: CGFloat = closeTrailing + Sizing.iconButton + Spacing.small
+    /// How far past the list's ends the rows are still drawn.
+    static let clipOverflow: CGFloat = 10000
     static let dropBorderWidth: CGFloat = 1
     /// The least width of a drop target's title, its fade included, beside the word for the drop;
     /// with less, the title is not drawn.
@@ -1081,6 +1083,7 @@ struct SidebarList: View {
 
     var body: some View {
         SidebarRows(model: model)
+            .modifier(RowsUnderCopy(model: model, cue: model.cue, drag: model.drag))
             .overlay(alignment: .topLeading) { DraggedTabRow(model: model, drag: model.drag) }
             .overlay(alignment: .topLeading) { DropCue(model: model, cue: model.cue, drag: model.drag) }
             .overlay(alignment: .topLeading) { DraggedSpaceHeader(model: model, drag: model.header) }
@@ -1142,6 +1145,50 @@ private struct SlidePaneView: View {
     }
 }
 
+/// Cuts the list out where the dragged copy is, so that two titles are never drawn over each
+/// other, not even while rows pass under it. A clip rather than a mask: a mask composites the
+/// rows on their own, and their ink no longer blends with the sidebar's material.
+private struct RowsUnderCopy: ViewModifier {
+    let model: SidebarModel
+    let cue: SidebarDropCue
+    let drag: SidebarDragState
+
+    func body(content: Content) -> some View {
+        let shows = drag.id != nil && cue.kind == .none && !model.compact
+        let clip = RowsClip(
+            top: shows ? drag.top : nil, height: SidebarLayout.tabRowHeight, radius: Radius.row,
+            overflow: SidebarLayout.clipOverflow
+        )
+        content.clipShape(clip, style: FillStyle(eoFill: true))
+    }
+}
+
+/// The list, without the row at `top`.
+nonisolated private struct RowsClip: Shape {
+    var top: CGFloat?
+    let height: CGFloat
+    let radius: CGFloat
+    /// How far past the list's ends the rows are still drawn.
+    let overflow: CGFloat
+
+    var animatableData: CGFloat {
+        get { top ?? 0 }
+        set { if top != nil { top = newValue } }
+    }
+
+    func path(in rect: CGRect) -> Path {
+        // Rows leaving a list that got shorter are drawn past its end until they are gone.
+        var path = Path(rect.insetBy(dx: 0, dy: -overflow))
+        if let top {
+            path.addRoundedRect(
+                in: CGRect(x: rect.minX, y: top, width: rect.width, height: height),
+                cornerSize: CGSize(width: radius, height: radius), style: .continuous
+            )
+        }
+        return path
+    }
+}
+
 /// The copy of the dragged tab's row that follows the pointer.
 private struct DraggedTabRow: View {
     let model: SidebarModel
@@ -1152,6 +1199,13 @@ private struct DraggedTabRow: View {
         if let id = drag.id, let tab = model.tabs[id] {
             // Over a target, the cue shows what is dragged, so the two titles never overlap.
             TabRow(model: model, tab: tab, state: state, copy: true)
+                .background {
+                    if !model.compact {
+                        RoundedRectangle.rounded(Radius.row)
+                            .fill(Fill.hover)
+                            .strokeBorder(Fill.border, lineWidth: 1)
+                    }
+                }
                 .opacity(model.cue.kind == .none ? 1 : model.compact ? SidebarLayout.copyOpacityOnTarget : 0)
                 .offset(y: drag.top)
                 .allowsHitTesting(false)

@@ -133,6 +133,9 @@ A child window that never becomes key, so the focus stays in the field. ↑↓ s
   drawn, and where the word does not fit even then, `folder.badge.plus` or `folder` stands for it (the Split View button
   speaks for itself). While a drop
   has a target, the dragged copy is hidden (dimmed to its favicon in the compact sidebar), so two titles never overlap.
+  Until then the copy is a row of its own (hover fill and border) and the list is not drawn under it, so a title
+  passing under the copy is never read through it. The list is clipped, not masked: a mask would stop the rows' ink
+  blending with the sidebar's material.
   The outline is 1pt, secondary.
 - A new folder's name is edited in its header; in the compact sidebar in a sheet.
 - The two tabs of a Split View pair are listed together on one backdrop with a border, left tab on top.
