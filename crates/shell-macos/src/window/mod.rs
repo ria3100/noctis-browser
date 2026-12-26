@@ -1310,7 +1310,7 @@ define_class!(
             match site_permissions::answer(Some(&saved), denied_by_default) {
                 Answer::Allow => done.call((objc2::runtime::Bool::YES,)),
                 Answer::Deny => done.call((objc2::runtime::Bool::NO,)),
-                Answer::Ask => self.present_notification_permission(origin, move |reply| {
+                Answer::Ask => self.present_notification_permission(web_view, origin, move |reply| {
                     let allowed = reply.decide(|allowed| {
                         notifications::set_permission(&profile, &key, allowed);
                     });
@@ -2708,6 +2708,7 @@ impl WindowController {
         crate::swipe::notify(web_view, &crate::swipe::Event::Closed);
         security::forget(web_view);
         self.cancel_held_dialogs(web_view);
+        crate::prompts::withdraw_page_sheets(web_view);
         crate::prompts::forget_page_dialogs(web_view);
         crate::https_only::forget(web_view);
         crate::notifications::forget_page(web_view);
@@ -2746,7 +2747,7 @@ impl WindowController {
                 Answer::Allow => done(true),
                 Answer::Deny => done(false),
                 Answer::Ask => {
-                    self.present_permission(origin, what, false, move |reply| {
+                    self.present_permission(web_view, origin, what, false, move |reply| {
                         done(reply.confirmed);
                     });
                 }
@@ -2770,7 +2771,7 @@ impl WindowController {
             Answer::Ask => {}
         }
         let permissions = permissions.to_vec();
-        self.present_permission(origin, what, true, move |reply| {
+        self.present_permission(web_view, origin, what, true, move |reply| {
             done(reply.decide(|granted| {
                 for permission in &permissions {
                     site_permissions::set(&profile, *permission, &key, granted);
