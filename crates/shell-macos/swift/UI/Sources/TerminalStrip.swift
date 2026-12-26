@@ -134,6 +134,17 @@ private struct ActivityDot: View {
     let color: Color
     let blinks: Bool
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    var body: some View {
+        // A new dot each time this changes: a repeating animation ends only with its view.
+        let pulses = blinks && !reduceMotion
+        PulsingDot(color: color, pulses: pulses).id(pulses)
+    }
+}
+
+private struct PulsingDot: View {
+    let color: Color
+    let pulses: Bool
     @State private var dim = false
 
     var body: some View {
@@ -142,7 +153,7 @@ private struct ActivityDot: View {
             .frame(width: dotSide, height: dotSide)
             .opacity(dim ? blinkMinOpacity : 1)
             .onAppear {
-                guard blinks, !reduceMotion else { return }
+                guard pulses else { return }
                 withAnimation(.easeInOut(duration: blinkDuration).repeatForever()) { dim = true }
             }
             .accessibilityHidden(true)
