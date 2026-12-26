@@ -1163,7 +1163,8 @@ private struct FadingText: View {
             .textRole(.listRow)
             .lineLimit(1)
             .fixedSize(horizontal: true, vertical: false)
-            .frame(maxWidth: .infinity, alignment: .leading)
+            // Without a minimum, the frame would be as wide as the whole title and widen the row.
+            .frame(minWidth: 0, maxWidth: .infinity, alignment: .leading)
             .clipped()
             .padding(.trailing, SidebarLayout.closeTrailing)
             .mask {
