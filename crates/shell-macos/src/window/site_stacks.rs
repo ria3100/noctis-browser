@@ -10,6 +10,7 @@
 //! the site name shared by the tab titles, or the host. Collapsed state is per window and not
 //! saved. Sites excluded via the header's context menu are saved. Private windows never group.
 
+use noctis_core::sidebar_rows::Row;
 use noctis_core::tab_layout::Section;
 use std::collections::{HashMap, HashSet};
 
@@ -93,6 +94,22 @@ fn next_stacked<'a>(
         })
         .map(|(host, _)| host.clone())
         .collect()
+}
+
+/// The host and header name of the group each grouped tab of `rows` is in.
+fn group_members(
+    rows: &[Row<TabId>],
+    title: impl Fn(TabId) -> Option<String>,
+) -> HashMap<TabId, (String, String)> {
+    let mut groups = HashMap::new();
+    for row in rows {
+        if let Row::Group { host, members, .. } = row {
+            let titles: Vec<String> = members.iter().filter_map(|id| title(*id)).collect();
+            let name = stack_name(&titles, host);
+            groups.extend(members.iter().map(|id| (*id, (host.clone(), name.clone()))));
+        }
+    }
+    groups
 }
 
 fn title_ends(title: &str) -> Option<(&str, &str)> {
@@ -293,8 +310,17 @@ impl WindowController {
         rows
     }
 
-    pub(crate) fn begin_site_stacks(&self) {
-        self.ivars().site_stacks.borrow_mut().members.clear();
+    /// The sidebar's rows with the site groups worked out again from the tabs as they are now,
+    /// and each grouped tab's group remembered. Every redraw of the whole list starts with this;
+    /// `sidebar_rows(false)` then lists the same groups.
+    pub(crate) fn regroup_sites(&self) -> Vec<Row<TabId>> {
+        let rows = self.sidebar_rows(true);
+        let members = {
+            let tabs = self.ivars().tabs.borrow();
+            group_members(&rows, |id| tabs.find(id).map(tab_title))
+        };
+        self.ivars().site_stacks.borrow_mut().members = members;
+        rows
     }
 
     /// The sites to group in `space` among `hosts` (its loose tabs' sites, repeated per tab).
@@ -338,16 +364,7 @@ impl WindowController {
         text_alpha: f64,
     ) -> Option<Retained<FolderHeaderView>> {
         let first = members.first()?;
-        let titles: Vec<String> = members.iter().map(|t| tab_title(t)).collect();
-        let name = stack_name(&titles, host);
-        {
-            let mut stacks = self.ivars().site_stacks.borrow_mut();
-            for tab in members {
-                stacks
-                    .members
-                    .insert(tab.id, (host.to_owned(), name.clone()));
-            }
-        }
+        let name = self.site_stack_name(first.id)?;
         let favicon = first.favicon.clone().unwrap_or_else(default_favicon);
         let header = self.stack_header(tab_list, space, host);
         self.refresh_stack_header(
@@ -689,6 +706,29 @@ impl WindowController {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn grouped_tabs_know_their_group() {
+        let tab = |n: isize| TabId::from_tag(n).unwrap();
+        let rows = [
+            Row::Group {
+                space: SpaceId::new("s"),
+                host: "github.com".to_owned(),
+                members: vec![tab(1), tab(2)],
+                collapsed: false,
+                hidden: false,
+            },
+            Row::Tab {
+                id: tab(3),
+                hidden: false,
+            },
+        ];
+        let groups = group_members(&rows, |id| Some(format!("Page {} · GitHub", id.tag())));
+        let group = Some(&("github.com".to_owned(), "GitHub".to_owned()));
+        assert_eq!(groups.get(&tab(1)), group);
+        assert_eq!(groups.get(&tab(2)), group);
+        assert_eq!(groups.get(&tab(3)), None);
+    }
 
     #[test]
     fn hosts_ignore_www_and_non_web() {

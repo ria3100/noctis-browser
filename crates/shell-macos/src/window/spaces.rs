@@ -968,8 +968,7 @@ impl WindowController {
     /// Rebuilds the sidebar as space headers followed by their tab rows; rows follow the order of `tabs`.
     pub(crate) fn arrange_tab_list(&self, tab_list: &NSStackView) {
         let ivars = self.ivars();
-        self.begin_site_stacks();
-        let entries = self.sidebar_rows(true);
+        let entries = self.regroup_sites();
         let restore = if self.is_private() {
             None
         } else {

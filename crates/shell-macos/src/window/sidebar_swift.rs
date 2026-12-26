@@ -117,6 +117,7 @@ impl WindowController {
         } else {
             self.list_position_to_restore()
         };
+        self.regroup_sites();
         let snapshot = self.sidebar_snapshot();
         let (full, used) = self.swift_sidebar_snapshot(&snapshot, &mut swift.icons.borrow_mut());
         swift.icons.borrow_mut().keep(&used);
