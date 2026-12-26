@@ -53,12 +53,16 @@ a rounded panel slightly smaller than the window, and one translucent material s
   or ended within the last hour), the agent button (selected while the column is open; not in private windows) and "…".
   Items are unbordered: a bordered one gets a glass platter.
 - Rust decides what the buttons show and sizes each row, since the toolbar does not follow a view's own size. Hidden buttons keep their room.
+- **Narrow windows** (`window/toolbar_fit.rs`): below about 970pt the address bar narrows first, to 240pt. Then buttons go, in
+  this order: extensions, downloads, agent, reload, forward. "…" becomes ">>" and its menu starts with them. The sidebar
+  button, back and the address bar with its lock always show. The toolbar's own overflow is never used, since its menu
+  cannot run these items: an item added to the toolbar has to be counted in `Items`.
 - Menus and popovers open from an anchor view that Rust puts over the pressed button.
 - The puzzle button uses the filled symbol while an extension limited to allowed sites asks for the current site.
 
 ### Address bar
 
-- 24pt tall, 240–640pt wide. The field is Rust's `NSTextField`; the screen draws the icons and places it between them.
+- 24pt tall, 240–640pt wide (`toolbar_fit` sets the width). The field is Rust's `NSTextField`; the screen draws the icons and places it between them.
 - What names the page (address field, lock, site info, Split View capsules, preview header, reader source, a sleeping
   tab's saved URL, extensions' tab URL, agents' site checks) reads `page_url::committed` / `page_url::shown`, never
   `WKWebView.URL`, which turns to a load's target before its page commits. Loads from Noctis's UI go through
@@ -69,13 +73,15 @@ a rounded panel slightly smaller than the window, and one translucent material s
 - A page cannot take the focus by itself (`webkit::suppress_page_focus`). Move it from Noctis code, and to a loaded page only when nothing else has it (`focus_page_if_nothing_focused`).
 - Icons at the trailing end, each hidden where it does not apply: Add to Noctis (extension store pages), blocked pop-ups,
   the key (pages with a password field; opens the Passwords app), translate (pages in another language, or while translated),
-  the ad-block shield (after an ad was blocked on the page, or crossed out when blocking is off for the site), the star.
+  the ad-block shield (after an ad was blocked on the page, or crossed out when blocking is off for the site), the star. Where the bar is too narrow for them and enough of the host, the last ones go first.
 - The lock, at the leading end, is a triangle where the connection is not secure, in the warning color except for
   unencrypted `localhost` and loopback pages (`security::indicator`).
 - The lock opens the security sheet, which lists the site's permissions (`window/site_info.rs`). "Show anyway" on a certificate warning asks in a `Destructive` sheet that names the host.
 - **Split View** splits the address bar: the focused side has the real one, the other a capsule with its URL that focuses
   that side. Each is centered over its page as if the split were 50:50, with that page's back, forward and reload beside it, and
   the toolbar's own three hide. The capsules move into the title bar view, because clicks outside a toolbar item's frame are not delivered.
+  Without room over the centers, each moves into the free part of its half; where a capsule would be under 120pt, the one
+  address bar and the toolbar's buttons stay and serve the focused side.
 
 ### Suggestions
 

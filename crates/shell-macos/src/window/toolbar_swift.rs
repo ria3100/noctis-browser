@@ -18,6 +18,7 @@ use super::toolbar::{
     ITEM_BACK, ITEM_CHAT, ITEM_FORWARD, ITEM_MORE, ITEM_NAVIGATION, ITEM_RELOAD, ITEM_SIDEBAR,
     MORE_MENU_GAP,
 };
+use super::toolbar_fit::{Dropped, Items, ToolbarFit};
 use super::toolbar_state::ToolbarSnapshot;
 use super::translation::Translation;
 use super::{WindowController, controller_for_window};
@@ -33,6 +34,13 @@ const BUTTON_SIDE: f64 = 29.0;
 const NAVIGATION_SPACING: f64 = spacing::TIGHT;
 
 const SIDEBAR_BUTTON_SPACING: f64 = spacing::SMALL;
+
+/// An address bar icon with the space around it.
+const ADDRESS_ICON_WIDTH: f64 = 23.0;
+
+const ADDRESS_TEXT_MIN_WIDTH: f64 = 70.0;
+
+const OVERFLOW_SYMBOL: &str = "chevron.right.2";
 
 const EXTENSION_SPACING: f64 = spacing::TIGHT;
 
@@ -98,6 +106,7 @@ pub(crate) struct ToolbarSwift {
     navigation: OnceCell<ToolbarRow>,
     extensions: OnceCell<ToolbarRow>,
     chat: OnceCell<ToolbarRow>,
+    chat_item: OnceCell<Retained<NSToolbarItem>>,
     more: OnceCell<(ToolbarRow, Retained<NSMenu>)>,
     address: OnceCell<SwiftView>,
     address_shown: RefCell<Option<AddressBar>>,
@@ -105,6 +114,9 @@ pub(crate) struct ToolbarSwift {
     anchor: OnceCell<Retained<ToolbarAnchor>>,
     /// Whether Split View hides back, forward and reload.
     split: Cell<bool>,
+    fit: Cell<ToolbarFit>,
+    has_downloads: Cell<bool>,
+    has_extensions: Cell<bool>,
 }
 
 define_class!(
@@ -175,7 +187,7 @@ impl WindowController {
             ),
             ITEM_CHAT => (self.chat_row(), tr!("window-agent"), &swift.chat),
             ITEM_MORE => {
-                let row = self.make_toolbar_row(more_row())?;
+                let row = self.make_toolbar_row(more_row(self.toolbar_overflows()))?;
                 let view = row.view.view.clone();
                 let _ = swift.more.set((row, self.make_more_menu()));
                 return Some(self.wrap_toolbar_row(identifier, &view, &tr!("window-more")));
@@ -186,6 +198,10 @@ impl WindowController {
         let view = row.view.view.clone();
         let _ = cell.set(row);
         let item = self.wrap_toolbar_row(identifier, &view, &label);
+        if id == ITEM_CHAT {
+            item.setHidden(self.toolbar_drops(Dropped::Chat));
+            let _ = swift.chat_item.set(item.clone());
+        }
         if id == super::extension_toolbar::ITEM_EXTENSIONS {
             let _ = self.ivars().extensions_item.set(item.clone());
             self.refresh_extension_buttons();
@@ -257,7 +273,7 @@ impl WindowController {
         } else {
             tr!("menu-show-sidebar")
         };
-        ToolbarButtons {
+        let mut row = ToolbarButtons {
             buttons: vec![
                 ToolbarButton {
                     id: ITEM_SIDEBAR.to_owned(),
@@ -271,10 +287,58 @@ impl WindowController {
                     space_after: Some(SIDEBAR_BUTTON_SPACING),
                 },
                 page_button(ITEM_BACK, "chevron.left", tr!("window-back")),
-                page_button(ITEM_FORWARD, "chevron.right", tr!("window-forward")),
-                page_button(ITEM_RELOAD, "arrow.clockwise", tr!("window-reload")),
             ],
             spacing: NAVIGATION_SPACING,
+        };
+        if !self.toolbar_drops(Dropped::Forward) {
+            let label = tr!("window-forward");
+            row.buttons
+                .push(page_button(ITEM_FORWARD, "chevron.right", label));
+        }
+        if !self.toolbar_drops(Dropped::Reload) {
+            let label = tr!("window-reload");
+            row.buttons
+                .push(page_button(ITEM_RELOAD, "arrow.clockwise", label));
+        }
+        row
+    }
+
+    pub(super) fn toolbar_fit(&self) -> &Cell<ToolbarFit> {
+        &self.toolbar_swift().fit
+    }
+
+    /// Whether Split View's panes have their own back, forward and reload.
+    pub(super) fn split_buttons_shown(&self) -> bool {
+        self.toolbar_swift().split.get()
+    }
+
+    /// The widths of what the toolbar would show with enough room.
+    pub(super) fn toolbar_items(&self) -> Option<Items> {
+        let swift = self.toolbar_swift();
+        let extensions = swift.extensions.get()?.shown.borrow();
+        Some(Items {
+            navigation: BUTTON_SIDE * 2.0 + SIDEBAR_BUTTON_SPACING,
+            page_button: NAVIGATION_SPACING + BUTTON_SIDE,
+            extensions: swift.has_extensions.get().then(|| row_width(&extensions)),
+            downloads: swift.has_downloads.get(),
+            chat: !self.is_private(),
+        })
+    }
+
+    /// Notes whether the downloads button applies; `true` if that changed.
+    pub(super) fn note_downloads(&self, has: bool) -> bool {
+        self.toolbar_swift().has_downloads.replace(has) != has
+    }
+
+    /// Shows "»" on the last button while its menu has other buttons, and hides the agent button
+    /// without room.
+    pub(super) fn refresh_toolbar_overflow(&self) {
+        let swift = self.toolbar_swift();
+        if let Some((row, _)) = swift.more.get() {
+            row.update(more_row(self.toolbar_overflows()));
+        }
+        if let Some(item) = swift.chat_item.get() {
+            item.setHidden(self.toolbar_drops(Dropped::Chat));
         }
     }
 
@@ -289,17 +353,12 @@ impl WindowController {
     pub(super) fn set_swift_navigation_split(&self, split: bool) {
         self.toolbar_swift().split.set(split);
         self.refresh_swift_navigation();
+        self.refresh_toolbar_overflow();
     }
 
-    /// The leading row (sidebar, back, forward, reload) and the agent button, for laying out
-    /// the Split View address bars between them.
-    pub(super) fn swift_toolbar_edges(
-        &self,
-    ) -> Option<(Retained<NSView>, Option<Retained<NSView>>)> {
-        let swift = self.toolbar_swift();
-        let navigation = swift.navigation.get()?.view.view.clone();
-        let chat = swift.chat.get().map(|row| row.view.view.clone());
-        Some((navigation, chat))
+    /// The leading row (sidebar, back, forward, reload).
+    pub(super) fn swift_navigation_view(&self) -> Option<Retained<NSView>> {
+        Some(self.toolbar_swift().navigation.get()?.view.view.clone())
     }
 
     fn chat_row(&self) -> ToolbarButtons {
@@ -376,17 +435,26 @@ impl WindowController {
     /// Rebuilds the extension buttons for the current space and page.
     pub(crate) fn refresh_extension_buttons(&self) {
         if let Some(row) = self.toolbar_swift().extensions.get() {
+            let has = !self.current_extensions().is_empty();
+            self.toolbar_swift().has_extensions.set(has);
             if let Some(item) = self.ivars().extensions_item.get() {
                 // Hide the whole item when empty; an empty item leaves a gap.
-                item.setHidden(self.current_extensions().is_empty());
+                item.setHidden(!has || self.toolbar_drops(Dropped::Extensions));
             }
             row.update(self.extensions_row());
+            self.fit_toolbar();
+            self.refresh_toolbar_overflow();
         }
     }
 
-    /// Where the popup of extension `id` opens: under its button, or under the puzzle button.
+    /// Where the popup of extension `id` opens: under its button, or under the puzzle button or
+    /// the one whose menu has it.
     pub(super) fn swift_extension_anchor(&self, id: &str) -> Option<Retained<NSView>> {
         let swift = self.toolbar_swift();
+        if self.toolbar_drops(Dropped::Extensions) {
+            let (more, _) = swift.more.get()?;
+            return Some(self.toolbar_anchor(&more.view.view, 0.0, BUTTON_SIDE));
+        }
         let row = swift.extensions.get()?;
         let shown = row.shown.borrow();
         let wanted = format!("{EXTENSION_PREFIX}{id}");
@@ -437,7 +505,9 @@ impl WindowController {
         let Some(view) = swift.address.get() else {
             return;
         };
-        let bar = address_bar(snapshot);
+        let mut bar = address_bar(snapshot);
+        let room = icons_with_room(self.address_width(), bar.security.is_some());
+        bar.buttons.truncate(room);
         if swift.address_shown.borrow().as_ref() != Some(&bar) {
             view.update(&bar);
             *swift.address_shown.borrow_mut() = Some(bar);
@@ -501,6 +571,7 @@ impl WindowController {
                 let Some((row, menu)) = self.toolbar_swift().more.get() else {
                     return;
                 };
+                self.fill_toolbar_overflow(menu);
                 let anchor = self.toolbar_anchor(&row.view.view, x, width);
                 // The anchor is not flipped: below its bottom edge, by the gap.
                 let below = NSPoint::new(0.0, -MORE_MENU_GAP);
@@ -573,12 +644,18 @@ fn pane_row(side: usize, web_view: Option<&objc2_web_kit::WKWebView>) -> Toolbar
     }
 }
 
-fn more_row() -> ToolbarButtons {
+/// The last button; `overflows` when its menu has the buttons without room.
+fn more_row(overflows: bool) -> ToolbarButtons {
     let more = tr!("window-more");
+    let symbol = if overflows {
+        OVERFLOW_SYMBOL
+    } else {
+        "ellipsis"
+    };
     ToolbarButtons {
         buttons: vec![ToolbarButton {
             id: ITEM_MORE.to_owned(),
-            symbol: Some("ellipsis".to_owned()),
+            symbol: Some(symbol.to_owned()),
             icon: None,
             tooltip: more.clone(),
             label: more,
@@ -591,7 +668,21 @@ fn more_row() -> ToolbarButtons {
     }
 }
 
-/// The address bar's lock and buttons for `snapshot`.
+/// How many buttons an address bar `width` wide has room for beside its lock and enough of the
+/// host to tell the site.
+fn icons_with_room(width: f64, lock: bool) -> usize {
+    let lock = if lock { ADDRESS_ICON_WIDTH } else { 0.0 };
+    #[expect(
+        clippy::cast_possible_truncation,
+        clippy::cast_sign_loss,
+        reason = "a handful of buttons"
+    )]
+    let count = ((width - lock - ADDRESS_TEXT_MIN_WIDTH) / ADDRESS_ICON_WIDTH).max(0.0) as usize;
+    count
+}
+
+/// The address bar's lock and buttons for `snapshot`. The first ones stay the longest in a narrow
+/// bar: what the menu bar has too comes last.
 fn address_bar(snapshot: &ToolbarSnapshot) -> AddressBar {
     let icon = |id: &str, symbol: &str, label: String, tooltip: String, tint| AddressIcon {
         id: id.to_owned(),
@@ -693,4 +784,17 @@ fn address_bar(snapshot: &ToolbarSnapshot) -> AddressBar {
         )
     });
     AddressBar { security, buttons }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::icons_with_room;
+    use crate::window::address_bar::ADDRESS_BAR_MIN_WIDTH;
+
+    #[test]
+    fn a_narrow_address_bar_keeps_room_for_the_host_before_its_buttons() {
+        assert_eq!(icons_with_room(60.0, true), 0);
+        assert_eq!(icons_with_room(120.0, true), 1);
+        assert_eq!(icons_with_room(ADDRESS_BAR_MIN_WIDTH, true), 6);
+    }
 }

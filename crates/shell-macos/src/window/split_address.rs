@@ -10,7 +10,8 @@
 //! follow divider drags). Clicks outside a toolbar item's frame are not delivered, so during
 //! Split View the capsules move into the full-width titlebar view (the close button's superview).
 //! Each capsule gets its own back/forward/reload buttons, and the toolbar's are hidden
-//! (the sidebar button stays).
+//! (the sidebar button stays). A window too narrow for two capsules keeps the one address bar, for
+//! the focused side, and the toolbar's buttons.
 
 use std::cell::{Cell, RefCell};
 
@@ -21,9 +22,7 @@ use objc2_app_kit::{
 };
 use objc2_foundation::{NSObject, NSPoint, NSString};
 
-use super::address_bar::{
-    ADDRESS_BAR_HEIGHT, ADDRESS_BAR_MAX_WIDTH, ADDRESS_BAR_MIN_WIDTH, ADDRESS_BAR_PADDING,
-};
+use super::address_bar::{ADDRESS_BAR_HEIGHT, ADDRESS_BAR_MAX_WIDTH, ADDRESS_BAR_PADDING};
 use super::registry::controller_for_view;
 use super::toolbar_button::TOOLBAR_BUTTON_SIZE;
 use super::{TabId, WindowController};
@@ -94,6 +93,8 @@ impl PeerAddress {
 
 pub(crate) struct AddressHolder {
     pub(crate) view: Retained<OverflowView>,
+    /// Set by `fit_toolbar`.
+    pub(super) width: Retained<NSLayoutConstraint>,
     peer: Retained<PeerAddress>,
     peer_label: Retained<NSTextField>,
     panes: [PaneButtons; 2],
@@ -155,14 +156,12 @@ impl WindowController {
         peer_label.setTranslatesAutoresizingMaskIntoConstraints(false);
         content.addSubview(&peer_label);
         view.addSubview(&peer);
-        let width = view.widthAnchor();
-        let preferred = width.constraintEqualToConstant(ADDRESS_BAR_MAX_WIDTH);
-        // The plate has no intrinsic size, so grow to the max width when space allows.
-        preferred.setPriority(250.0);
+        // Exact, as the toolbar counts an item's preferred width and drops others for it.
+        let width = view
+            .widthAnchor()
+            .constraintEqualToConstant(self.toolbar_fit().get().address);
+        width.setActive(true);
         for constraint in [
-            width.constraintGreaterThanOrEqualToConstant(ADDRESS_BAR_MIN_WIDTH),
-            width.constraintLessThanOrEqualToConstant(ADDRESS_BAR_MAX_WIDTH),
-            preferred,
             peer.heightAnchor()
                 .constraintEqualToConstant(ADDRESS_BAR_HEIGHT),
             peer_label
@@ -182,6 +181,7 @@ impl WindowController {
         }
         let holder = AddressHolder {
             view,
+            width,
             peer,
             peer_label,
             panes: [self.make_pane_buttons(0), self.make_pane_buttons(1)],
@@ -272,6 +272,16 @@ impl WindowController {
         self.refresh_pane_buttons(holder, matches!(layout, Layout::Split { .. }));
         let titlebar = titlebar.as_ref().map(|(view, close)| (&**view, &**close));
         arrange_address_holder(holder, address_box, layout, titlebar);
+        self.refit_address_icons();
+    }
+
+    /// The width of the address bar being edited.
+    pub(super) fn address_width(&self) -> f64 {
+        let holder = self.ivars().address_holder.get();
+        match holder.and_then(|holder| holder.state.get()) {
+            Some(Layout::Split { width, .. }) => width,
+            _ => self.toolbar_fit().get().address,
+        }
     }
 
     /// The full-width titlebar view (the close button's superview) and the close button, which is
@@ -284,41 +294,23 @@ impl WindowController {
         Some((titlebar, Retained::into_super(Retained::into_super(close))))
     }
 
-    /// Page centers (window x) assuming a 50:50 split, and the capsule width.
+    /// The capsules' centers (window x) and width; `None` where two do not fit.
     fn split_address_geometry(&self) -> Option<(f64, f64, f64)> {
         let window = self.ivars().window.get()?;
         let page = self.page_area();
-        let pane_width = (page.size.width - super::split::SPLIT_GAP) / 2.0;
-        // Center buttons plus capsule over the page, so the capsule center shifts right by half
-        // the buttons' width.
-        let buttons = PANE_BUTTONS_WIDTH + PANE_BUTTONS_GAP;
-        let left = page.origin.x + f64::midpoint(pane_width, buttons);
-        let right = page.origin.x + page.size.width - (pane_width - buttons) / 2.0;
-        // Shrink the width around the same center if it would overlap the toolbar buttons.
-        let (start, end) = self.toolbar_free_range(window.frame().size.width);
-        let width = (pane_width - SPLIT_ADDRESS_INSET * 2.0 - buttons)
-            .min((left - start - buttons) * 2.0)
-            .min((end - right) * 2.0)
-            .clamp(SPLIT_ADDRESS_MIN_WIDTH, ADDRESS_BAR_MAX_WIDTH);
-        Some((left, right, width))
+        let free = self.toolbar_free_range(window.frame().size.width);
+        split_capsules(page.origin.x, page.origin.x + page.size.width, free)
     }
 
     /// The free x range in window coordinates between the toolbar's leading and trailing buttons.
     fn toolbar_free_range(&self, window_width: f64) -> (f64, f64) {
-        let edges = |view: &NSView| {
-            let frame = view.convertRect_toView(view.bounds(), None);
-            (frame.origin.x, frame.origin.x + frame.size.width)
-        };
-        let (navigation, chat) = self
-            .swift_toolbar_edges()
-            .map_or((None, None), |(navigation, chat)| (Some(navigation), chat));
         // During Split View only the sidebar button remains on the left.
-        let start = navigation.map_or(0.0, |view| edges(&view).0 + TOOLBAR_BUTTON_SIZE);
-        let end = chat
-            .filter(|view| view.window().is_some())
-            .map_or(window_width - TOOLBAR_TRAILING_RESERVE, |view| {
-                edges(&view).0
-            });
+        let start = self.swift_navigation_view().map_or(0.0, |view| {
+            view.convertRect_toView(view.bounds(), None).origin.x + TOOLBAR_BUTTON_SIZE
+        });
+        let end = self
+            .toolbar_trailing_start(window_width)
+            .unwrap_or(window_width - TOOLBAR_TRAILING_RESERVE);
         (
             start + SPLIT_ADDRESS_BUTTON_MARGIN,
             end - SPLIT_ADDRESS_BUTTON_MARGIN,
@@ -357,6 +349,32 @@ impl WindowController {
             self.select_address_bar();
         }
     }
+}
+
+/// The centers and width of the capsules over a page from `left` to `right`, between the toolbar's
+/// buttons (`free`): each with its buttons over the center of its half of a 50:50 split, or in the
+/// middle of the free part of that half where the center has no room. `None` where neither fits.
+fn split_capsules(left: f64, right: f64, free: (f64, f64)) -> Option<(f64, f64, f64)> {
+    let buttons = PANE_BUTTONS_WIDTH + PANE_BUTTONS_GAP;
+    let pane_width = (right - left - super::split::SPLIT_GAP) / 2.0;
+    // The capsule's center is right of the pane's by half the buttons' width.
+    let centers = (
+        left + f64::midpoint(pane_width, buttons),
+        right - (pane_width - buttons) / 2.0,
+    );
+    let width = (pane_width - SPLIT_ADDRESS_INSET * 2.0 - buttons)
+        .min((centers.0 - free.0 - buttons) * 2.0)
+        .min((free.1 - centers.1) * 2.0);
+    if width >= SPLIT_ADDRESS_MIN_WIDTH {
+        return Some((centers.0, centers.1, width.min(ADDRESS_BAR_MAX_WIDTH)));
+    }
+    let halves = (
+        (left.max(free.0), left + pane_width),
+        (right - pane_width, right.min(free.1)),
+    );
+    let width = (halves.0.1 - halves.0.0).min(halves.1.1 - halves.1.0) - buttons;
+    let center = |(start, end): (f64, f64)| f64::midpoint(start + buttons, end);
+    (width >= SPLIT_ADDRESS_MIN_WIDTH).then(|| (center(halves.0), center(halves.1), width))
 }
 
 /// Applies `layout` unless already applied. In Split View the capsules move into `titlebar`;
@@ -466,5 +484,42 @@ fn arrange_address_holder(
             break;
         }
         constraint.setActive(true);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{PANE_BUTTONS_GAP, PANE_BUTTONS_WIDTH, SPLIT_ADDRESS_MIN_WIDTH, split_capsules};
+
+    #[test]
+    fn capsules_center_over_their_pages_in_a_wide_window() {
+        let (left, right, width) = split_capsules(240.0, 1192.0, (126.0, 1108.0)).unwrap();
+        let buttons = PANE_BUTTONS_WIDTH + PANE_BUTTONS_GAP;
+        let center = |capsule: f64| capsule - buttons / 2.0;
+        assert!((center(left) - 476.0).abs() < 0.5, "{left}");
+        assert!((center(right) - 956.0).abs() < 0.5, "{right}");
+        assert!(width > SPLIT_ADDRESS_MIN_WIDTH);
+    }
+
+    #[test]
+    fn capsules_stay_between_the_buttons_and_apart_or_are_not_split() {
+        let buttons = PANE_BUTTONS_WIDTH + PANE_BUTTONS_GAP;
+        let mut split = 0;
+        for window in (500..1400).map(f64::from) {
+            for left in [8.0, 160.0, 240.0] {
+                let free = (126.0, window - 92.0);
+                let Some((a, b, width)) = split_capsules(left, window - 8.0, free) else {
+                    assert!(window < 1000.0);
+                    continue;
+                };
+                split += 1;
+                assert!(width >= SPLIT_ADDRESS_MIN_WIDTH);
+                assert!(a - width / 2.0 - buttons >= free.0 - 0.5, "{window} {left}");
+                assert!(b + width / 2.0 <= free.1 + 0.5, "{window} {left}");
+                assert!(a + width / 2.0 <= b - width / 2.0 - buttons);
+            }
+        }
+        assert!(split > 0);
+        assert!(split_capsules(8.0, 492.0, (126.0, 432.0)).is_none());
     }
 }

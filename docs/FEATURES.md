@@ -5,6 +5,7 @@ A list of Noctis features. Most actions are also available from the menu bar; so
 ## Window and layout
 
 - The title bar and toolbar are combined into a single row. Pages are shown on a rounded panel slightly smaller than the window.
+- In a narrow window the address bar gets shorter first. Then the extension, downloads, agent, reload and forward buttons go, in that order, into the menu of the last toolbar button, which turns from "…" into ">>". The sidebar button, Back and the address bar always show. In Split View, a window too narrow for two address bars shows one, for the side in use.
 - The toolbar, sidebar, new tab page, agent column and bottom terminal show a blurred view of the desktop behind them. They are slightly less translucent when the window is active and more translucent when it is inactive.
 - The theme can be Match System, Light or Dark under Appearance in Settings.
 - Other keyboard shortcuts: Show Sidebar / Hide Sidebar ⌃⌘S, Agent ⌃⌘A, Open Location ⌘L, Back ⌘[ and Forward ⌘], Show Next Tab ⇧⌘] and Show Previous Tab ⇧⌘[, Show All History ⌘Y, Bookmark This Page ⌘D, Show All Bookmarks ⌥⌘B, Show Web Inspector ⌥⌘I and Show or Hide Terminal ⌃`.

@@ -23,6 +23,7 @@ use objc2_foundation::{NSPoint, NSRect, NSRectEdge, NSSize, NSString};
 use super::WindowController;
 use super::toolbar::toolbar_symbol;
 use super::toolbar_button::toolbar_button;
+use super::toolbar_fit::Dropped;
 use crate::downloads::{self, Entry};
 use crate::swift_ui::SwiftView;
 
@@ -131,7 +132,11 @@ impl WindowController {
             return;
         };
         let state = downloads::manager(self.mtm()).toolbar_state(self.is_private());
-        item.setHidden(state.is_none());
+        if self.note_downloads(state.is_some()) {
+            self.fit_toolbar();
+            self.refresh_toolbar_overflow();
+        }
+        item.setHidden(state.is_none() || self.toolbar_drops(Dropped::Downloads));
         let running = state.as_ref().is_some_and(|s| s.running);
         let label = tr!("downloads-toolbar");
         let symbol = if running { RUNNING_SYMBOL } else { IDLE_SYMBOL };

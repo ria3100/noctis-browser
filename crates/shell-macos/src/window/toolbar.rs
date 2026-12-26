@@ -127,7 +127,7 @@ impl WindowController {
         None
     }
 
-    /// The menu of the "…" button.
+    /// The menu of the "…" button, before `fill_toolbar_overflow`.
     pub(crate) fn make_more_menu(&self) -> Retained<NSMenu> {
         let mtm = self.mtm();
         let menu = NSMenu::new(mtm);

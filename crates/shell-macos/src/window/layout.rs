@@ -192,6 +192,7 @@ impl WindowController {
                 NSSize::new(bounds.size.width, top),
             ));
         }
+        self.fit_toolbar();
         let Some(fit) = self.settle_panels() else {
             return;
         };

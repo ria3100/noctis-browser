@@ -85,6 +85,7 @@ mod terminal_strip;
 pub(crate) mod terminals;
 mod toolbar;
 mod toolbar_button;
+mod toolbar_fit;
 mod toolbar_state;
 mod toolbar_swift;
 mod translation;
@@ -2300,7 +2301,7 @@ define_class!(
 impl WindowController {
     /// Enabled state and icon (SF Symbol name and description; `None` to keep) for a toolbar
     /// button: back/forward availability and the reload/stop toggle.
-    fn toolbar_button_state(&self, identifier: &str) -> (bool, Option<(&'static str, String)>) {
+    pub(super) fn toolbar_button_state(&self, identifier: &str) -> (bool, Option<(&'static str, String)>) {
         let web_view = self.active_web_view();
         match identifier {
             ITEM_BACK => (web_view.is_some_and(|w| w.can_go_back()), None),
