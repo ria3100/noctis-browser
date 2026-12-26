@@ -427,7 +427,7 @@ impl WindowController {
             (page.origin.y + page.size.height - bar.origin.y).max(0.0)
         });
         if let Some(ui) = self.ivars().settings_ui.get()
-            && ui.covered_top.replace(covered) != covered
+            && (ui.covered_top.replace(covered) - covered).abs() >= 0.5
         {
             self.refresh_swift_settings();
         }
