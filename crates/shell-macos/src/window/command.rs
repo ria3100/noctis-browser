@@ -2,13 +2,13 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-//! Typed commands: menu items and buttons carry a `Command` as JSON and send `performCommand:`,
+//! Typed commands: menu items carry a `Command` as JSON and send `performCommand:`,
 //! which runs it with `WindowController::perform`, the one place each command is carried out.
 
 use objc2::rc::Retained;
 use objc2::runtime::AnyObject;
 use objc2::{DefinedClass, MainThreadMarker, MainThreadOnly, sel};
-use objc2_app_kit::{NSControl, NSMenuItem};
+use objc2_app_kit::NSMenuItem;
 use objc2_foundation::NSString;
 
 use crate::agent::client_config::Client;
@@ -59,30 +59,9 @@ pub(crate) fn set_menu_bar_command(item: &NSMenuItem, command: &Command) {
     set_represented_object(item, &encode(command));
 }
 
-/// Makes `control` (a button) run `command` in `target`'s window.
-pub(crate) fn set_control_command(
-    control: &NSControl,
-    target: &WindowController,
-    command: &Command,
-) {
-    control.set_target_action(target, sel!(performCommand:));
-    if let Some(cell) = control.cell() {
-        // SAFETY: AppKit only retains a cell's representedObject; `command_of` checks its type.
-        unsafe { cell.setRepresentedObject(Some(&encode(command))) };
-    }
-}
-
-/// The command a menu item or control carries.
+/// The command a menu item carries.
 pub(crate) fn command_of(sender: &AnyObject) -> Option<Command> {
-    if let Some(item) = sender.downcast_ref::<NSMenuItem>() {
-        return decode(item.representedObject());
-    }
-    decode(
-        sender
-            .downcast_ref::<NSControl>()?
-            .cell()?
-            .representedObject(),
-    )
+    decode(sender.downcast_ref::<NSMenuItem>()?.representedObject())
 }
 
 pub(crate) fn client_key(client: Client) -> String {

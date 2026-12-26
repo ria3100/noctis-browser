@@ -403,9 +403,7 @@ pub(crate) struct Ivars {
     /// Hidden while there are no recent downloads.
     downloads_item: OnceCell<Retained<NSToolbarItem>>,
     downloads_button: OnceCell<Retained<IconButton>>,
-    downloads_ring: OnceCell<Retained<downloads_button::DownloadRing>>,
-    /// The ring drawn in Swift (`NOCTIS_SWIFT_UI=1`).
-    downloads_ring_swift: OnceCell<crate::swift_ui::SwiftView>,
+    downloads_ring: OnceCell<crate::swift_ui::SwiftView>,
     downloads_panel: RefCell<Option<downloads_button::Panel>>,
     /// The (left, right) tabs in Split View.
     splits: RefCell<noctis_core::split_pairs::Pairs<TabId>>,
@@ -739,8 +737,7 @@ define_class!(
     unsafe impl NSSearchFieldDelegate for WindowController {}
 
     unsafe impl NSToolbarItemValidation for WindowController {
-        /// Items without a button (the address bar) are always enabled; button state comes from
-        /// toolbar_button_state, queried by ButtonToolbarItem.
+        /// Items stay enabled; the buttons in them get their state from toolbar_button_state.
         #[unsafe(method(validateToolbarItem:))]
         fn validate_toolbar_item(&self, _item: &NSToolbarItem) -> bool {
             true
@@ -2295,17 +2292,6 @@ define_class!(
         #[unsafe(method(showDownloadsPanel:))]
         fn show_downloads_panel(&self, _sender: Option<&AnyObject>) {
             self.toggle_downloads_panel();
-        }
-
-        #[unsafe(method(showAllDownloads:))]
-        fn show_all_downloads(&self, _sender: Option<&AnyObject>) {
-            self.close_downloads_panel();
-            self.show_downloads_page();
-        }
-
-        #[unsafe(method(downloadsPanelRow:))]
-        fn downloads_panel_row(&self, sender: &AnyObject) {
-            self.downloads_panel_row_pressed(sender);
         }
 
         #[unsafe(method(showDownloads:))]

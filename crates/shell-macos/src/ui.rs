@@ -114,20 +114,6 @@ pub(crate) fn symbol_button(
     button
 }
 
-/// Muted SF Symbols button for Auto Layout (inside the sidebar or address bar).
-pub(crate) fn secondary_symbol_button(
-    mtm: MainThreadMarker,
-    symbol: &str,
-    description: &str,
-    target: &AnyObject,
-    action: Sel,
-) -> Retained<NSButton> {
-    let button = symbol_button(mtm, symbol, description, target, action);
-    button.setContentTintColor(Some(&tokens::color::secondary_text()));
-    button.setTranslatesAutoresizingMaskIntoConstraints(false);
-    button
-}
-
 define_class!(
     /// Forwards clicks on subviews that overflow its bounds. Used for the address bar, which overflows
     /// vertically because the toolbar caps item height.
