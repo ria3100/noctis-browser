@@ -99,7 +99,7 @@ A child window that never becomes key, so the focus stays in the field. ↑↓ s
   `panel_fit()` for what shows. The page keeps 240pt: the sidebar hides first, then the agent column narrows to 280pt. After the
   user shows the sidebar where it does not fit, the agent column narrows, then folds, and last the sidebar narrows. What the
   window's width hid returns with 12pt to spare. Those changes slide in 0.25 s; those of a tab switch do not. Nothing hides under
-  a press, a drag or an edited name, and a column with a pending confirmation does not fold.
+  a press, a drag or an edited name, and a column with a pending confirmation does not fold: showing the sidebar then only beeps.
 - Swift draws the whole list in a scroll view Rust owns. Rust sends the rows in order and favicons once each, and later only
   the tab rows that changed. The list knows every row's height without measuring, so a title change lays out one row.
 - The order of rows comes from `noctis_core::sidebar_rows::rows`; ⌘1–⌘9 and next/previous tab follow it. Change a tab's

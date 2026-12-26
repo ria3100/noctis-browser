@@ -1800,19 +1800,29 @@ define_class!(
 
         #[unsafe(method(toggleTabSidebar:))]
         fn toggle_tab_sidebar(&self, _sender: Option<&AnyObject>) {
-            self.set_sidebar_shown(!self.sidebar_shown());
-            self.animate_sidebar();
+            let shown = !self.sidebar_shown();
+            if shown && self.question_needs_room(self.own_sidebar_width()) {
+                objc2_app_kit::NSBeep();
+            } else {
+                self.set_sidebar_shown(shown);
+                self.animate_sidebar();
+            }
         }
 
         /// Toggles the favicon-only sidebar (showing the sidebar if hidden); same state as
         /// narrowing it by dragging its edge.
         #[unsafe(method(toggleCompactSidebar:))]
         fn toggle_compact_sidebar(&self, _sender: Option<&AnyObject>) {
-            let ivars = self.ivars();
-            ivars.sidebar_compact.set(!ivars.sidebar_compact.get());
-            self.set_sidebar_shown(true);
-            self.save_sidebar_width();
-            self.animate_sidebar();
+            let compact = &self.ivars().sidebar_compact;
+            compact.set(!compact.get());
+            if self.question_needs_room(self.own_sidebar_width()) {
+                compact.set(!compact.get());
+                objc2_app_kit::NSBeep();
+            } else {
+                self.set_sidebar_shown(true);
+                self.save_sidebar_width();
+                self.animate_sidebar();
+            }
         }
 
         #[unsafe(method(toggleChat:))]
@@ -2301,7 +2311,10 @@ define_class!(
 impl WindowController {
     /// Enabled state and icon (SF Symbol name and description; `None` to keep) for a toolbar
     /// button: back/forward availability and the reload/stop toggle.
-    pub(super) fn toolbar_button_state(&self, identifier: &str) -> (bool, Option<(&'static str, String)>) {
+    pub(super) fn toolbar_button_state(
+        &self,
+        identifier: &str,
+    ) -> (bool, Option<(&'static str, String)>) {
         let web_view = self.active_web_view();
         match identifier {
             ITEM_BACK => (web_view.is_some_and(|w| w.can_go_back()), None),

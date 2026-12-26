@@ -72,6 +72,8 @@ pub(super) struct PanelFit {
     sidebar_pressed: Cell<bool>,
     /// The edge of a panel is being dragged.
     resizing: Cell<bool>,
+    /// The user opened or closed a panel since the last layout, so what fits shows at once.
+    asked: Cell<bool>,
     /// The last layout.
     last: Cell<Option<Last>>,
 }
@@ -230,7 +232,9 @@ impl WindowController {
             wish.sidebar = wish.sidebar.filter(|_| shown.sidebar.is_some());
             wish.chat = wish.chat.filter(|_| shown.chat.is_some());
         }
-        let before = last.filter(|last| last.wish == wish).map(|last| last.fit);
+        let before = last
+            .filter(|last| last.wish == wish && !state.asked.get())
+            .map(|last| last.fit);
         settled(before, width, wish, self.held(shown))
     }
 
@@ -244,6 +248,20 @@ impl WindowController {
         self.panel_fit().chat.is_some()
     }
 
+    /// Whether a confirmation in the agent column leaves no room for a sidebar `sidebar` wide.
+    pub(super) fn question_needs_room(&self, sidebar: f64) -> bool {
+        let held = self.held(self.ivars().panel_fit.last.get().map(|last| last.fit));
+        let wish = Wish {
+            sidebar: Some(sidebar),
+            sidebar_first: true,
+            ..self.wish()
+        };
+        held.chat
+            && self
+                .window_width()
+                .is_some_and(|width| fit(width, wish, held).sidebar.is_none())
+    }
+
     /// The user opened the sidebar (`sidebar`) or the agent column: the other makes room for it.
     pub(super) fn prefer_panel(&self, sidebar: bool) {
         let Wish {
@@ -252,7 +270,9 @@ impl WindowController {
         let fits = self
             .window_width()
             .is_none_or(|width| page_width(width, own, chat) >= MIN_PAGE_WIDTH);
-        self.ivars().panel_fit.sidebar_first.set(sidebar && !fits);
+        let state = &self.ivars().panel_fit;
+        state.sidebar_first.set(sidebar && !fits);
+        state.asked.set(true);
     }
 
     /// Decides what the panels have room for and lays them out if that changed.
@@ -298,6 +318,7 @@ impl WindowController {
         let (wish, fit) = (self.wish(), self.panel_fit());
         let held = self.held(last.map(|last| last.fit));
         state.last.set(Some(Last { wish, held, fit }));
+        state.asked.set(false);
         let Some(last) = last else {
             return Some(fit);
         };
