@@ -706,6 +706,10 @@ fn make_view_with(
         unsafe { Retained::from_raw(raw.cast::<NSView>()) }
     });
     let Some(view) = view else {
+        eprintln!(
+            "swift_ui: no view for {}",
+            std::any::type_name_of_val(snapshot)
+        );
         close_view(id);
         return None;
     };
