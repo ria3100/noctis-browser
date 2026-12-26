@@ -7,7 +7,6 @@ agent-summarize-prompt = Riassumi questa pagina. Rispondi in italiano.
 agent-chat-picker = Agente
 agent-chat-new = Nuovo agente
 agent-chat-more = Altro
-agent-chat-hidden-tabs = Pannelli nascosti
 agent-chat-hidden-tabs-header = { $count ->
         [one] 1 pannello nascosto
        *[other] { $count } pannelli nascosti
@@ -22,7 +21,6 @@ agent-chat-send-tooltip = Invia (Invio)
 agent-chat-stop = Interrompi
 agent-chat-attach = Allega pannello
 agent-chat-attach-none = Nessun pannello da allegare
-agent-chat-detach = Rimuovi allegato
 agent-chat-detach-tooltip = { $title } (fai clic per rimuovere)
 agent-chat-compare-header = Pannello da confrontare con quello attuale
 agent-chat-compare-none = Nessun pannello da confrontare

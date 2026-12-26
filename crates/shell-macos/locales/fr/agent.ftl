@@ -7,7 +7,6 @@ agent-summarize-prompt = Résume cette page en français.
 agent-chat-picker = Agent
 agent-chat-new = Nouvel agent
 agent-chat-more = Plus
-agent-chat-hidden-tabs = Onglets masqués
 agent-chat-hidden-tabs-header = { $count ->
         [one] 1 onglet masqué
        *[other] { $count } onglets masqués
@@ -22,7 +21,6 @@ agent-chat-send-tooltip = Envoyer (Entrée)
 agent-chat-stop = Arrêter
 agent-chat-attach = Joindre un onglet
 agent-chat-attach-none = Aucun onglet à joindre
-agent-chat-detach = Retirer la pièce jointe
 agent-chat-detach-tooltip = { $title } (cliquez pour retirer)
 agent-chat-compare-header = Onglet à comparer avec l’onglet actuel
 agent-chat-compare-none = Aucun onglet à comparer

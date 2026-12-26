@@ -7,7 +7,6 @@ agent-summarize-prompt = Summarize this page.
 agent-chat-picker = Agent
 agent-chat-new = New Agent
 agent-chat-more = More
-agent-chat-hidden-tabs = Hidden Tabs
 agent-chat-hidden-tabs-header = { $count ->
         [one] 1 hidden tab
        *[other] { $count } hidden tabs
@@ -22,7 +21,6 @@ agent-chat-send-tooltip = Send (Enter)
 agent-chat-stop = Stop
 agent-chat-attach = Attach Tab
 agent-chat-attach-none = No Tabs to Attach
-agent-chat-detach = Remove Attachment
 agent-chat-detach-tooltip = { $title } (click to remove)
 agent-chat-compare-header = Tab to Compare with the Current Tab
 agent-chat-compare-none = No Tabs to Compare

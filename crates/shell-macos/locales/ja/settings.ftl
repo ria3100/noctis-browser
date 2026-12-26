@@ -23,7 +23,6 @@ settings-heading-protection = 保護
 settings-search-placeholder = 設定を検索
 settings-search-results = 「{ $query }」の検索結果
 settings-search-none = 一致する設定はありません。
-settings-search-show = 表示
 
 settings-language = 言語
 settings-language-description = Noctis を再起動すると反映します。システム設定の「言語と地域」と同じ設定です。

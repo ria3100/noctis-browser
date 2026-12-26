@@ -23,7 +23,6 @@ settings-heading-protection = 保护
 settings-search-placeholder = 搜索设置
 settings-search-results = “{ $query }”的搜索结果
 settings-search-none = 没有匹配的设置。
-settings-search-show = 显示
 
 settings-language = 语言
 settings-language-description = 重新启动 Noctis 后生效。与“系统设置”中“语言与地区”的设置相同。
