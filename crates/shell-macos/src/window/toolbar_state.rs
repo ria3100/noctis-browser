@@ -54,20 +54,33 @@ impl WindowController {
 
     /// Draws the parts of `snapshot` that differ from what is shown; an older snapshot is dropped.
     pub(super) fn draw_toolbar(&self, seq: u64, snapshot: ToolbarSnapshot) {
-        let old_title = {
+        {
             let shown = self.ivars().toolbar_shown.borrow();
             if shown.as_ref().is_some_and(|shown| shown.seq >= seq) {
                 return;
             }
-            shown.as_ref().map(|shown| shown.snapshot.title.clone())
-        };
-        if old_title.is_none_or(|old| old != snapshot.title)
-            && let Some(window) = self.ivars().window.get()
-        {
-            window.setTitle(&NSString::from_str(&snapshot.title));
         }
         self.draw_swift_address_bar(&snapshot);
         *self.ivars().toolbar_shown.borrow_mut() = Some(ToolbarShown { seq, snapshot });
+        self.refresh_window_title();
+    }
+
+    /// Titles the window after the settings pane while settings are open, else after the page.
+    pub(super) fn refresh_window_title(&self) {
+        let Some(window) = self.ivars().window.get() else {
+            return;
+        };
+        let title = self.settings_window_title().unwrap_or_else(|| {
+            let shown = self.ivars().toolbar_shown.borrow();
+            shown.as_ref().map_or_else(
+                || crate::app::APP_NAME.to_owned(),
+                |shown| shown.snapshot.title.clone(),
+            )
+        });
+        let title = NSString::from_str(&title);
+        if *window.title() != *title {
+            window.setTitle(&title);
+        }
     }
 
     /// Records a part drawn on its own (outside `draw_toolbar`), so the next diff compares with

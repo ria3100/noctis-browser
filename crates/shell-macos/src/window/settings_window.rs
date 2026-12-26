@@ -348,12 +348,13 @@ impl WindowController {
         if let Some(address_bar) = self.ivars().address_bar.get() {
             address_bar.setStringValue(&NSString::from_str(&pane.url()));
         }
-        if let Some(window) = self.ivars().window.get() {
-            window.setTitle(&NSString::from_str(&tr!(
-                "settings-window-title",
-                pane = pane.title()
-            )));
-        }
+        self.refresh_window_title();
+    }
+
+    /// The window's title while settings are open.
+    pub(super) fn settings_window_title(&self) -> Option<String> {
+        self.settings_visible()
+            .then(|| tr!("settings-window-title", pane = self.settings_pane().title()))
     }
 
     pub(crate) fn refresh_chrome_backdrop_for_settings(&self) {

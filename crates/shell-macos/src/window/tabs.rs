@@ -939,6 +939,7 @@ impl WindowController {
             self.refresh_password_button();
             self.refresh_popup_button();
             self.refresh_store_button();
+            self.refresh_window_title();
             return;
         };
         if let Some(snapshot) = self.toolbar_snapshot() {
