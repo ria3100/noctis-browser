@@ -310,11 +310,14 @@ private struct SettingsPage: View {
                         }
                     }
                 }
-                .frame(maxWidth: Sizing.formWidth, alignment: .leading)
+                // At least 0, so what does not fit is cut at the trailing edge instead of
+                // widening the screen.
+                .frame(minWidth: 0, maxWidth: Sizing.formWidth, alignment: .leading)
                 .padding(Spacing.section)
                 .padding(.top, Spacing.section)
-                .frame(maxWidth: .infinity)
+                .frame(minWidth: 0, maxWidth: .infinity)
             }
+            .safeAreaPadding(.top, model.snapshot.coveredTop)
             // A target set before this screen was first shown counts too.
             .onChange(of: model.scrollTarget, initial: true) { _, target in
                 guard let target else { return }

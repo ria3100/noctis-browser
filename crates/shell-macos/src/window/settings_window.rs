@@ -10,14 +10,15 @@ use std::cell::{Cell, RefCell};
 
 use objc2::rc::Retained;
 use objc2::runtime::{AnyObject, NSObjectProtocol};
-use objc2::{DefinedClass, MainThreadMarker, MainThreadOnly, define_class, msg_send};
+use objc2::{DefinedClass, MainThreadMarker, MainThreadOnly, Message, define_class, msg_send};
 use objc2_app_kit::{
     NSAccessibilityUnignoredChildren, NSResponder, NSView, NSVisualEffectView, NSWindow,
     NSWindowOrderingMode,
 };
-use objc2_foundation::{NSArray, NSObject, NSRect, NSSize, NSString};
+use objc2_foundation::{NSArray, NSObject, NSPoint, NSRect, NSSize, NSString};
 
 use super::WindowController;
+use super::layout::PAGE_MARGIN;
 use super::sidebar::SIDEBAR_WIDTH;
 
 /// Followed by the pane slug.
@@ -180,6 +181,10 @@ pub(crate) struct SettingsUi {
     backdrop: Retained<NSVisualEffectView>,
     /// Category column width, matched to the sidebar width when opened.
     nav_width: Cell<f64>,
+    /// Where the pane is in the window, beside the category column and the agent column.
+    page: Cell<NSRect>,
+    /// Height at the pane's top that a confirmation covers.
+    covered_top: Cell<f64>,
     pane: Cell<Pane>,
     /// The screen over the whole overlay: the category column and the panes.
     screen: RefCell<Option<crate::swift_ui::SwiftView>>,
@@ -190,6 +195,24 @@ pub(crate) struct SettingsUi {
     /// The space the site permissions pane shows; the window's space until one is chosen there,
     /// and again each time the pane is shown.
     permissions_space: RefCell<Option<crate::space::SpaceId>>,
+}
+
+/// The settings screen's width in an area of `size` below the toolbar, and the pane's frame there.
+/// The agent column takes its width from the pane, which can shrink to nothing as the page can.
+fn settings_frames(size: NSSize, nav_width: f64, chat_width: f64) -> (f64, NSRect) {
+    let right = if chat_width > 0.0 {
+        size.width - PAGE_MARGIN - chat_width
+    } else {
+        size.width
+    };
+    let page = NSRect::new(
+        NSPoint::new(nav_width, PAGE_MARGIN),
+        NSSize::new(
+            (right - PAGE_MARGIN - nav_width).max(0.0),
+            (size.height - PAGE_MARGIN).max(0.0),
+        ),
+    );
+    (right.max(nav_width), page)
 }
 
 /// Pins `view` to all edges of `parent`; `insets` are top, left, bottom, right.
@@ -222,6 +245,8 @@ impl WindowController {
             overlay,
             backdrop,
             nav_width: Cell::new(SIDEBAR_WIDTH),
+            page: Cell::default(),
+            covered_top: Cell::default(),
             pane: Cell::new(Pane::General),
             screen: RefCell::new(None),
             slow: RefCell::default(),
@@ -327,17 +352,92 @@ impl WindowController {
         Some(NSArray::from_retained_slice(&views))
     }
 
-    /// Lays out the overlay below the toolbar (`height` is the height below the toolbar).
+    /// Lays out the overlay below the toolbar (`height` is the height below the toolbar) and the
+    /// screen in it, which leaves room for the agent column as the page does.
     pub(super) fn layout_settings_overlay(&self, width: f64, height: f64) {
         if !self.settings_visible() {
             return;
         }
-        if let Some(ui) = self.ivars().settings_ui.get() {
-            ui.overlay.setFrame(objc2_foundation::NSRect::new(
-                objc2_foundation::NSPoint::new(0.0, 0.0),
-                NSSize::new(width, height),
-            ));
+        let Some(ui) = self.ivars().settings_ui.get() else {
+            return;
+        };
+        self.keep_in_front_of_settings();
+        let origin = NSPoint::new(0.0, 0.0);
+        ui.overlay
+            .setFrame(NSRect::new(origin, NSSize::new(width, height)));
+        let (screen_width, page) = settings_frames(
+            NSSize::new(width, height),
+            ui.nav_width.get(),
+            self.chat_column_width(),
+        );
+        if let Some(screen) = ui.screen.borrow().as_ref() {
+            screen
+                .view
+                .setFrame(NSRect::new(origin, NSSize::new(screen_width, height)));
         }
+        ui.page.set(page);
+    }
+
+    /// Where the shown pane is in the window; `None` while settings are closed.
+    pub(super) fn settings_page_area(&self) -> Option<NSRect> {
+        if !self.settings_visible() {
+            return None;
+        }
+        Some(self.ivars().settings_ui.get()?.page.get())
+    }
+
+    /// Keeps the agent column and the confirmation bar in front of the open settings.
+    pub(super) fn keep_in_front_of_settings(&self) {
+        let ivars = self.ivars();
+        if !self.settings_visible() {
+            return;
+        }
+        let Some(root) = ivars.window.get().and_then(|w| w.contentView()) else {
+            return;
+        };
+        let front: Vec<Retained<NSView>> = [
+            ivars.chat_panel.get().map(|panel| {
+                let view: &NSView = panel.view();
+                view.retain()
+            }),
+            ivars.chat_divider.get().cloned(),
+            self.approval_bar_view(),
+        ]
+        .into_iter()
+        .flatten()
+        .collect();
+        let shown = root.subviews().to_vec();
+        let mut order: Vec<Retained<NSView>> = shown
+            .iter()
+            .filter(|view| !front.contains(view))
+            .cloned()
+            .collect();
+        order.extend(front);
+        if order != shown {
+            root.setSubviews(&NSArray::from_retained_slice(&order));
+        }
+    }
+
+    /// Starts the shown pane below the confirmation over it.
+    pub(super) fn uncover_settings_page(&self) {
+        let Some(page) = self.settings_page_area() else {
+            return;
+        };
+        let covered = self.approval_bar_frame().map_or(0.0, |bar| {
+            (page.origin.y + page.size.height - bar.origin.y).max(0.0)
+        });
+        if let Some(ui) = self.ivars().settings_ui.get()
+            && ui.covered_top.replace(covered) != covered
+        {
+            self.refresh_swift_settings();
+        }
+    }
+
+    pub(crate) fn settings_covered_top(&self) -> f64 {
+        self.ivars()
+            .settings_ui
+            .get()
+            .map_or(0.0, |ui| ui.covered_top.get())
     }
 
     pub(super) fn show_settings_address(&self) {
@@ -389,7 +489,7 @@ impl WindowController {
             NSWindowOrderingMode::Above,
             Some(&ui.backdrop),
         );
-        pin(&swift.view, &ui.overlay, (0.0, 0.0, 0.0, 0.0));
+        swift.placed_by_frame();
         ui.screen.replace(Some(swift));
         true
     }
@@ -486,7 +586,27 @@ impl WindowController {
 
 #[cfg(test)]
 mod tests {
-    use super::{Location, Pane, parse_settings_url};
+    use super::{Location, PAGE_MARGIN, Pane, parse_settings_url, settings_frames};
+    use objc2_foundation::NSSize;
+
+    #[test]
+    fn the_agent_column_takes_its_width_from_the_settings_pane() {
+        let size = NSSize::new(1200.0, 760.0);
+        let (screen, page) = settings_frames(size, 240.0, 0.0);
+        assert_eq!(screen, 1200.0);
+        assert_eq!(page.size.width, 1200.0 - 240.0 - PAGE_MARGIN);
+        let (screen, page) = settings_frames(size, 240.0, 360.0);
+        assert_eq!(screen, 1200.0 - 360.0 - PAGE_MARGIN);
+        assert_eq!(page.size.width, screen - 240.0 - PAGE_MARGIN);
+        assert_eq!(page.origin.y + page.size.height, 760.0);
+    }
+
+    #[test]
+    fn a_pane_without_room_shrinks_to_nothing_beside_the_categories() {
+        let (screen, page) = settings_frames(NSSize::new(500.0, 400.0), 240.0, 360.0);
+        assert_eq!(screen, 240.0);
+        assert_eq!(page.size.width, 0.0);
+    }
 
     #[test]
     fn parses_settings_urls() {

@@ -708,6 +708,8 @@ contract! {
         pane: SettingsPane,
         /// The category column's width: the sidebar's when settings opened.
         nav_width: f64,
+        /// Height at the top of the pane that a confirmation covers; the pane starts below it.
+        covered_top: f64,
         /// Changes each time settings are asked for, which starts the screen over: no search.
         opening: u64,
         reveal: Option<SettingsReveal>,

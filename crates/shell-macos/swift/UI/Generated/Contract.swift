@@ -773,6 +773,7 @@ nonisolated public struct SettingsReveal: Codable, Hashable, Sendable {
 nonisolated public struct SettingsSnapshot: Codable, Hashable, Sendable {
     public var pane: SettingsPane
     public var navWidth: Double
+    public var coveredTop: Double
     public var opening: UInt64
     public var reveal: SettingsReveal?
     public var general: GeneralSnapshot
@@ -785,9 +786,10 @@ nonisolated public struct SettingsSnapshot: Codable, Hashable, Sendable {
     public var extensions: ExtensionsSnapshot
     public var sitePermissions: SitePermissionsSnapshot
 
-    public init(pane: SettingsPane, navWidth: Double, opening: UInt64, reveal: SettingsReveal?, general: GeneralSnapshot, appearance: AppearanceSnapshot, tabs: TabsSnapshot, browsing: BrowsingSnapshot, terminal: TerminalSnapshot, privacy: PrivacySnapshot, agent: AgentSettingsSnapshot, extensions: ExtensionsSnapshot, sitePermissions: SitePermissionsSnapshot) {
+    public init(pane: SettingsPane, navWidth: Double, coveredTop: Double, opening: UInt64, reveal: SettingsReveal?, general: GeneralSnapshot, appearance: AppearanceSnapshot, tabs: TabsSnapshot, browsing: BrowsingSnapshot, terminal: TerminalSnapshot, privacy: PrivacySnapshot, agent: AgentSettingsSnapshot, extensions: ExtensionsSnapshot, sitePermissions: SitePermissionsSnapshot) {
         self.pane = pane
         self.navWidth = navWidth
+        self.coveredTop = coveredTop
         self.opening = opening
         self.reveal = reveal
         self.general = general

@@ -202,6 +202,8 @@ show it with `WindowController::confirm` (or `sheet::present` on another window,
 
 - Settings cover the main window below the toolbar, not a window of their own: the categories where the sidebar is and the
   chosen one as a rounded panel. They close with Esc, the close button, ⌘W or by going to another tab. The address bar shows `noctis://settings/<category>`; entering such an address opens them.
+- The agent column stays usable beside settings and takes its width from the chosen category, as it does from the page. A confirmation
+  goes over the top of the category, which then starts below it.
 - Links into Settings open a section, not just the category: `open_settings_at(Pane::Agent, Some("prompts"))` or `noctis://settings/agent#prompts`.
 
 | Category | Slug | Sections |

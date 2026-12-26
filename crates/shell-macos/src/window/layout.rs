@@ -192,7 +192,7 @@ impl WindowController {
             ivars.sidebar_width.get()
         };
         let sidebar_width = if hidden { 0.0 } else { full_width };
-        let frames = panel_frames(PanelState {
+        let state = PanelState {
             width: bounds.size.width,
             height: bounds.size.height,
             top,
@@ -201,7 +201,8 @@ impl WindowController {
             chat_width: self.chat_column_width(),
             terminal_visible: ivars.terminal_visible.get(),
             terminal_height: ivars.terminal_height.get(),
-        });
+        };
+        let frames = panel_frames(state);
         if let Some(sidebar) = ivars.sidebar.get() {
             sidebar.setFrame(frames.sidebar);
             sidebar.layoutSubtreeIfNeeded();
@@ -216,7 +217,16 @@ impl WindowController {
                 window.invalidateCursorRectsForView(divider);
             }
         }
-        self.layout_chat(frames.right, frames.above_terminal, frames.upper_height);
+        // Settings cover the terminal, so the agent column beside them reaches the bottom margin.
+        let beside_chat = panel_frames(PanelState {
+            terminal_visible: state.terminal_visible && !self.settings_visible(),
+            ..state
+        });
+        self.layout_chat(
+            beside_chat.right,
+            beside_chat.above_terminal,
+            beside_chat.upper_height,
+        );
         self.layout_terminal(
             frames.left,
             frames.right,

@@ -166,7 +166,14 @@ impl WindowController {
         } else {
             bar.screen.view.setHidden(true);
             self.layout_find_bar(self.page_area());
+            self.uncover_settings_page();
         }
+    }
+
+    pub(super) fn approval_bar_view(&self) -> Option<Retained<NSView>> {
+        let bar = self.ivars().approval_bar.get()?;
+        let view: &NSView = &bar.screen.view;
+        Some(view.retain())
     }
 
     /// Where the bar is while it shows a confirmation.
@@ -175,23 +182,30 @@ impl WindowController {
         bar.shown.borrow().is_some().then(|| bar.placed.get().0)
     }
 
+    /// Places the bar over `page`, or over the settings pane while settings are open.
     pub(super) fn layout_approval_bar(&self, page: NSRect) {
         let Some(bar) = self.ivars().approval_bar.get() else {
             return;
         };
-        let width = (page.size.width - MARGIN * 2.0).clamp(STACKED_MIN_WIDTH, MAX_WIDTH);
+        self.keep_in_front_of_settings();
+        let settings = self.settings_page_area();
+        let area = settings.unwrap_or(page);
+        let width = (area.size.width - MARGIN * 2.0).clamp(STACKED_MIN_WIDTH, MAX_WIDTH);
         let height = bar.fit(width);
-        let mut x = page.origin.x + (page.size.width - width) / 2.0;
+        let mut x = area.origin.x + (area.size.width - width) / 2.0;
         // A bar wider than its page stays inside the window and in front of the columns beside
         // the page.
-        if width > page.size.width
+        if width > area.size.width
             && let Some(root) = self.ivars().window.get().and_then(|w| w.contentView())
         {
             x = x.min(root.bounds().size.width - width - MARGIN).max(MARGIN);
             bar.raise(&root);
         }
-        let strip = self.responsive_bar_frame(page);
-        let top = crate::find_bar::top_under(page, x, width, [strip, None]);
+        let strip = match settings {
+            Some(_) => None,
+            None => self.responsive_bar_frame(page),
+        };
+        let top = crate::find_bar::top_under(area, x, width, [strip, None]);
         let frame = NSRect::new(NSPoint::new(x, top - height), NSSize::new(width, height));
         bar.screen.view.setFrame(frame);
         let placed = (frame, bar.arrangement.get());
@@ -202,6 +216,7 @@ impl WindowController {
         self.wait_again_if_allow_appeared();
         self.update_approval_bar_screen();
         self.layout_find_bar(page);
+        self.uncover_settings_page();
     }
 
     /// Starts the wait before the bar's buttons take a click.

@@ -442,7 +442,7 @@ impl Drop for SwiftView {
 
 impl SwiftView {
     /// For a part that Rust places by setting its frame.
-    fn placed_by_frame(&self) {
+    pub(crate) fn placed_by_frame(&self) {
         self.view.setTranslatesAutoresizingMaskIntoConstraints(true);
     }
 

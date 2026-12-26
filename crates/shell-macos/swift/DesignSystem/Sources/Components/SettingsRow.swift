@@ -9,6 +9,7 @@ import SwiftUI
 /// side, its control at the trailing edge. A longer explanation goes behind a `HelpButton` after
 /// the name. VoiceOver reads the name as the control's label.
 /// Rows have no hover fill; they are not clickable themselves.
+/// Where the name would get too little room beside the control, the control goes below it.
 /// With `revealsControl` (a row of a list, such as a site with its Reset), the control shows only
 /// while the pointer is over the row or focus is in it. A transparent control drops out of the
 /// accessibility tree, so with VoiceOver or Full Keyboard Access on it always shows.
@@ -66,15 +67,66 @@ public struct SettingsRow<Control: View>: View {
 
 private struct SettingsRowStyle: LabeledContentStyle {
     func makeBody(configuration: Configuration) -> some View {
-        HStack(alignment: .center, spacing: Spacing.large) {
+        LabelAndControl(gap: Spacing.large, lineGap: Spacing.small) {
             configuration.label
-                .frame(maxWidth: .infinity, alignment: .leading)
             configuration.content
                 .labelsHidden()
-                .fixedSize()
         }
         .padding(.vertical, Spacing.medium)
         .padding(.horizontal, Spacing.formInset)
+    }
+}
+
+/// Two views: a label at the leading edge and a control at the trailing edge, or the control below
+/// the label where the label would be narrower than `minimumLabel`.
+private struct LabelAndControl: Layout {
+    let minimumLabel: CGFloat = 120
+    let gap: CGFloat
+    let lineGap: CGFloat
+
+    private struct Sizes {
+        var label: CGSize
+        var control: CGSize
+        var stacked: Bool
+    }
+
+    private func sizes(width: CGFloat?, _ subviews: Subviews) -> Sizes {
+        let control = subviews[1].sizeThatFits(.unspecified)
+        guard let width, width.isFinite else {
+            return Sizes(label: subviews[0].sizeThatFits(.unspecified), control: control, stacked: false)
+        }
+        let beside = width - control.width - gap
+        // A label that is short enough stays beside the control at any width.
+        let needed = min(minimumLabel, subviews[0].sizeThatFits(.unspecified).width)
+        let stacked = beside < needed
+        let label = subviews[0].sizeThatFits(ProposedViewSize(width: stacked ? width : beside, height: nil))
+        guard stacked else { return Sizes(label: label, control: control, stacked: false) }
+        let fitted = subviews[1].sizeThatFits(ProposedViewSize(width: min(width, control.width), height: nil))
+        return Sizes(label: label, control: fitted, stacked: true)
+    }
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        let sizes = sizes(width: proposal.width, subviews)
+        let height =
+            sizes.stacked
+            ? sizes.label.height + lineGap + sizes.control.height : max(sizes.label.height, sizes.control.height)
+        guard let width = proposal.width, width.isFinite else {
+            return CGSize(width: sizes.label.width + gap + sizes.control.width, height: height)
+        }
+        return CGSize(width: width, height: height)
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        let sizes = sizes(width: bounds.width, subviews)
+        let label = ProposedViewSize(sizes.label)
+        let control = ProposedViewSize(sizes.control)
+        if sizes.stacked {
+            subviews[0].place(at: bounds.origin, anchor: .topLeading, proposal: label)
+            subviews[1].place(at: CGPoint(x: bounds.minX, y: bounds.maxY), anchor: .bottomLeading, proposal: control)
+        } else {
+            subviews[0].place(at: CGPoint(x: bounds.minX, y: bounds.midY), anchor: .leading, proposal: label)
+            subviews[1].place(at: CGPoint(x: bounds.maxX, y: bounds.midY), anchor: .trailing, proposal: control)
+        }
     }
 }
 
