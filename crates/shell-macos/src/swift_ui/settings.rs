@@ -85,6 +85,7 @@ pub(crate) fn snapshot(
     SettingsSnapshot {
         pane: contract_pane(controller.settings_pane()),
         nav_width: controller.settings_nav_width(),
+        opening: controller.settings_opening(),
         reveal: reveal_section.map(|section| SettingsReveal {
             section: section.to_owned(),
             nonce: NEXT_REVEAL.replace(NEXT_REVEAL.get() + 1),
@@ -642,6 +643,7 @@ pub(crate) fn sample_snapshot() -> SettingsSnapshot {
     SettingsSnapshot {
         pane: SettingsPane::General,
         nav_width: 240.0,
+        opening: 0,
         reveal: None,
         general: GeneralSnapshot {
             is_default_browser: false,

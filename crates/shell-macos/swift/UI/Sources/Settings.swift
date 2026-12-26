@@ -26,6 +26,7 @@ final class SettingsModel {
     var siteOrderReversed = false
     let rust: RustBridge
     private var lastReveal: UInt64?
+    private var opening: UInt64?
 
     init(snapshot: SettingsSnapshot, rust: RustBridge) {
         self.snapshot = snapshot
@@ -35,6 +36,11 @@ final class SettingsModel {
 
     func apply(_ snapshot: SettingsSnapshot) {
         self.snapshot = snapshot
+        // Asked for again: what only this screen knows starts over, as on a new screen.
+        if snapshot.opening != opening {
+            opening = snapshot.opening
+            query = ""
+        }
         if let reveal = snapshot.reveal, reveal.nonce != lastReveal {
             lastReveal = reveal.nonce
             query = ""
