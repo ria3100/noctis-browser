@@ -188,7 +188,6 @@ pub(crate) struct SettingsUi {
     overlay: Retained<SettingsOverlay>,
     /// Overlay background; its translucency follows window activity.
     backdrop: Retained<NSVisualEffectView>,
-    /// Category column width, matched to the sidebar width when opened.
     /// The category column's width with room to spare: the sidebar's when settings opened.
     nav_width: Cell<f64>,
     /// The column's width now; `None` while a bar above the pane replaces it.
