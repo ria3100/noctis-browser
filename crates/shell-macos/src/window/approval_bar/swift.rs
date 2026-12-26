@@ -3,11 +3,20 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 //! The confirmation bar drawn in Swift (`NOCTIS_SWIFT_UI=1`). The wait, whether allowing is
-//! offered and what a press does are decided in Rust; the AppKit bar stays hidden to measure the
-//! text.
+//! offered and what a press does are decided in Rust, which measures the text and titles to size
+//! the bar.
 
 use objc2::rc::Weak;
+use objc2::runtime::AnyObject;
 use objc2::{DefinedClass, Message};
+use objc2_app_kit::{
+    NSFont, NSFontAttributeName, NSStringDrawing, NSStringDrawingOptions,
+    NSStringNSExtendedStringDrawing,
+};
+use objc2_foundation::{NSDictionary, NSSize, NSString};
+
+use super::layout::{BUTTON_PADDING, MAX_LINES, Measure, STACKED_MAX_LINES, SYMBOL, Second};
+use crate::ui::tokens::text;
 
 use crate::swift_ui::SwiftView;
 use crate::swift_ui::contract::{Action, ApprovalAction, ApprovalBarSnapshot, ApprovalChoice};
@@ -56,6 +65,56 @@ impl State {
     }
 }
 
+/// Space a label leaves at each side of its text.
+const LABEL_PADDING: f64 = 2.0;
+
+/// The bar's sizes, from its strings and fonts.
+pub(super) struct Metrics;
+
+fn attributes(font: &NSFont) -> objc2::rc::Retained<NSDictionary<NSString, AnyObject>> {
+    // SAFETY: Reads AppKit's attribute name constant.
+    let key = unsafe { NSFontAttributeName };
+    let value: &AnyObject = font;
+    NSDictionary::from_slices(&[key], &[value])
+}
+
+/// Width of a text button titled `title`.
+fn button_width(title: &str) -> f64 {
+    let font = NSFont::systemFontOfSize(text::body());
+    // SAFETY: The attributes are a font under its own key.
+    let size = unsafe { NSString::from_str(title).sizeWithAttributes(Some(&attributes(&font))) };
+    size.width.ceil() + BUTTON_PADDING * 2.0
+}
+
+impl Measure for Metrics {
+    fn icon_width(&self) -> f64 {
+        crate::ui::symbol_image(SYMBOL, "").map_or(0.0, |image| image.size().width)
+    }
+
+    fn deny_width(&self) -> f64 {
+        button_width(&tr!("agent-approval-deny"))
+    }
+
+    fn second_width(&self, second: Second) -> f64 {
+        button_width(&second.title())
+    }
+
+    fn text_height(&self, text: &str, width: f64) -> f64 {
+        let font = NSFont::systemFontOfSize(NSFont::smallSystemFontSize());
+        let room = NSSize::new((width - LABEL_PADDING * 2.0).max(1.0), 1.0e6);
+        // SAFETY: The attributes are a font under its own key.
+        let bounds = unsafe {
+            NSString::from_str(text).boundingRectWithSize_options_attributes_context(
+                room,
+                NSStringDrawingOptions::UsesLineFragmentOrigin,
+                Some(&attributes(&font)),
+                None,
+            )
+        };
+        bounds.size.height.ceil()
+    }
+}
+
 impl super::ApprovalBar {
     /// Whether the Swift bar last said this confirmation's text does not all show.
     pub(super) fn swift_finds_cut_off(&self) -> bool {
@@ -93,18 +152,18 @@ impl WindowController {
         let Some(bar) = self.ivars().approval_bar.get() else {
             return;
         };
-        let Some(view) = &bar.swift else {
+        let super::Face::Swift(view) = &bar.face else {
             return;
         };
         let arrangement = bar.arrangement.get();
         let max_lines = if arrangement.stacked {
-            super::STACKED_MAX_LINES
+            STACKED_MAX_LINES
         } else {
-            super::MAX_LINES
+            MAX_LINES
         };
         view.update(&ApprovalBarSnapshot {
             shown: bar.confirmation.get(),
-            text: bar.label.stringValue().to_string(),
+            text: bar.text.borrow().clone(),
             per_site: bar.per_site.get(),
             cut_off: bar.cut_off.get(),
             armed: bar.hold.armed(),
@@ -134,7 +193,7 @@ impl WindowController {
                 self.wait_again_if_allow_appeared();
             }
             ApprovalAction::Press { shown, choice } => {
-                let size = bar.glass.view.frame().size;
+                let size = bar.placed.get().0.size;
                 let state = State {
                     shown: bar.confirmation.get(),
                     armed: bar.hold.armed(),
