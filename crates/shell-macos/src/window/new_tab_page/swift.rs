@@ -24,13 +24,11 @@ impl NewTabPage {
     /// Puts the Swift screen over `root`; false if it could not be made.
     pub(super) fn build_swift(&self, root: &NSView) -> bool {
         let page = Weak::from_retained(&self.retain());
-        let Some(swift) =
-            crate::swift_ui::make_new_tab_view(&self.swift_snapshot(&[]), move |action| {
-                if let Some(page) = page.load() {
-                    page.perform_swift(action);
-                }
-            })
-        else {
+        let Some(swift) = crate::swift_ui::make_new_tab_view(&self.snapshot(&[]), move |action| {
+            if let Some(page) = page.load() {
+                page.perform_swift(action);
+            }
+        }) else {
             return false;
         };
         let view = &swift.view;
@@ -51,20 +49,7 @@ impl NewTabPage {
         true
     }
 
-    /// Sends the page's content unless it is what the screen already shows.
-    pub(super) fn update_swift(&self, recent: &[RecentTab]) {
-        let Some(swift) = self.ivars().swift.get() else {
-            return;
-        };
-        let snapshot = self.swift_snapshot(recent);
-        if self.ivars().sent.borrow().as_ref() == Some(&snapshot) {
-            return;
-        }
-        swift.update(&snapshot);
-        self.ivars().sent.replace(Some(snapshot));
-    }
-
-    fn swift_snapshot(&self, recent: &[RecentTab]) -> NewTabSnapshot {
+    pub(super) fn snapshot(&self, recent: &[RecentTab]) -> NewTabSnapshot {
         let space = self.ivars().space.borrow().clone();
         let shortcuts: Vec<NewTabShortcut> = space
             .as_ref()
@@ -99,6 +84,7 @@ impl NewTabPage {
             })
             .collect();
         NewTabSnapshot {
+            tab: self.tab().raw(),
             engine: crate::window::search_engine().name().to_owned(),
             has_space: space.is_some(),
             can_add: space.is_some() && shortcuts.len() < MAX_SHORTCUTS,
@@ -133,7 +119,7 @@ impl NewTabPage {
             }
             NewTabAction::ReopenClosedTab { closed } => {
                 if let Some(controller) = crate::window::controller_for_view(self.view()) {
-                    controller.reopen_closed_tab_from_new_tab_page(closed);
+                    controller.reopen_closed_tab_from_new_tab_page(self.tab(), closed);
                 }
             }
         }

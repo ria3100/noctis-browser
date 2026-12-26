@@ -617,13 +617,15 @@ nonisolated public struct SheetState: Codable, Hashable, Sendable {
 }
 
 nonisolated public struct NewTabSnapshot: Codable, Hashable, Sendable {
+    public var tab: UInt64
     public var engine: String
     public var hasSpace: Bool
     public var shortcuts: [NewTabShortcut]
     public var canAdd: Bool
     public var closed: [NewTabClosedTab]
 
-    public init(engine: String, hasSpace: Bool, shortcuts: [NewTabShortcut], canAdd: Bool, closed: [NewTabClosedTab]) {
+    public init(tab: UInt64, engine: String, hasSpace: Bool, shortcuts: [NewTabShortcut], canAdd: Bool, closed: [NewTabClosedTab]) {
+        self.tab = tab
         self.engine = engine
         self.hasSpace = hasSpace
         self.shortcuts = shortcuts

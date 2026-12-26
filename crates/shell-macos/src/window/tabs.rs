@@ -1016,9 +1016,10 @@ fn set_draws_background(web_view: &WKWebView, draws: bool) {
     }
 }
 
-/// A tab loading its saved page (restored at launch, woken from sleep) shows the new tab page's
-/// backdrop instead of a white page until the page draws something, in the dark appearance.
-fn hide_background_until_drawn(web_view: &WKWebView) {
+/// A tab loading its saved page (restored at launch, woken from sleep) or leaving the new tab page
+/// shows that page's backdrop instead of a white page until its page draws something, in the
+/// dark appearance.
+pub(super) fn hide_background_until_drawn(web_view: &WKWebView) {
     // SAFETY: Only reads the parent view.
     let Some(host) = (unsafe { web_view.superview() }) else {
         return;

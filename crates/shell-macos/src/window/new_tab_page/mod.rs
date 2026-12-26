@@ -2,7 +2,8 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-//! New tab page, overlaid on tabs that have nothing loaded.
+//! New tab page, overlaid on tabs that have nothing loaded. Each such tab has its own, so both
+//! sides of Split View can show one and keep what was typed there.
 //!
 //! A search field (default engine; URLs also accepted) above a grid of the space's shortcuts and
 //! the space's recently closed tabs. Built from AppKit views rather than a web page so pages
@@ -27,13 +28,14 @@ use objc2_foundation::{
     NSCalendar, NSDate, NSDateFormatter, NSDateFormatterStyle, NSObject, NSObjectProtocol, NSPoint,
     NSRect, NSSize, NSString,
 };
+use objc2_web_kit::WKWebView;
 
 use crate::cocoa::{TargetAction, WebViewExt, menu_item};
 use crate::shortcuts::{self, MAX_SHORTCUTS, Shortcut};
 use crate::space::SpaceId;
 use crate::ui::tokens::{color, fill, radius, spacing, text};
 use crate::ui::{FlippedView, field, list_row, symbol_image};
-use crate::window::{WindowController, all_controllers, controller_for_view};
+use crate::window::{Tab, TabId, WindowController, all_controllers, controller_for_view};
 
 /// Width of the search field and the recently closed tabs.
 const CONTENT_MAX_WIDTH: f64 = 640.0;
@@ -66,6 +68,9 @@ const CONTENT_BOTTOM: f64 = spacing::SECTION * 2.0;
 /// Recently closed tabs listed.
 pub(crate) const MAX_RECENT: usize = 3;
 
+/// Pages a window keeps for its empty tabs, shown or not.
+const MAX_PAGES: usize = 4;
+
 /// Distinguishes the add button from shortcut indices.
 const ADD_TAG: isize = -1;
 
@@ -81,6 +86,7 @@ pub(crate) struct RecentTab {
 
 #[derive(Default)]
 pub(crate) struct NewTabPageIvars {
+    tab: Cell<TabId>,
     root: OnceCell<Retained<NSVisualEffectView>>,
     scroll: OnceCell<Retained<NSScrollView>>,
     content: OnceCell<Retained<FlippedView>>,
@@ -97,8 +103,8 @@ pub(crate) struct NewTabPageIvars {
     count: Cell<usize>,
     /// The Swift screen, which then fills the page instead of the AppKit views.
     swift: OnceCell<crate::swift_ui::SwiftView>,
-    /// The last snapshot sent to the Swift screen.
-    sent: RefCell<Option<crate::swift_ui::contract::NewTabSnapshot>>,
+    /// What the page shows.
+    shown: RefCell<Option<crate::swift_ui::contract::NewTabSnapshot>>,
 }
 
 define_class!(
@@ -143,7 +149,7 @@ define_class!(
             if let Some(id) = id
                 && let Some(controller) = controller_for_view(self.view())
             {
-                controller.reopen_closed_tab_from_new_tab_page(id);
+                controller.reopen_closed_tab_from_new_tab_page(self.tab(), id);
             }
         }
 
@@ -180,6 +186,29 @@ impl NewTabPage {
         self.ivars().root.get().expect("built in new")
     }
 
+    pub(crate) fn tab(&self) -> TabId {
+        self.ivars().tab.get()
+    }
+
+    /// The search field, where the keyboard enters the page.
+    fn entry(&self) -> Option<Retained<NSView>> {
+        if let Some(field) = self.ivars().field.get() {
+            return Some(Retained::into_super(Retained::into_super(
+                Retained::into_super(field.clone()),
+            )));
+        }
+        text_field_in(self.view())
+    }
+
+    /// Makes this the page of `tab`; what was typed for another tab goes.
+    fn stand_for(&self, tab: TabId) {
+        if self.ivars().tab.replace(tab) != tab
+            && let Some(field) = self.ivars().field.get()
+        {
+            field.setStringValue(&NSString::new());
+        }
+    }
+
     /// Opens what was typed in the search field; false if it is neither a location nor a search.
     fn submit(&self, text: &str) -> bool {
         let Some(controller) = controller_for_view(self.view()) else {
@@ -190,7 +219,7 @@ impl NewTabPage {
             return true;
         }
         if let Some(url) = noctis_core::resolve_location(text, crate::window::search_engine()) {
-            controller.open_from_new_tab_page(&url);
+            controller.open_from_new_tab_page(self.tab(), &url);
             return true;
         }
         false
@@ -200,7 +229,7 @@ impl NewTabPage {
         if let Ok(url) = url::Url::parse(url)
             && let Some(controller) = controller_for_view(self.view())
         {
-            controller.open_from_new_tab_page(&url);
+            controller.open_from_new_tab_page(self.tab(), &url);
         }
     }
 
@@ -251,12 +280,20 @@ impl NewTabPage {
         let _ = ivars.recent.set(recent);
     }
 
-    /// Rebuilds the shortcuts for `space` (`None` shows none) and lists `recent`.
+    /// Shows the shortcuts of `space` (`None` shows none) and lists `recent`. Nothing is rebuilt
+    /// if that is already shown: this also runs while a button on the page is being pressed.
     pub(crate) fn show_space(&self, space: Option<&SpaceId>, recent: &[RecentTab]) {
         self.ivars().space.replace(space.cloned());
+        let snapshot = self.snapshot(recent);
+        if self.ivars().shown.borrow().as_ref() == Some(&snapshot) {
+            return;
+        }
+        if let Some(swift) = self.ivars().swift.get() {
+            swift.update(&snapshot);
+        }
+        self.ivars().shown.replace(Some(snapshot));
         if self.ivars().swift.get().is_some() {
             self.remember_recent(recent);
-            self.update_swift(recent);
             return;
         }
         self.show_recent(recent);
@@ -564,6 +601,17 @@ impl NewTabPage {
     }
 }
 
+/// The first text field inside `view`.
+fn text_field_in(view: &NSView) -> Option<Retained<NSView>> {
+    view.subviews().iter().find_map(|child| {
+        if child.downcast_ref::<NSTextField>().is_some() {
+            Some(child)
+        } else {
+            text_field_in(&child)
+        }
+    })
+}
+
 fn flipped_view(mtm: MainThreadMarker) -> Retained<FlippedView> {
     // SAFETY: FlippedView subclasses NSView and is usable after `init`.
     unsafe { msg_send![FlippedView::alloc(mtm), init] }
@@ -734,20 +782,16 @@ impl TileButton {
 }
 
 impl WindowController {
-    /// Loads `url` in the tab showing the new tab page and focuses the page.
-    pub(crate) fn open_from_new_tab_page(&self, url: &url::Url) {
-        let shown = self.ivars().new_tab_page_tab.get();
-        let web_view = shown
-            .and_then(|id| {
-                self.ivars()
-                    .tabs
-                    .borrow()
-                    .iter()
-                    .find(|t| t.id == id)
-                    .map(|t| t.web_view.clone())
-            })
-            .or_else(|| self.active_web_view());
+    /// Loads `url` in `tab`, whose new tab page asked for it, and focuses the page.
+    pub(crate) fn open_from_new_tab_page(&self, tab: TabId, url: &url::Url) {
+        let web_view = self
+            .ivars()
+            .tabs
+            .borrow()
+            .find(tab)
+            .map(|t| t.web_view.clone());
         if let Some(web_view) = web_view {
+            self.focus_split_web_view(&web_view);
             crate::webkit::load_for_user(&web_view, url);
             if let Some(window) = self.ivars().window.get() {
                 window.makeFirstResponder(Some(&web_view));
@@ -755,40 +799,168 @@ impl WindowController {
         }
     }
 
-    /// Overlays the new tab page if the active tab (or either Split View tab) has nothing loaded.
+    /// Overlays a new tab page on each shown tab (both in Split View) that has nothing loaded.
     pub(crate) fn refresh_new_tab_page(&self) {
         let ivars = self.ivars();
-        let candidates = [self.active_tab(), self.split_partner()];
-        let blank = {
+        let (shown, empty) = {
             let tabs = ivars.tabs.borrow();
-            candidates.into_iter().flatten().find_map(|id| {
-                let tab = tabs.iter().find(|t| t.id == id)?;
-                // A blank page a page opened stays itself: that page can still write into it.
-                let empty = tab.pending.is_none()
-                    && !tab.web_view.is_loading()
-                    && crate::page_url::opener(&tab.web_view).is_none()
-                    && tab
-                        .web_view
-                        .url()
-                        .and_then(|u| u.absoluteString())
-                        .is_none_or(|u| u.to_string() == "about:blank");
-                empty.then(|| (id, tab.scope.space().cloned()))
-            })
+            let empty: Vec<TabId> = tabs.iter().filter(|t| is_empty(t)).map(|t| t.id).collect();
+            let shown: Vec<(TabId, Option<SpaceId>)> = [self.active_tab(), self.split_partner()]
+                .into_iter()
+                .flatten()
+                .filter(|id| empty.contains(id))
+                .filter_map(|id| tabs.find(id).map(|t| (id, t.scope.space().cloned())))
+                .collect();
+            (shown, empty)
         };
-        let previous = ivars
-            .new_tab_page_tab
-            .replace(blank.as_ref().map(|(id, _)| *id));
-        let Some((id, space)) = blank else {
-            self.set_new_tab_page_shown(false);
-            return;
-        };
-        // Reposition when the Split View side showing the page changes.
-        if previous != Some(id) && ivars.new_tab_page.get().is_some() {
-            self.layout_content();
+        let shown_tabs: Vec<TabId> = shown.iter().map(|(id, _)| *id).collect();
+        self.assign_new_tab_pages(&shown_tabs, &empty);
+        let pages = ivars.new_tab_pages.borrow().clone();
+        for (tab, space) in &shown {
+            if let Some(page) = pages.iter().find(|p| p.tab() == *tab) {
+                page.show_space(space.as_ref(), &self.recent_closed_tabs(space.as_ref()));
+            }
         }
-        let page = self.new_tab_page();
-        page.show_space(space.as_ref(), &self.recent_closed_tabs(space.as_ref()));
-        self.set_new_tab_page_shown(true);
+        self.layout_new_tab_page(self.page_area());
+        self.cover_blank_pages_left_for_a_load(&shown_tabs);
+        self.set_new_tab_pages(shown_tabs);
+        self.link_new_tab_page_fields();
+    }
+
+    /// Tab goes from the address bar to the active side's search field, and between the fields of
+    /// the two sides of Split View.
+    fn link_new_tab_page_fields(&self) {
+        let entry = self
+            .active_tab()
+            .and_then(|tab| self.new_tab_page_entry(tab));
+        if let Some(address_bar) = self.ivars().address_bar.get() {
+            // SAFETY: Both fields are in this window; AppKit clears the link when either goes away.
+            unsafe { address_bar.setNextKeyView(entry.as_deref()) };
+        }
+        let fields: Vec<_> = self
+            .ivars()
+            .new_tab_pages
+            .borrow()
+            .iter()
+            .filter(|page| !page.view().isHidden())
+            .filter_map(|page| page.entry())
+            .collect();
+        for (index, field) in fields.iter().enumerate() {
+            let next = &fields[(index + 1) % fields.len()];
+            let next = (fields.len() > 1).then_some(&**next);
+            // SAFETY: Both fields are in this window; AppKit clears the link when either goes away.
+            unsafe { field.setNextKeyView(next) };
+        }
+    }
+
+    /// The search field of the new tab page `tab` shows, if it shows one.
+    fn new_tab_page_entry(&self, tab: TabId) -> Option<Retained<NSView>> {
+        if !self.ivars().state.shows_new_tab_page(tab) {
+            return None;
+        }
+        let pages = self.ivars().new_tab_pages.borrow();
+        pages.iter().find(|page| page.tab() == tab)?.entry()
+    }
+
+    /// Focuses the search field of the new tab page over `web_view`; false if none covers it.
+    pub(crate) fn focus_new_tab_page_over(&self, web_view: &WKWebView) -> bool {
+        let field = self
+            .tab_of(web_view)
+            .and_then(|tab| self.new_tab_page_entry(tab));
+        field
+            .zip(self.ivars().window.get())
+            .is_some_and(|(field, window)| window.makeFirstResponder(Some(&field)))
+    }
+
+    /// A blank document is white, and would show until the page being loaded draws.
+    fn cover_blank_pages_left_for_a_load(&self, shown: &[TabId]) {
+        let state = &self.ivars().state;
+        let left: Vec<_> = self
+            .ivars()
+            .tabs
+            .borrow()
+            .iter()
+            .filter(|t| state.shows_new_tab_page(t.id) && !shown.contains(&t.id))
+            .map(|t| t.web_view.clone())
+            .collect();
+        for web_view in left {
+            let blank = crate::page_url::committed(&web_view)
+                .is_some_and(|url| crate::page_url::is_blank(&url));
+            if blank && web_view.is_loading() {
+                super::tabs::hide_background_until_drawn(&web_view);
+            }
+        }
+    }
+
+    /// Gives every tab in `shown` a page. Tabs in `empty` keep theirs while there is room, so
+    /// switching between them neither rebuilds a page nor loses what was typed.
+    fn assign_new_tab_pages(&self, shown: &[TabId], empty: &[TabId]) {
+        let ivars = self.ivars();
+        let owners: Vec<TabId> = ivars
+            .new_tab_pages
+            .borrow()
+            .iter()
+            .map(|p| p.tab())
+            .collect();
+        let plan = plan_pages(&owners, shown, empty);
+        for (tab, index) in plan.reuse {
+            ivars.new_tab_pages.borrow()[index].stand_for(tab);
+        }
+        for tab in plan.make {
+            let page = self.make_new_tab_page();
+            page.stand_for(tab);
+            ivars.new_tab_pages.borrow_mut().push(page);
+        }
+        for index in plan.drop.into_iter().rev() {
+            let page = ivars.new_tab_pages.borrow_mut().remove(index);
+            page.view().removeFromSuperview();
+        }
+    }
+
+    /// The user pressed `target`: if it is in the new tab page on the other side of Split View,
+    /// that side becomes active, as when its web page is pressed.
+    pub(crate) fn press_new_tab_page(&self, target: &NSView) {
+        if let Some(web_view) = self.other_new_tab_page_with(target) {
+            if let Some(window) = self.ivars().window.get() {
+                window.makeFirstResponder(Some(&web_view));
+            }
+            self.focus_split_web_view(&web_view);
+        }
+    }
+
+    /// A field or button in the new tab page on the other side of Split View got the focus (Tab
+    /// key, `VoiceOver`): that side becomes active.
+    pub(crate) fn activate_focused_new_tab_page(&self) {
+        let focused = self
+            .ivars()
+            .window
+            .get()
+            .and_then(|w| w.firstResponder())
+            .and_then(|r| r.downcast::<NSView>().ok());
+        if let Some(focused) = focused
+            && let Some(web_view) = self.other_new_tab_page_with(&focused)
+        {
+            self.focus_split_web_view(&web_view);
+        }
+    }
+
+    /// The web view of the inactive Split View side if `view` is in its new tab page.
+    fn other_new_tab_page_with(&self, view: &NSView) -> Option<Retained<WKWebView>> {
+        let partner = self.split_partner()?;
+        if !self.ivars().state.shows_new_tab_page(partner) {
+            return None;
+        }
+        let inside = self
+            .ivars()
+            .new_tab_pages
+            .borrow()
+            .iter()
+            .any(|page| page.tab() == partner && view.isDescendantOf(page.view()));
+        if !inside {
+            return None;
+        }
+        let tabs = self.ivars().tabs.borrow();
+        tabs.find(partner).map(|t| t.web_view.clone())
     }
 
     /// The newest closed tabs of `space` for the new tab page; none in private windows.
@@ -813,9 +985,9 @@ impl WindowController {
             .collect()
     }
 
-    /// Reopens the closed tab `id` if this window still has it, in place of the empty tab
-    /// showing the page unless that tab is in Split View.
-    pub(crate) fn reopen_closed_tab_from_new_tab_page(&self, id: u64) {
+    /// Reopens the closed tab `id` if this window still has it, in place of `blank`, whose page
+    /// asked for it, unless that tab is in Split View.
+    pub(crate) fn reopen_closed_tab_from_new_tab_page(&self, blank: TabId, id: u64) {
         let position = self
             .ivars()
             .closed_tabs
@@ -825,28 +997,24 @@ impl WindowController {
         let Some(position) = position else {
             return;
         };
-        let blank = self
-            .ivars()
-            .new_tab_page_tab
-            .get()
-            .filter(|id| self.split_partner_of(*id).is_none());
+        let replaces = self.split_partner_of(blank).is_none();
         self.reopen_closed_tab_at(position);
-        if let Some(blank) = blank {
+        if replaces {
             self.close_tab_by_id(blank);
         }
     }
 
-    pub(crate) fn new_tab_page_shown(&self) -> bool {
-        self.ivars().state.new_tab_page_shown()
+    /// Whether the active tab shows the new tab page.
+    pub(crate) fn new_tab_page_active(&self) -> bool {
+        self.active_tab()
+            .is_some_and(|tab| self.ivars().state.shows_new_tab_page(tab))
     }
 
-    /// Creates the page on first use, above the page area.
-    fn new_tab_page(&self) -> Retained<NewTabPage> {
+    /// A new page above the page area, hidden until shown.
+    fn make_new_tab_page(&self) -> Retained<NewTabPage> {
         let ivars = self.ivars();
-        if let Some(page) = ivars.new_tab_page.get() {
-            return page.clone();
-        }
         let page = NewTabPage::new(self.mtm());
+        page.view().setHidden(true);
         if let Some(window) = ivars.window.get() {
             crate::ui::set_new_tab_page_backdrop_active(
                 page.view(),
@@ -863,26 +1031,20 @@ impl WindowController {
                 Some(container),
             );
         }
-        let _ = ivars.new_tab_page.set(page.clone());
-        self.layout_content();
         page
     }
 
     /// Adjusts the backdrop tint to the window's active state; stays translucent while inactive.
     pub(crate) fn set_new_tab_page_active(&self, active: bool) {
-        if let Some(page) = self.ivars().new_tab_page.get() {
+        for page in self.ivars().new_tab_pages.borrow().iter() {
             crate::ui::set_new_tab_page_backdrop_active(page.view(), active);
         }
     }
 
-    /// `frame` is the page area below the toolbar; in Split View, only that tab's side.
+    /// `frame` is the page area below the toolbar; in Split View each page covers its tab's side.
     pub(crate) fn layout_new_tab_page(&self, frame: NSRect) {
-        if let Some(page) = self.ivars().new_tab_page.get() {
-            let pane = self
-                .ivars()
-                .new_tab_page_tab
-                .get()
-                .and_then(|id| self.split_frame(id, frame.size));
+        for page in self.ivars().new_tab_pages.borrow().iter() {
+            let pane = self.split_frame(page.tab(), frame.size);
             let frame = pane.map_or(frame, |pane| {
                 NSRect::new(
                     NSPoint::new(
@@ -892,10 +1054,59 @@ impl WindowController {
                     pane.size,
                 )
             });
-            page.view().setFrame(frame);
-            page.layout();
+            if page.view().frame() != frame {
+                page.view().setFrame(frame);
+                page.layout();
+            }
         }
     }
+}
+
+/// Whether nothing is loaded in `tab` and nothing is on its way there.
+fn is_empty(tab: &Tab) -> bool {
+    let blank = |url: Option<&str>| url.is_none_or(crate::page_url::is_blank);
+    if let Some(pending) = &tab.pending {
+        return blank(Some(&pending.url));
+    }
+    let url = tab.web_view.url().and_then(|u| u.absoluteString());
+    // A blank page a page opened stays itself: that page can still write into it.
+    crate::page_url::opener(&tab.web_view).is_none()
+        && blank(url.map(|u| u.to_string()).as_deref())
+        && blank(crate::page_url::shown(&tab.web_view).as_deref())
+        && blank(tab.restoring.as_ref().map(|r| r.url.as_str()))
+}
+
+/// How the pages a window has, given by the tab each is for, serve the tabs to show.
+#[derive(Debug, Default, PartialEq, Eq)]
+struct PagePlan {
+    /// Pages (by index) that become another tab's.
+    reuse: Vec<(TabId, usize)>,
+    make: Vec<TabId>,
+    /// Pages no longer needed, in ascending order.
+    drop: Vec<usize>,
+}
+
+/// A shown tab keeps its page, or takes one whose tab is no longer empty, or, past `MAX_PAGES`,
+/// the oldest one not shown. One unneeded page is kept for the next new tab.
+fn plan_pages(owners: &[TabId], shown: &[TabId], empty: &[TabId]) -> PagePlan {
+    let mut plan = PagePlan::default();
+    let mut spare: Vec<usize> = (0..owners.len())
+        .filter(|i| !empty.contains(&owners[*i]))
+        .collect();
+    let mut hidden: Vec<usize> = (0..owners.len())
+        .filter(|i| empty.contains(&owners[*i]) && !shown.contains(&owners[*i]))
+        .collect();
+    for tab in shown.iter().filter(|tab| !owners.contains(tab)) {
+        if !spare.is_empty() {
+            plan.reuse.push((*tab, spare.remove(0)));
+        } else if owners.len() + plan.make.len() >= MAX_PAGES && !hidden.is_empty() {
+            plan.reuse.push((*tab, hidden.remove(0)));
+        } else {
+            plan.make.push(*tab);
+        }
+    }
+    plan.drop = spare.split_off(spare.len().min(1));
+    plan
 }
 
 /// Rebuilds the new tab page in every window after shortcuts change.
@@ -934,6 +1145,44 @@ fn shortcut_confirmation(current: Option<(&str, &str)>) -> crate::sheet::Confirm
 
 #[cfg(test)]
 mod tests {
+    use super::{MAX_PAGES, PagePlan, plan_pages};
+    use crate::window::TabId;
+
+    fn ids(tags: &[isize]) -> Vec<TabId> {
+        tags.iter().filter_map(|t| TabId::from_tag(*t)).collect()
+    }
+
+    fn plan(owners: &[isize], shown: &[isize], empty: &[isize]) -> PagePlan {
+        plan_pages(&ids(owners), &ids(shown), &ids(empty))
+    }
+
+    #[test]
+    fn both_split_sides_get_a_page_and_keep_it() {
+        assert_eq!(plan(&[], &[1, 2], &[1, 2]).make, ids(&[1, 2]));
+        assert_eq!(plan(&[1, 2], &[1, 2], &[1, 2]), PagePlan::default());
+        assert_eq!(plan(&[1, 2], &[2, 1], &[1, 2]), PagePlan::default());
+        // The other side, or another tab, is shown for a while.
+        assert_eq!(plan(&[1, 2], &[], &[1, 2]), PagePlan::default());
+    }
+
+    #[test]
+    fn a_page_whose_tab_loaded_something_serves_the_next_empty_tab() {
+        let next = plan(&[1], &[2], &[2]);
+        assert_eq!(next.reuse, vec![(ids(&[2])[0], 0)]);
+        assert_eq!((next.make, next.drop), (vec![], vec![]));
+        // One is kept for later, the rest go.
+        assert_eq!(plan(&[1, 2, 3], &[], &[2]).drop, vec![2]);
+    }
+
+    #[test]
+    fn pages_stay_within_the_limit() {
+        let owners: Vec<isize> = (1..=4).collect();
+        assert_eq!(owners.len(), MAX_PAGES);
+        let next = plan(&owners, &[1, 5], &[1, 2, 3, 4, 5]);
+        assert_eq!(next.reuse, vec![(ids(&[5])[0], 1)]);
+        assert_eq!(next.make, vec![]);
+    }
+
     #[test]
     fn shortcuts_start_in_the_address_when_added_and_the_name_when_edited() {
         let added = super::shortcut_confirmation(None);

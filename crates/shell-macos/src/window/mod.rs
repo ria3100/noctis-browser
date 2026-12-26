@@ -426,8 +426,8 @@ pub(crate) struct Ivars {
     sidebar_width: Cell<f64>,
     sidebar_divider: OnceCell<Retained<NSView>>,
     chat_panel: OnceCell<Retained<crate::chat::ChatPanel>>,
-    /// Overlaid on tabs that have loaded nothing.
-    new_tab_page: OnceCell<Retained<new_tab_page::NewTabPage>>,
+    /// Overlaid on tabs that have loaded nothing, one per tab.
+    new_tab_pages: RefCell<Vec<Retained<new_tab_page::NewTabPage>>>,
     responsive_bar: OnceCell<responsive::Bar>,
     palette: OnceCell<Retained<palette::Palette>>,
     /// Ad-block and translation button inside the address bar.
@@ -457,8 +457,6 @@ pub(crate) struct Ivars {
     split_group: OnceCell<Retained<NSBox>>,
     /// Recreated when the pair changes.
     split_group_constraints: RefCell<Vec<Retained<NSLayoutConstraint>>>,
-    /// In Split View this may be the inactive side.
-    new_tab_page_tab: Cell<Option<TabId>>,
     split_divider: OnceCell<Retained<NSView>>,
     /// Fraction of the width taken by the left pane (0-1).
     split_ratio: Cell<f64>,
@@ -1222,7 +1220,11 @@ define_class!(
             if self.ivars().window.get().is_some_and(|w| {
                 is_same_object(&**w, object)
             }) {
-                self.layout_content();
+                if key_path.is_some_and(|k| k.to_string() == "firstResponder") {
+                    self.activate_focused_new_tab_page();
+                } else {
+                    self.layout_content();
+                }
                 return;
             }
             let tab = self
@@ -1297,6 +1299,9 @@ define_class!(
             }
             if owed.active_tab {
                 self.refresh_active_tab_info(AddressText::KeepWhileEditing);
+            } else if owed.tab_order {
+                // The other side of Split View started or left a page.
+                self.refresh_new_tab_page();
             }
         }
 
@@ -3047,6 +3052,16 @@ impl WindowController {
                 std::ptr::null_mut(),
             );
         }
+        // A field of the new tab page on the other side of Split View took the focus.
+        // SAFETY: Removed in window_closed with the same self and key; context is unused (null).
+        unsafe {
+            window.addObserver_forKeyPath_options_context(
+                self,
+                &NSString::from_str("firstResponder"),
+                NSKeyValueObservingOptions::New,
+                std::ptr::null_mut(),
+            );
+        }
         let _ = ivars.container.set(container);
         // Private windows get a configuration that shares no cookies etc. with other windows;
         // normal windows use per-profile configurations.
@@ -3062,7 +3077,7 @@ impl WindowController {
         // (sync_tab_panels).
         self.restore_tabs(saved, url);
         // On a new tab page, focus the address bar as when opening a new tab.
-        if self.new_tab_page_shown() {
+        if self.new_tab_page_active() {
             self.select_address_bar();
         } else if let Some(web_view) = self.active_web_view() {
             window.makeFirstResponder(Some(&web_view));
@@ -3254,9 +3269,10 @@ impl WindowController {
         }
         self.hide_suggestions();
         if let Some(window) = self.ivars().window.get() {
-            // SAFETY: Removes the observer added in open_window with the same self and key.
+            // SAFETY: Removes the observers added in open_window with the same self and keys.
             unsafe {
                 window.removeObserver_forKeyPath(self, &NSString::from_str("contentLayoutRect"));
+                window.removeObserver_forKeyPath(self, &NSString::from_str("firstResponder"));
             }
             window.setDelegate(None);
         }

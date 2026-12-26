@@ -606,6 +606,8 @@ contract! {
     }
 
     struct NewTabSnapshot {
+        /// The tab the page stands for; another tab's page starts with an empty field.
+        tab: u64,
         /// The default search engine's name, for the field's placeholder.
         engine: String,
         /// False in private windows, which show only the search field.

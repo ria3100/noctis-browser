@@ -562,7 +562,7 @@ impl WindowController {
                         address_bar.setStringValue(&NSString::from_str(url.as_str()));
                     }
                     self.focus_page_after_key(&web_view);
-                } else if self.new_tab_page_shown() {
+                } else if self.new_tab_page_active() {
                     // The new tab page's place to type is the address bar: leave it empty there.
                     text_view.setString(&NSString::new());
                 } else if let Some(page) = self.active_web_view() {
