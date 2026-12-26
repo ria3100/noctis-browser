@@ -8,6 +8,7 @@
 use std::path::PathBuf;
 
 use crate::space::SpaceId;
+use noctis_core::split_pairs::{DEFAULT_RATIO, Pair};
 use objc2::Message;
 use objc2::rc::Retained;
 use objc2::runtime::AnyObject;
@@ -65,9 +66,8 @@ pub struct SavedWindow {
     /// Chat column width and bottom terminal height; `None` falls back to NSUserDefaults.
     pub chat_width: Option<f64>,
     pub terminal_height: Option<f64>,
-    /// Left and right tab indices of the Split View, if any.
-    pub split: Option<(usize, usize)>,
-    pub split_ratio: Option<f64>,
+    /// Split View pairs, as tab indices.
+    pub splits: Vec<Pair<usize>>,
     /// Terminals, saved at quit.
     pub terminals: Vec<SavedPanelTerminal>,
     /// Spaces whose terminal is open in this window.
@@ -228,12 +228,20 @@ fn window_dictionary(window: &SavedWindow) -> Retained<AnyObject> {
     if let Some(current) = &window.current {
         entries.push(("current", object(NSString::from_str(current.as_str()))));
     }
-    if let Some((left, right)) = window.split {
-        let pair = [NSNumber::new_usize(left), NSNumber::new_usize(right)];
-        entries.push(("split", object(NSArray::from_retained_slice(&pair))));
-    }
-    if let Some(ratio) = window.split_ratio {
-        entries.push(("splitRatio", object(NSNumber::new_f64(ratio))));
+    if let Some(pair) = legacy_split(window) {
+        entries.push(("split", split_tabs(&pair)));
+        entries.push(("splitRatio", object(NSNumber::new_f64(pair.ratio))));
+        let splits: Vec<_> = window
+            .splits
+            .iter()
+            .map(|pair| {
+                dictionary(vec![
+                    ("tabs", split_tabs(pair)),
+                    ("ratio", object(NSNumber::new_f64(pair.ratio))),
+                ])
+            })
+            .collect();
+        entries.push(("splits", object(NSArray::from_retained_slice(&splits))));
     }
     if let Some(width) = window.chat_width {
         entries.push(("chatWidth", object(NSNumber::new_f64(width))));
@@ -350,8 +358,7 @@ fn from_data(data: &NSData) -> Vec<SavedWindow> {
             let current = get(&window, "current")
                 .and_then(|c| c.downcast::<NSString>().ok())
                 .map(|c| SpaceId::new(c.to_string()));
-            let split = split_pair(&window, read.len())
-                .and_then(|(left, right)| Some((kept_index(left)?, kept_index(right)?)));
+            let splits = read_splits(&window, kept_index);
             let tabs: Vec<SavedTab> = read.into_iter().flatten().collect();
             let collapsed = space_list(&window, "collapsed");
             let recent = space_list(&window, "recent");
@@ -367,7 +374,6 @@ fn from_data(data: &NSData) -> Vec<SavedWindow> {
             };
             let chat_width = number("chatWidth");
             let terminal_height = number("terminalHeight");
-            let split_ratio = number("splitRatio").filter(|r| *r < 1.0);
             let terminals = get(&window, "spaceTerminals")
                 .and_then(|t| t.downcast::<NSArray>().ok())
                 .map_or_default(|terminals| {
@@ -398,8 +404,7 @@ fn from_data(data: &NSData) -> Vec<SavedWindow> {
                 sidebar_hidden,
                 chat_width,
                 terminal_height,
-                split,
-                split_ratio,
+                splits,
                 terminals,
                 open_terminals,
             })
@@ -435,14 +440,77 @@ fn read_windows(data: &NSData) -> Option<Retained<NSArray>> {
     get(&root, "windows").and_then(|w| w.downcast::<NSArray>().ok())
 }
 
-/// Split View tab indices; `None` if out of range for `count` tabs.
-fn split_pair(window: &AnyObject, count: usize) -> Option<(usize, usize)> {
-    let pair = get(window, "split")?.downcast::<NSArray>().ok()?;
+/// The pair written as `split` and `splitRatio`, which versions that keep one Split View read:
+/// the current space's shown one, else the first.
+fn legacy_split(window: &SavedWindow) -> Option<Pair<usize>> {
+    let shown = window.selected.iter().find_map(|index| {
+        let space = window.tabs.get(*index)?.space.as_ref();
+        let current = window.current.is_none() || space == window.current.as_ref();
+        let pair = window.splits.iter().find(|pair| pair.contains(*index));
+        pair.filter(|_| current)
+    });
+    shown.or(window.splits.first()).copied()
+}
+
+fn split_tabs(pair: &Pair<usize>) -> Retained<AnyObject> {
+    let tabs = [pair.left, pair.right].map(NSNumber::new_usize);
+    object(NSArray::from_retained_slice(&tabs))
+}
+
+/// The pairs under `splits`, or the one under `split` in a session without it, with their
+/// indices mapped by `kept_index`. A pair that names a missing tab, a tab twice or one of an
+/// earlier pair is skipped.
+fn read_splits(
+    window: &AnyObject,
+    kept_index: impl Fn(usize) -> Option<usize>,
+) -> Vec<Pair<usize>> {
+    let ratio = |value: Option<Retained<AnyObject>>| {
+        value
+            .and_then(|v| v.downcast::<NSNumber>().ok())
+            .map(|v| v.doubleValue())
+            .filter(|r| *r > 0.0 && *r < 1.0)
+            .unwrap_or(DEFAULT_RATIO)
+    };
+    let read: Vec<Pair<usize>> =
+        if let Some(splits) = get(window, "splits").and_then(|s| s.downcast::<NSArray>().ok()) {
+            splits
+                .iter()
+                .filter_map(|split| read_split(get(&split, "tabs"), ratio(get(&split, "ratio"))))
+                .collect()
+        } else {
+            read_split(get(window, "split"), ratio(get(window, "splitRatio")))
+                .into_iter()
+                .collect()
+        };
+    let mut kept: Vec<Pair<usize>> = Vec::new();
+    for pair in read {
+        let (Some(left), Some(right)) = (kept_index(pair.left), kept_index(pair.right)) else {
+            continue;
+        };
+        let pair = Pair {
+            left,
+            right,
+            ratio: pair.ratio,
+        };
+        let taken = |id| kept.iter().any(|other| other.contains(id));
+        if left != right && !taken(left) && !taken(right) {
+            kept.push(pair);
+        }
+    }
+    kept
+}
+
+fn read_split(tabs: Option<Retained<AnyObject>>, ratio: f64) -> Option<Pair<usize>> {
+    let tabs = tabs?.downcast::<NSArray>().ok()?;
     let index = |i: usize| {
-        let n = pair.iter().nth(i)?.downcast::<NSNumber>().ok()?;
+        let n = tabs.iter().nth(i)?.downcast::<NSNumber>().ok()?;
         usize::try_from(n.integerValue()).ok()
     };
-    Some((index(0)?, index(1)?)).filter(|(l, r)| l != r && *l < count && *r < count)
+    Some(Pair {
+        left: index(0)?,
+        right: index(1)?,
+        ratio,
+    })
 }
 
 /// Value for `name`, or `None` if `dictionary` is not an NSDictionary.
@@ -576,7 +644,7 @@ mod tests {
             })
             .collect();
         format!(
-            "{tabs:?} {:?} {:?} {:?} {:?} {:?} {:?} {:?} {:?} {:?} {:?} {:?} {terminals:?}",
+            "{tabs:?} {:?} {:?} {:?} {:?} {:?} {:?} {:?} {:?} {:?} {:?} {terminals:?}",
             window.selected,
             window.current.as_ref().map(SpaceId::as_str),
             window
@@ -593,8 +661,7 @@ mod tests {
             window.sidebar_hidden,
             window.chat_width,
             window.terminal_height,
-            window.split,
-            window.split_ratio,
+            window.splits,
             window
                 .open_terminals
                 .iter()
@@ -643,6 +710,63 @@ mod tests {
         assert_eq!(from_data(&legacy_session())[0].recent, []);
     }
 
+    fn window_with(tabs: usize, entries: Vec<(&str, Retained<AnyObject>)>) -> SavedWindow {
+        let tab = |n: usize| {
+            dictionary(vec![
+                ("url", string(&format!("https://example.com/{n}"))),
+                ("space", string(S1)),
+            ])
+        };
+        let tabs: Vec<_> = (0..tabs).map(tab).collect();
+        let mut window = vec![("tabs", array(&tabs))];
+        window.extend(entries);
+        let root = dictionary(vec![
+            ("version", object(NSNumber::new_i64(VERSION))),
+            ("windows", array(&[dictionary(window)])),
+        ]);
+        // SAFETY: `root` is a property list made only of NSString, NSNumber, NSArray and NSDictionary.
+        let data = unsafe {
+            NSPropertyListSerialization::dataWithPropertyList_format_options_error(
+                &root,
+                NSPropertyListFormat::BinaryFormat_v1_0,
+                0,
+            )
+        }
+        .unwrap();
+        from_data(&data).remove(0)
+    }
+
+    fn pair(left: usize, right: usize, ratio: f64) -> Pair<usize> {
+        Pair { left, right, ratio }
+    }
+
+    #[test]
+    fn every_split_pair_is_kept_and_older_versions_find_the_shown_one() {
+        let mut window = window_with(6, Vec::new());
+        window.splits = vec![pair(0, 3, 0.5), pair(4, 2, 0.3)];
+        window.selected = vec![2];
+        window.current = Some(SpaceId::new(S1));
+        assert_eq!(legacy_split(&window), Some(pair(4, 2, 0.3)));
+        let saved = from_data(&to_data(&[window]).unwrap());
+        assert_eq!(saved[0].splits, [pair(0, 3, 0.5), pair(4, 2, 0.3)]);
+    }
+
+    #[test]
+    fn a_pair_that_reuses_a_tab_or_names_a_missing_one_is_skipped() {
+        let index = |n: usize| object(NSNumber::new_usize(n));
+        let split = |left, right| dictionary(vec![("tabs", array(&[index(left), index(right)]))]);
+        let splits = [
+            split(0, 1),
+            split(1, 2),
+            split(2, 2),
+            split(3, 9),
+            string("x"),
+            split(3, 2),
+        ];
+        let window = window_with(4, vec![("splits", array(&splits))]);
+        assert_eq!(window.splits, [pair(0, 1, 0.5), pair(3, 2, 0.5)]);
+    }
+
     #[test]
     fn tab_terminals_of_an_old_session_are_read_once_and_the_rest_is_kept() {
         let windows = from_data(&legacy_session());
@@ -667,7 +791,7 @@ mod tests {
         assert!(before.contains("https://example.com/ Example"));
         assert!(before.contains("[1, 2, 3]"));
         assert!(before.contains("session-1"));
-        assert!(before.contains("Some((0, 1))"));
+        assert!(before.contains("[Pair { left: 0, right: 1, ratio: 0.4 }]"));
         assert!(before.contains("3.txt"));
 
         let saved = from_data(&to_data(&windows).unwrap());

@@ -989,7 +989,7 @@ impl WindowController {
         let mut keep_folders = Vec::new();
         let mut keep_stacks = Vec::new();
         let mut keep_new_tab_rows = Vec::new();
-        let mut split_shown = false;
+        let mut split_shown = Vec::new();
         for entry in &entries {
             match entry {
                 SidebarRow::Space { space, hidden } => {
@@ -1052,7 +1052,7 @@ impl WindowController {
         self.refresh_new_tab_rows(&keep_new_tab_rows, text_alpha);
         self.prune_folder_headers(&keep_folders);
         self.prune_stack_headers(&keep_stacks);
-        self.refresh_split_group(split_shown);
+        self.refresh_split_groups(&split_shown);
         set_arranged(tab_list, &order);
         if !self.is_private() {
             space_header_gaps(tab_list, &order);

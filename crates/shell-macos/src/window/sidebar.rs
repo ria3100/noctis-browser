@@ -783,7 +783,7 @@ impl WindowController {
     pub(super) fn sidebar_snapshot(&self) -> SidebarSnapshot {
         let active = self.active_tab();
         let compact = self.ivars().sidebar_compact.get();
-        let split = self.ivars().split.get();
+        let splits = self.split_sides();
         let rows = self.sidebar_rows(false);
         let tabs = self.ivars().tabs.borrow();
         let group_names = rows
@@ -810,7 +810,7 @@ impl WindowController {
                 let indent = if stacked && !compact {
                     TAB_ICON_LEADING + super::tab_groups::FOLDER_INDENT
                 } else {
-                    row_indent(&tabs, tab, split, compact)
+                    row_indent(&tabs, tab, &splits, compact)
                 };
                 let content = TabRowContent {
                     close: RowClose::of(tab),
@@ -839,7 +839,7 @@ impl WindowController {
                 rows,
                 group_names,
                 compact,
-                split,
+                splits,
             },
             rows: rows_content,
         }
@@ -1113,7 +1113,21 @@ pub(super) struct SidebarStructure {
     /// Site groups' names, which come from their tabs' titles.
     pub(super) group_names: Vec<String>,
     pub(super) compact: bool,
-    pub(super) split: Option<(TabId, TabId)>,
+    pub(super) splits: Vec<(TabId, TabId)>,
+}
+
+impl SidebarStructure {
+    /// 1 for the left tab of a Split View pair, 2 for the right one, 0 for others.
+    pub(super) fn split_side(&self, id: TabId) -> u32 {
+        self.splits
+            .iter()
+            .find_map(|(left, right)| match id {
+                id if id == *left => Some(1),
+                id if id == *right => Some(2),
+                _ => None,
+            })
+            .unwrap_or(0)
+    }
 }
 
 pub(super) type SidebarShown = super::snapshot::Shown<SidebarStructure, TabId, TabRowContent>;
@@ -1128,16 +1142,16 @@ pub(super) struct SidebarSnapshot {
 fn row_indent(
     tabs: &super::tab_list::TabList,
     tab: &super::Tab,
-    split: Option<(super::TabId, super::TabId)>,
+    splits: &[(super::TabId, super::TabId)],
     compact: bool,
 ) -> f64 {
     if compact {
         return TAB_ICON_LEADING;
     }
-    let split_right = split.is_some_and(|(_, right)| right == tab.id);
-    let lead = split
-        .filter(|_| split_right)
-        .and_then(|(left, _)| tabs.find(left))
+    let lead = splits
+        .iter()
+        .find(|(_, right)| *right == tab.id)
+        .and_then(|(left, _)| tabs.find(*left))
         .unwrap_or(tab);
     let folder = if lead.folder.is_some() && !lead.pinned {
         super::tab_groups::FOLDER_INDENT

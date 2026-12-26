@@ -238,7 +238,7 @@ impl WindowController {
         self.layout_find_bar(page);
         self.layout_copy_notice(page);
         // A tab that joined Split View is shown now.
-        if ivars.split.get().is_some() && !ivars.held_dialogs.borrow().is_empty() {
+        if self.split_partner().is_some() && !ivars.held_dialogs.borrow().is_empty() {
             self.present_held_dialogs();
         }
     }
@@ -361,13 +361,7 @@ impl WindowController {
     /// Tab owning the bottom terminal and agent column: the left tab in Split View, else the current tab.
     pub(crate) fn panel_tab(&self) -> Option<TabId> {
         let active = self.active_tab()?;
-        Some(
-            self.ivars()
-                .split
-                .get()
-                .filter(|(left, right)| active == *left || active == *right)
-                .map_or(active, |(left, _)| left),
-        )
+        Some(self.split_lead(active))
     }
 
     pub(crate) fn ensure_terminal_panel(&self) -> Option<Retained<NSView>> {

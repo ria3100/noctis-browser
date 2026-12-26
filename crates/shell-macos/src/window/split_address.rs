@@ -264,7 +264,7 @@ impl WindowController {
     }
 
     fn split_side_web_view(&self, side: usize) -> Option<Retained<objc2_web_kit::WKWebView>> {
-        let (left, right) = self.ivars().split.get()?;
+        let (left, right) = self.shown_split()?;
         let id = if side == 0 { left } else { right };
         self.ivars()
             .tabs
@@ -337,7 +337,7 @@ impl WindowController {
             return;
         };
         let active = self.active_tab();
-        let split = self.ivars().split.get().zip(self.split_partner());
+        let split = self.shown_split().zip(self.split_partner());
         let titlebar = self.titlebar_view();
         let layout = match (split, self.split_address_geometry(), &titlebar) {
             (Some(((left, _), _)), Some((left_x, right_x, width)), Some(_)) => Layout::Split {

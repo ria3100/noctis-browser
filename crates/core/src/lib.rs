@@ -16,6 +16,7 @@ pub mod sidebar_rows;
 pub mod space_nav;
 pub mod space_swipe;
 pub mod spaces;
+pub mod split_pairs;
 pub mod tab_layout;
 pub mod tabs;
 pub mod terminal_panel;

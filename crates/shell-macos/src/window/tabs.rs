@@ -158,10 +158,7 @@ pub(crate) fn snapshot_tab(tab: &Tab) -> Option<session::SavedTab> {
 impl WindowController {
     pub(super) fn restore_tabs(&self, saved: Option<session::SavedWindow>, url: Option<Url>) {
         if let Some(saved) = saved {
-            let split = saved.split;
-            if let Some(ratio) = saved.split_ratio {
-                self.set_split_ratio(ratio);
-            }
+            let splits = saved.splits;
             for space in &saved.collapsed {
                 self.ivars().tabs.borrow_mut().set_collapsed(space, true);
             }
@@ -187,11 +184,14 @@ impl WindowController {
                     .0
                 })
                 .collect();
-            // Restore the Split View pair; it appears when one of its tabs becomes active.
-            if let Some((left, right)) = split
-                && let (Some(left), Some(right)) = (ids.get(left), ids.get(right))
-            {
-                self.ivars().split.set(Some((*left, *right)));
+            // A Split View pair appears when one of its tabs becomes active.
+            for pair in splits {
+                if let (Some(left), Some(right)) = (ids.get(pair.left), ids.get(pair.right))
+                    && self.can_pair(*left, *right)
+                {
+                    self.ivars().splits.borrow_mut().join(*left, *right);
+                    self.set_split_ratio(*left, pair.ratio);
+                }
             }
             let current = Scope::Space(
                 saved
@@ -868,7 +868,7 @@ impl WindowController {
         self.sync_tab_panels();
         self.refresh_tab_list();
         self.refresh_active_tab_info(AddressText::Replace);
-        if self.ivars().split.get().is_some() {
+        if !self.ivars().splits.borrow().all().is_empty() {
             self.layout_content();
         }
         self.present_held_dialogs();

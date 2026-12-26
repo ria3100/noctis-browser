@@ -298,12 +298,7 @@ impl WindowController {
     /// tab, so the left tab's folder is used.
     pub(crate) fn reveal_tab_group(&self, id: TabId) {
         self.reveal_tab_stack(id);
-        let split = self
-            .ivars()
-            .split
-            .get()
-            .filter(|(left, right)| id == *left || id == *right);
-        let lead = split.map_or(id, |(left, _)| left);
+        let lead = self.split_lead(id);
         let folder = self
             .ivars()
             .tabs

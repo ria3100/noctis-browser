@@ -298,12 +298,12 @@ impl WindowController {
         {
             return true;
         }
-        // Moving a paired tab outside the pair ends Split View, keeping only the active tab.
+        // Moving a paired tab outside its pair ends that pair.
         let leaves_split = self.split_partner_of(id).is_some() && *target != DropTarget::Row(from);
         if leaves_split {
-            self.unsplit();
+            self.unsplit(id);
         }
-        let split = self.ivars().split.get();
+        let splits = self.split_sides();
         let (section, placement) = {
             let tabs = self.ivars().tabs.borrow();
             let Some(dragged) = tabs.get(from) else {
@@ -315,9 +315,10 @@ impl WindowController {
             }
             // Section a row is shown in; the right tab of a Split View is shown with the left tab.
             let shown_section = |tab: &super::Tab| {
-                let lead = split
-                    .filter(|(_, right)| *right == tab.id)
-                    .and_then(|(left, _)| tabs.find(left))
+                let lead = splits
+                    .iter()
+                    .find(|(_, right)| *right == tab.id)
+                    .and_then(|(left, _)| tabs.find(*left))
                     .unwrap_or(tab);
                 match &lead.folder {
                     Some(folder) if !lead.pinned => Section::Folder(folder.clone()),
@@ -373,14 +374,7 @@ impl WindowController {
     /// Swaps left and right when a Split View tab is dropped on its partner's row. Positions and
     /// folders are swapped too, so the pair stays in place. Returns true if swapped.
     fn swap_split_by_drag(&self, id: TabId, from: usize, to: usize) -> bool {
-        let Some((left, right)) = self.ivars().split.get() else {
-            return false;
-        };
-        let partner = if id == left {
-            right
-        } else if id == right {
-            left
-        } else {
+        let Some(partner) = self.split_partner_of(id) else {
             return false;
         };
         {
@@ -396,7 +390,7 @@ impl WindowController {
                 rows.swap(from, to);
             }
         }
-        self.ivars().split.set(Some((right, left)));
+        self.ivars().splits.borrow_mut().swap(id);
         self.layout_content();
         // The terminal and agent columns follow the left tab, which has changed.
         self.sync_tab_panels();
@@ -473,10 +467,15 @@ impl WindowController {
         } else {
             (drag.id, previous)
         };
-        self.ivars().split.set(Some(pair));
-        self.activate_tab(drag.id);
-        self.refresh_tab_list();
+        self.pair_dropped_tab(pair, drag.id);
         true
+    }
+
+    /// Pairs the dragged tab `dragged` as `(left, right)` and shows the pair.
+    fn pair_dropped_tab(&self, (left, right): (TabId, TabId), dragged: TabId) {
+        self.ivars().splits.borrow_mut().join(left, right);
+        self.activate_tab(dragged);
+        self.refresh_tab_list();
     }
 
     /// A drag of tab `id` began in the Swift list; on a page edge it pairs with `previous`, the
@@ -583,9 +582,7 @@ impl WindowController {
         if !(outside.is_some() && self.split_at_page_edge(&mut drag))
             && let Some(target) = merge.filter(|target| self.can_pair(*target, id))
         {
-            self.ivars().split.set(Some((target, id)));
-            self.activate_tab(id);
-            self.refresh_tab_list();
+            self.pair_dropped_tab((target, id), id);
         }
         if let Some((_, highlight)) = drag.edge.take() {
             highlight.removeFromSuperview();
@@ -603,9 +600,7 @@ impl WindowController {
         // Dropped on a row's middle: Split View with that tab left, the dragged tab right.
         if let Some(target) = drag.merge {
             self.mark_merge_target(Some(target), false);
-            self.ivars().split.set(Some((target, drag.id)));
-            self.activate_tab(drag.id);
-            self.refresh_tab_list();
+            self.pair_dropped_tab((target, drag.id), drag.id);
             if let Some(tab_list) = self.ivars().tab_list.get() {
                 tab_list.layoutSubtreeIfNeeded();
             }

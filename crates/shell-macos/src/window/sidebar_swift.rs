@@ -282,11 +282,7 @@ impl WindowController {
                 Row::Tab { id, hidden } => Some(SidebarRow::Tab {
                     id: tab_key(*id),
                     hidden: *hidden,
-                    split: match structure.split {
-                        Some((left, _)) if left == *id => 1,
-                        Some((_, right)) if right == *id => 2,
-                        _ => 0,
-                    },
+                    split: structure.split_side(*id),
                 }),
                 Row::NewTab { space: id, hidden } => Some(SidebarRow::NewTab {
                     space: id.as_str().to_owned(),

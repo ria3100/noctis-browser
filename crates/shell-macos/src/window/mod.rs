@@ -452,14 +452,12 @@ pub(crate) struct Ivars {
     downloads_ring_swift: OnceCell<crate::swift_ui::SwiftView>,
     downloads_panel: RefCell<Option<downloads_button::Panel>>,
     /// The (left, right) tabs in Split View.
-    split: Cell<Option<(TabId, TabId)>>,
+    splits: RefCell<noctis_core::split_pairs::Pairs<TabId>>,
     /// Background and border drawn behind the two Split View rows in the sidebar.
-    split_group: OnceCell<Retained<NSBox>>,
-    /// Recreated when the pair changes.
+    split_groups: RefCell<Vec<Retained<NSBox>>>,
+    /// Recreated when the pairs change.
     split_group_constraints: RefCell<Vec<Retained<NSLayoutConstraint>>>,
     split_divider: OnceCell<Retained<NSView>>,
-    /// Fraction of the width taken by the left pane (0-1).
-    split_ratio: Cell<f64>,
     split_drag: Cell<split::SplitDrag>,
     peek: RefCell<Option<peek::Peek>>,
     /// The link the context menu was last opened on.
@@ -1834,8 +1832,16 @@ define_class!(
         }
 
         #[unsafe(method(unsplitTabs:))]
-        fn unsplit_tabs(&self, _sender: Option<&AnyObject>) {
-            self.unsplit();
+        fn unsplit_tabs(&self, sender: Option<&AnyObject>) {
+            // A tab's menu names the tab; the View menu means the active one.
+            let tab = sender
+                .and_then(|s| s.downcast_ref::<NSMenuItem>())
+                .and_then(|item| TabId::from_tag(item.tag()))
+                .filter(|tab| self.split_partner_of(*tab).is_some())
+                .or_else(|| self.active_tab());
+            if let Some(tab) = tab {
+                self.unsplit(tab);
+            }
         }
 
         #[unsafe(method(toggleSplitView:))]
@@ -2966,7 +2972,6 @@ impl WindowController {
         let this = Self::alloc(mtm).set_ivars(Ivars {
             kind,
             tabs: RefCell::new(tab_list::TabList::new(kind)),
-            split_ratio: Cell::new(split::DEFAULT_SPLIT_RATIO),
             ..Ivars::default()
         });
         // SAFETY: Calls NSObject's init exactly once, right after setting the ivars.
@@ -3206,9 +3211,7 @@ impl WindowController {
         let tabs = ivars.tabs.borrow();
         let mut saved = Vec::new();
         let mut selected = Vec::new();
-        // Indexes of the Split View tabs among the saved tabs.
-        let pair = ivars.split.get();
-        let (mut split_left, mut split_right) = (None, None);
+        let mut indices = std::collections::HashMap::new();
         for tab in tabs.iter().filter(|t| !t.hidden) {
             let Some(entry) = snapshot_tab(tab) else {
                 continue;
@@ -3216,17 +3219,23 @@ impl WindowController {
             if tabs.layout().selected_in(&tab.scope) == Some(tab.id) {
                 selected.push(saved.len());
             }
-            if let Some((left, right)) = pair {
-                if tab.id == left {
-                    split_left = Some(saved.len());
-                } else if tab.id == right {
-                    split_right = Some(saved.len());
-                }
-            }
+            indices.insert(tab.id, saved.len());
             saved.push(entry);
         }
-        // Drop the pair if either side isn't saved (empty page).
-        let split = split_left.zip(split_right);
+        // A pair is dropped if either side isn't saved (empty page).
+        let splits = ivars
+            .splits
+            .borrow()
+            .all()
+            .iter()
+            .filter_map(|pair| {
+                Some(noctis_core::split_pairs::Pair {
+                    left: *indices.get(&pair.left)?,
+                    right: *indices.get(&pair.right)?,
+                    ratio: pair.ratio,
+                })
+            })
+            .collect();
         let collapsed = ivars.tabs.borrow().collapsed();
         let frame = ivars
             .window
@@ -3242,8 +3251,7 @@ impl WindowController {
             sidebar_hidden: Some(ivars.sidebar_hidden.get()),
             chat_width: Some(ivars.chat_width.get()),
             terminal_height: Some(ivars.terminal_height.get()),
-            split,
-            split_ratio: split.map(|_| self.split_ratio()),
+            splits,
             terminals: self.saved_terminals(),
             open_terminals: self.open_terminal_spaces(),
         })
