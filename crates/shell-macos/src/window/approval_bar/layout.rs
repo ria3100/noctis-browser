@@ -12,12 +12,12 @@ pub(super) const HEIGHT: f64 = 40.0;
 /// Lines of text the bar shows before it sends the confirmation to the agent column.
 pub(super) const MAX_LINES: usize = 3;
 /// Lines of text of a stacked bar, which is narrow and can grow downward.
-pub(super) const STACKED_MAX_LINES: usize = 8;
+pub(super) const STACKED_MAX_LINES: usize = 10;
 /// Text width below which one row is too narrow, and the Swift bar stacks.
 const STACK_TEXT_WIDTH: f64 = 240.0;
 /// The stacked bar is no narrower than this, and reaches past a narrower page: in less, its
 /// text and buttons cannot be read.
-pub(super) const STACKED_MIN_WIDTH: f64 = 200.0;
+pub(super) const STACKED_MIN_WIDTH: f64 = 160.0;
 /// A stacked bar's space at the sides and bottom, and between its rows and buttons.
 const STACK_INSET: f64 = spacing::STANDARD;
 /// Height of a button in a stacked bar (`Sizing.control`), and of each further line of a wrapped

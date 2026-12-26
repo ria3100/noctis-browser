@@ -175,8 +175,8 @@ A child window that never becomes key, so the focus stays in the field. ↑↓ s
 
 - **Find bar**: 392pt at the top right, narrower with the page. A narrow bar leaves out Match Case and then the count, never Previous, Next and Close.
 - **Link URL**: a capsule at the bottom left while the pointer is over a link, at most 60% of the page wide.
-- **Agent confirmation bar**: at the top center while the active tab has a confirmation waiting, up to 640pt wide; buttons go
-  below the text where it is narrow. When the whole text does not fit, Allow becomes Read in Agent Column. No button is
+- **Agent confirmation bar**: at the top center while the active tab has a confirmation waiting, up to 640pt wide and inside the page; buttons go
+  below the text where it is narrow, and then one below the other. When the whole text does not fit, Allow becomes Read in Agent Column. No button is
   the default, and the buttons take no input for 0.6 s after the question changes. It goes away when answered in either place or timed out.
 - **Command palette** (⌘K): a panel near the top of the window. `:` `>` `@` `#` `/` limit the results to commands, a terminal
   command, tabs, bookmarks or history. A hint at the bottom lists the modifiers while results open pages.
