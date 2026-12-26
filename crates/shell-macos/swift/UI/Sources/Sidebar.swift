@@ -16,6 +16,8 @@ extension RustBridge {
 enum SidebarLayout {
     static let tabRowHeight: CGFloat = 32
     static let headerHeight: CGFloat = 28
+    /// Seconds between scrolls while a drag rests past the top or bottom of the list.
+    static let edgeScrollPeriod: TimeInterval = 0.05
     static let newTabRowHeight: CGFloat = 24
     /// Seconds after a header's click within which the list's update animates.
     static let clickAnimationWindow: TimeInterval = 0.5
@@ -1483,6 +1485,9 @@ final class SidebarHostingView: NSHostingView<SidebarList>, SnapshotReceiver {
     private var press: (key: SidebarKey, point: CGPoint, previous: UInt64?)?
     private var escapeMonitor: Any?
     private var draggedOutside = false
+    /// The last drag event, replayed while the pointer rests past the list's edge.
+    private var lastDrag: NSEvent?
+    private var edgeScroll: Timer?
     private var windowObservers: [NSObjectProtocol] = []
 
     init(viewID: UInt64, model: SidebarModel) {
@@ -1570,6 +1575,7 @@ final class SidebarHostingView: NSHostingView<SidebarList>, SnapshotReceiver {
         press = nil
         draggedOutside = false
         stopWatchingEscape()
+        stopEdgeScroll()
         model.cancelDrags()
     }
 
@@ -1632,8 +1638,11 @@ final class SidebarHostingView: NSHostingView<SidebarList>, SnapshotReceiver {
             guard abs(point.y - press.point.y) >= SidebarLayout.dragThreshold else { return }
             model.beginDrag(id, pressedAt: press.point, previous: press.previous)
         }
-        // Scrolls when the pointer nears the edge of the part of the list that shows.
-        autoscroll(with: event)
+        followEdge(event)
+        continueTabDrag(with: event)
+    }
+
+    private func continueTabDrag(with event: NSEvent) {
         let local = convert(event.locationInWindow, from: nil)
         if local.x < 0 || local.x > bounds.width {
             draggedOutside = true
@@ -1651,6 +1660,7 @@ final class SidebarHostingView: NSHostingView<SidebarList>, SnapshotReceiver {
         super.mouseUp(with: event)
         press = nil
         draggedOutside = false
+        stopEdgeScroll()
         if model.draggingHeader {
             model.endHeaderDrag(cancelling: farFromList(event))
             stopWatchingEscape()
@@ -1668,8 +1678,57 @@ final class SidebarHostingView: NSHostingView<SidebarList>, SnapshotReceiver {
             model.beginHeaderDrag(space, pressedAt: start)
             watchEscape()
         }
-        autoscroll(with: event)
+        followEdge(event)
+        continueHeaderDrag(with: event)
+    }
+
+    private func continueHeaderDrag(with event: NSEvent) {
         model.continueHeaderDrag(at: listPoint(convert(event.locationInWindow, from: nil)), cancelling: farFromList(event))
+    }
+
+    /// Scrolls toward the pointer past the top or bottom of the part of the list that shows, now
+    /// and on a timer for as long as it rests there, so the drag goes on without moving.
+    private func followEdge(_ event: NSEvent) {
+        lastDrag = event
+        scrollTowardPointer(event)
+        guard edgeScroll == nil else { return }
+        let timer = Timer(timeInterval: SidebarLayout.edgeScrollPeriod, repeats: true) { [weak self] _ in
+            MainActor.assumeIsolated { self?.scrollAtEdge() }
+        }
+        RunLoop.main.add(timer, forMode: .common)
+        edgeScroll = timer
+    }
+
+    private func scrollAtEdge() {
+        guard let event = lastDrag, model.dragging || model.draggingHeader else {
+            stopEdgeScroll()
+            return
+        }
+        guard scrollTowardPointer(event) else { return }
+        if model.draggingHeader {
+            continueHeaderDrag(with: event)
+        } else {
+            continueTabDrag(with: event)
+        }
+    }
+
+    private func stopEdgeScroll() {
+        edgeScroll?.invalidate()
+        edgeScroll = nil
+        lastDrag = nil
+    }
+
+    /// Scrolls by as far as `event` is past the top or bottom of the part of the list that shows;
+    /// true if the list moved.
+    @discardableResult
+    private func scrollTowardPointer(_ event: NSEvent) -> Bool {
+        let point = convert(event.locationInWindow, from: nil)
+        let visible = visibleRect
+        let past = point.y < visible.minY ? point.y - visible.minY : max(point.y - visible.maxY, 0)
+        let y = min(max(visible.minY + past, 0), max(bounds.height - visible.height, 0))
+        guard y != visible.minY else { return false }
+        scroll(CGPoint(x: visible.minX, y: y))
+        return true
     }
 
     /// Whether `event` is farther than the cancel distance outside the list's scroll view.
@@ -1689,6 +1748,7 @@ final class SidebarHostingView: NSHostingView<SidebarList>, SnapshotReceiver {
             self.model.cancelHeaderDrag()
             self.press = nil
             self.stopWatchingEscape()
+            self.stopEdgeScroll()
             return nil
         }
     }
