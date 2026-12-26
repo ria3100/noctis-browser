@@ -628,9 +628,22 @@ impl WindowController {
         self.refresh_new_tab_page();
         save_all_sessions();
 
-        if self.shown_tab_count() == 0
-            && let Some(window) = self.ivars().window.get()
-        {
+        self.close_if_no_tabs();
+    }
+
+    /// Closes the window if no tab is listed. AppKit refuses while a sheet is on it, so it is
+    /// then closed once the last sheet ends.
+    pub(crate) fn close_if_no_tabs(&self) {
+        self.ivars().close_after_sheet.set(false);
+        if self.shown_tab_count() > 0 {
+            return;
+        }
+        let Some(window) = self.ivars().window.get() else {
+            return;
+        };
+        if window.attachedSheet().is_some() {
+            self.ivars().close_after_sheet.set(true);
+        } else {
             window.performClose(None);
         }
     }

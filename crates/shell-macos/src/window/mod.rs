@@ -438,6 +438,8 @@ pub(crate) struct Ivars {
     http_allowed: RefCell<Vec<String>>,
     /// Sheets currently shown (e.g. page dialogs), retained until closed.
     pub(crate) sheets: RefCell<Vec<std::rc::Rc<crate::sheet::Shown>>>,
+    /// The last tab closed while a sheet kept the window from closing.
+    close_after_sheet: Cell<bool>,
     terminal_panel: OnceCell<Retained<NSView>>,
     /// Terminal currently in the bottom panel.
     terminal_view: RefCell<Option<Retained<terminal::TerminalView>>>,
@@ -608,6 +610,20 @@ define_class!(
         #[unsafe(method(windowShouldClose:))]
         fn window_should_close(&self, _sender: &NSWindow) -> bool {
             self.private_downloads_may_close() && self.window_may_close()
+        }
+
+        #[unsafe(method(windowDidEndSheet:))]
+        fn window_did_end_sheet(&self, _notification: &NSNotification) {
+            if !self.ivars().close_after_sheet.get() {
+                return;
+            }
+            // A sheet queued behind this one is attached by the next turn.
+            let this = objc2::rc::Weak::from_retained(&self.retain());
+            crate::cocoa::after(0.0, move || {
+                if let Some(this) = this.load() {
+                    this.close_if_no_tabs();
+                }
+            });
         }
 
         #[unsafe(method(windowWillClose:))]
