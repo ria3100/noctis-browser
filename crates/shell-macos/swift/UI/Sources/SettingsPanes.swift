@@ -986,13 +986,15 @@ private struct ConnectSpaceControl: View {
         let targets = model.snapshot.agent.connectTargets
         let selected = targets.firstIndex { $0.key == model.connectTarget }
             ?? min(Int(model.snapshot.agent.connectTarget), max(targets.count - 1, 0))
-        VStack(alignment: .trailing, spacing: Spacing.standard) {
+        // Both rows as wide as the control, so their edges line up beside the name and below it.
+        VStack(alignment: .leading, spacing: Spacing.standard) {
             Picker(L10n.agentClientsConnectSpace, selection: Binding { selected } set: { model.connectTarget = targets[$0].key }) {
                 ForEach(targets.indices, id: \.self) { index in
                     Text(menuTitle(title(targets[index]))).tag(index)
                 }
             }
-            .frame(maxWidth: Sizing.formField)
+            .buttonSizing(.flexible)
+            .frame(idealWidth: Sizing.formField, maxWidth: .infinity)
             .help(targets.indices.contains(selected) ? title(targets[selected]) : "")
             if targets.indices.contains(selected) {
                 let line = targets[selected].line
@@ -1002,6 +1004,7 @@ private struct ConnectSpaceControl: View {
                         .codeText()
                         .foregroundStyle(ColorRole.text)
                         .textSelection(.enabled)
+                        .frame(maxWidth: .infinity, alignment: .leading)
                     Button(L10n.agentClientsCopy) {
                         NSPasteboard.general.clearContents()
                         NSPasteboard.general.setString(line, forType: .string)
