@@ -116,6 +116,9 @@ window-sleep-tab = Mettre l’onglet en veille
 window-agent-approval-title = Confirmation de l’agent
 window-agent-approval-site = { $agent } souhaite « { $action } » sur { $site }
 window-agent-approval-risk = { $agent } souhaite effectuer ceci : { $reason }
+window-agent-approval-risk-site =
+    { $agent } sur { $site }
+    Motif : { $reason }
 window-find-case-sensitive = Respecter la casse
 window-find-not-found = Introuvable
 window-copied-page-url = URL de la page copiée

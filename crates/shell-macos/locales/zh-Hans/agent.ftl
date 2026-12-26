@@ -53,6 +53,7 @@ agent-notice-denied = Noctis 已拒绝 { $tool }（不允许浏览器之外的�
 agent-notice-interrupted = 由于你使用了智能体正在操作的标签页，智能体已停止。发送消息以继续。
 
 agent-approval-once = { $agent } 想要执行以下操作。请确认后再允许。
+agent-approval-reason-label = 原因
 agent-approval-site = { $agent } 想要在此网站上执行“{ $action }”
 # Subject of the confirmations above when the agent's name is unknown.
 agent-name-unknown = 智能体

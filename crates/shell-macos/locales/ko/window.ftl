@@ -116,6 +116,9 @@ window-sleep-tab = 탭 잠자기
 window-agent-approval-title = 에이전트 확인
 window-agent-approval-site = { $agent }이(가) { $site }에서 ‘{ $action }’을(를) 하려고 합니다
 window-agent-approval-risk = { $agent }이(가) 다음 동작을 하려고 합니다: { $reason }
+window-agent-approval-risk-site =
+    { $agent }: { $site }에서 작업
+    이유: { $reason }
 window-find-case-sensitive = 대소문자 구분
 window-find-not-found = 찾을 수 없음
 window-copied-page-url = 페이지 URL을 복사했습니다

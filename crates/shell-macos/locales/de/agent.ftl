@@ -56,6 +56,7 @@ agent-notice-denied = Noctis hat { $tool } abgelehnt (Aktionen außerhalb des Br
 agent-notice-interrupted = Der Agent wurde gestoppt, weil du einen Tab benutzt hast, den er gerade bedient hat. Sende eine Nachricht, um fortzufahren.
 
 agent-approval-once = { $agent } möchte Folgendes tun. Prüfe es, bevor du es erlaubst.
+agent-approval-reason-label = Grund
 agent-approval-site = { $agent } möchte auf dieser Website „{ $action }“ verwenden
 # Subject of the confirmations above when the agent's name is unknown.
 agent-name-unknown = Der Agent

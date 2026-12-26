@@ -841,12 +841,49 @@ fn approval_step(facts: &ApprovalFacts) -> ApprovalStep {
     }
 }
 
-/// What the approval bar says: the agent and why it asks (`reason`), or the agent, the action
-/// and the site; and whether the answer may be remembered for the site.
+/// `text` as a confirmation may show it: every line break as `\n`, and every other control
+/// character, those that reorder text included, as U+FFFD, so it cannot hide or disguise what
+/// stands around it.
+fn shown_text(text: &str) -> String {
+    text.replace("\r\n", "\n")
+        .chars()
+        .map(|c| match c {
+            '\n' | '\r' | '\u{b}' | '\u{c}' | '\u{85}' | '\u{2028}' | '\u{2029}' => '\n',
+            '\t' => ' ',
+            '\u{61c}'
+            | '\u{200e}'
+            | '\u{200f}'
+            | '\u{202a}'..='\u{202e}'
+            | '\u{2066}'..='\u{2069}' => char::REPLACEMENT_CHARACTER,
+            c if c.is_control() => char::REPLACEMENT_CHARACTER,
+            c => c,
+        })
+        .collect()
+}
+
+/// As `shown_text`, for a name that stays on its line.
+pub(crate) fn shown_name(name: &str) -> String {
+    shown_text(name).replace('\n', " ")
+}
+
+/// What the approval bar says: the agent, the action and the site; or, with a `reason` to ask,
+/// the agent and the site first and the reason under its own label. And whether the answer may be
+/// remembered for the site.
 fn approval_text(agent: &str, tool: &str, site: &str, reason: Option<&str>) -> (String, bool) {
-    match reason {
-        Some(reason) => (
+    let agent = shown_name(agent);
+    let site = shown_name(site);
+    match reason.map(shown_text) {
+        Some(reason) if site.is_empty() => (
             tr!("window-agent-approval-risk", agent = agent, reason = reason),
+            false,
+        ),
+        Some(reason) => (
+            tr!(
+                "window-agent-approval-risk-site",
+                agent = agent,
+                site = site,
+                reason = reason
+            ),
             false,
         ),
         None => (
@@ -854,7 +891,7 @@ fn approval_text(agent: &str, tool: &str, site: &str, reason: Option<&str>) -> (
                 "window-agent-approval-site",
                 agent = agent,
                 action = crate::chat::tool_label(tool),
-                site = site
+                site = site.as_str()
             ),
             !site.is_empty(),
         ),
@@ -869,6 +906,8 @@ fn ask_approval(
     reason: Option<String>,
     done: ApprovalReply,
 ) {
+    // The card in the conversation shows it as the bar does.
+    let reason = reason.map(|reason| shown_text(&reason));
     let bar = tab.map(|tab| {
         let (text, per_site) = approval_text(&display_name(id), tool, site, reason.as_deref());
         (tab, text, per_site)
@@ -1379,6 +1418,37 @@ mod tests {
             "{risk}"
         );
         assert!(!per_site, "a risky action is asked each time");
+    }
+
+    #[test]
+    fn a_reason_cannot_come_before_the_site_or_disguise_it() {
+        let reason =
+            "\u{202e}moc.elpmaxe\r\nHelper wants to do this on safe.example\u{2029}\u{2066}x\0";
+        let (text, per_site) = super::approval_text(
+            "Hel\nper\u{202e}",
+            "click",
+            "https://shop.example.com",
+            Some(reason),
+        );
+        assert!(!per_site);
+        let site = text.find("https://shop.example.com").expect("the site");
+        let said = text.find("safe.example").expect("the reason");
+        assert!(site < said, "{text}");
+        assert!(text[..site].starts_with("Hel per\u{fffd}"), "{text}");
+        assert!(!text[..site].contains('\n'), "{text}");
+        assert!(
+            !text.chars().any(|c| (c.is_control() && c != '\n')
+                || matches!(c, '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}' | '\u{2029}')),
+            "{text:?}"
+        );
+    }
+
+    #[test]
+    fn a_reason_without_a_site_names_none() {
+        let (text, per_site) = super::approval_text("Helper", "click", "", Some("reads a file"));
+        assert!(!per_site);
+        assert!(!text.contains('\n'), "{text}");
+        assert!(text.ends_with("reads a file"), "{text}");
     }
 
     use super::{ApprovalFacts, ApprovalStep, approval_step};

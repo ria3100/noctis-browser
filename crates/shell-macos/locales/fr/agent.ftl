@@ -56,6 +56,7 @@ agent-notice-denied = Noctis a refusé { $tool } (les actions en dehors du navig
 agent-notice-interrupted = L’agent a été arrêté, car vous avez utilisé un onglet qu’il pilotait. Envoyez un message pour continuer.
 
 agent-approval-once = { $agent } souhaite effectuer l’action suivante. Vérifiez-la avant de l’autoriser.
+agent-approval-reason-label = Motif
 agent-approval-site = { $agent } souhaite utiliser « { $action } » sur ce site
 # Subject of the confirmations above when the agent's name is unknown.
 agent-name-unknown = L’agent

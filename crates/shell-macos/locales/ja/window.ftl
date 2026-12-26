@@ -112,6 +112,9 @@ window-sleep-tab = タブをスリープ
 window-agent-approval-title = エージェントの確認
 window-agent-approval-site = { $agent } が { $site } で「{ $action }」をしようとしています
 window-agent-approval-risk = { $agent } が次の操作をしようとしています: { $reason }
+window-agent-approval-risk-site =
+    { $agent } が { $site } で操作
+    理由: { $reason }
 window-find-case-sensitive = 大文字と小文字を区別
 window-find-not-found = 見つかりません
 window-copied-page-url = ページの URL をコピーしました

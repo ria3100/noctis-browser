@@ -56,6 +56,7 @@ agent-notice-denied = Noctis ha rechazado { $tool } (no se permiten acciones fue
 agent-notice-interrupted = Se ha detenido el agente porque has usado una pestaña que estaba manejando. Envía un mensaje para continuar.
 
 agent-approval-once = { $agent } quiere hacer lo siguiente. Revísalo antes de permitirlo.
+agent-approval-reason-label = Motivo
 agent-approval-site = { $agent } quiere usar “{ $action }” en este sitio
 # Subject of the confirmations above when the agent's name is unknown.
 agent-name-unknown = El agente

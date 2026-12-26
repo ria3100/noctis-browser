@@ -50,7 +50,8 @@
   #prompts a.settings svg { width: 15px; height: 15px; }
   .user .tabs { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 6px; white-space: normal; }
   .user .tabs span { font-size: 11px; color: var(--secondary); border: 1px solid var(--line); border-radius: 5px; padding: 1px 6px; }
-  .approval .reason { margin-top: 4px; white-space: pre-wrap; overflow-wrap: anywhere; max-height: 16em; overflow-y: auto; }
+  .approval .reason-label { color: var(--secondary); font-size: 12px; margin-top: 4px; }
+  .approval .reason { white-space: pre-wrap; overflow-wrap: anywhere; max-height: 16em; overflow-y: auto; }
   /* Text that does not fit is set apart, with a scroll bar that stays visible, so the rest is not missed. */
   .approval .reason.overflows { overflow-y: scroll; margin-bottom: 4px; padding: 4px 6px; border-radius: 6px; background: var(--bubble); border: 1px solid var(--line); }
   .approval .reason.overflows::-webkit-scrollbar { width: 8px; }
@@ -259,8 +260,11 @@ function update(div, item) {
       div.className = "approval " + item.state;
       const once = item.once === true;
       const site = item.site ? `<div class="site">${escape(item.site)}</div>` : "";
-      const reason = once ? `<div class="reason">${escape(item.reason)}</div>` : "";
-      const head = `<div>${escape(item.prompt || "")}</div>${reason}${site}`;
+      // The site comes first, so the reason's text cannot pose as it.
+      const reason = once
+        ? `<div class="reason-label">${escape(STRINGS.reason)}</div><div class="reason">${escape(item.reason)}</div>`
+        : "";
+      const head = `<div>${escape(item.prompt || "")}</div>${site}${reason}`;
       const id = encodeURIComponent(item.id);
       const allowLabel = escape(once ? STRINGS.allowOnce : STRINGS.allowSite);
       const allowedLabel = escape(once ? STRINGS.allowedOnce : STRINGS.allowedSite);

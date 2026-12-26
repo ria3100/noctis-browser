@@ -53,6 +53,7 @@ agent-notice-denied = Noctis が { $tool } を拒否しました（ブラウザ�
 agent-notice-interrupted = 操作中のタブを触ったため、エージェントを止めました。続けるときはメッセージを送ってください。
 
 agent-approval-once = { $agent } が次の操作をしようとしています。確かめてから許可してください。
+agent-approval-reason-label = 理由
 agent-approval-site = { $agent } が次のサイトで「{ $action }」をしようとしています
 # Subject of the confirmations above when the agent's name is unknown.
 agent-name-unknown = エージェント

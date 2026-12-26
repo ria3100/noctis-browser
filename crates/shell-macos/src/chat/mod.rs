@@ -1620,6 +1620,7 @@ pub(crate) fn tool_label(tool: &str) -> String {
 /// prompt, and the wording of notices recorded as events.
 /// `agent` is the agent's name for confirmations.
 fn add_display_text(item: &mut Value, agent: &str) {
+    let agent = agent::shown_name(agent);
     let tool = item["tool"].as_str().map(tool_label);
     match item["kind"].as_str() {
         Some("tool") => item["label"] = json!(tool),
@@ -1670,6 +1671,7 @@ fn chat_html() -> String {
     let strings = json!({
         "typing": tr!("agent-chat-typing"),
         "promptSettings": tr!("agent-chat-prompt-settings"),
+        "reason": tr!("agent-approval-reason-label"),
         "allowOnce": tr!("agent-approval-allow-once"),
         "allowSite": tr!("agent-approval-allow-site"),
         "allowedOnce": tr!("agent-approval-allowed-once"),

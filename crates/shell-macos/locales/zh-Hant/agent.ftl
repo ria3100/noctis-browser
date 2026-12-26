@@ -53,6 +53,7 @@ agent-notice-denied = Noctis 已拒絕 { $tool }（不允許瀏覽器以外的�
 agent-notice-interrupted = 由於你使用了代理程式正在操作的標籤頁，代理程式已停止。傳送訊息即可繼續。
 
 agent-approval-once = { $agent } 想要執行以下操作。請在允許前確認內容。
+agent-approval-reason-label = 原因
 agent-approval-site = { $agent } 想要在此網站上使用「{ $action }」
 # Subject of the confirmations above when the agent's name is unknown.
 agent-name-unknown = 代理程式
