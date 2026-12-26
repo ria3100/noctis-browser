@@ -1295,7 +1295,8 @@ contract! {
     /// `profile` is the profile it belongs to, among whose spaces a collapsible header can be
     /// dragged.
     /// A group's `icon` is its first tab's favicon key. A tab's `split` is 1 for the left tab of
-    /// the Split View pair, 2 for the right one, else 0. A New Tab row's `space` is empty for a
+    /// a Split View pair, 2 for the right one, else 0; `folder` is the folder it is listed in, or
+    /// empty. A New Tab row's `space` is empty for a
     /// private window's top row.
     enum SidebarRow {
         Space {
@@ -1321,7 +1322,7 @@ contract! {
             collapsed: bool,
             hidden: bool,
         },
-        Tab { id: u64, hidden: bool, split: u32 },
+        Tab { id: u64, hidden: bool, split: u32, folder: String },
         NewTab { space: String, name: String, hidden: bool },
     }
 
@@ -1351,6 +1352,8 @@ contract! {
         SlideEnd,
         /// Scrolls `space`'s header into view.
         RevealSpace { space: String },
+        /// Scrolls the folder's header into view and turns its name into a field.
+        EditFolderName { space: String, folder: String },
     }
 
     enum SidebarDot {
@@ -1388,15 +1391,28 @@ contract! {
         /// The dragged tab is outside the list, at `x`, `y` in the window (bottom-left origin):
         /// over a page edge it can form a Split View with the tab shown before the drag.
         DragTabOutside { id: u64, x: f64, y: f64 },
-        /// The drag ended: `merge` (0 for none) is the row it was dropped onto the middle of;
-        /// `outside` says it ended outside the list, at `x`, `y` in the window.
-        DropTab { id: u64, merge: u64, outside: bool, x: f64, y: f64 },
+        DropTab { id: u64, onto: TabDrop },
         /// Moves `space` to `position` among its profile's spaces, if they are still `order`.
         MoveSpace { space: String, position: u32, order: Vec<String> },
         /// A drag of tab `id` began; `previous` (0 for none) is the tab shown when it was pressed.
         BeginTabDrag { id: u64, previous: u64 },
         /// The drag of tab `id` ended without a drop: the tab or the list went away.
         CancelTabDrag { id: u64 },
+        /// The user gave the drag up: the tabs go back to how they were when it began.
+        RevertTabDrag { id: u64 },
+        RenameFolder { space: String, folder: String, name: String },
+    }
+
+    /// Where a tab drag ended.
+    enum TabDrop {
+        /// Where the drag has already moved it.
+        InPlace,
+        /// On tab `tab`'s Split View button.
+        SplitView { tab: u64 },
+        /// Resting on tab `tab`'s row: into its folder, or a new one with it.
+        Folder { tab: u64 },
+        /// Outside the list, at `x`, `y` in the window (bottom-left origin).
+        Outside { x: f64, y: f64 },
     }
 
     /// Where a dragged tab moves: before or after another tab's row (whichever side it came from),

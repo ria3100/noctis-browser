@@ -10,6 +10,7 @@ sidebar-collapse = Contraer
 
 sidebar-folder = Carpeta
 sidebar-folder-default-name = Carpeta nueva
+sidebar-folder-create = Crear carpeta
 sidebar-folder-new = Nueva carpeta…
 sidebar-folder-new-title = Nueva carpeta
 sidebar-folder-rename = Renombrar…

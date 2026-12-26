@@ -298,6 +298,41 @@ impl<Id: Copy + Eq> Layout<Id> {
         true
     }
 
+    /// The shown tabs of `id`'s space with their sections, for `rearrange`.
+    pub fn arrangement(&self, id: Id) -> Vec<(Id, Section)> {
+        self.spaces
+            .iter()
+            .find(|s| s.contains(id))
+            .map(|s| s.shown.iter())
+            .into_iter()
+            .flatten()
+            .map(|entry| (entry.id, entry.section.clone()))
+            .collect()
+    }
+
+    /// Puts the tabs of `arrangement` that are still shown in its space back in its order and
+    /// sections. Tabs it does not name follow them.
+    pub fn rearrange(&mut self, arrangement: &[(Id, Section)]) -> bool {
+        let Some(space) = arrangement
+            .iter()
+            .find_map(|(id, _)| self.spaces.iter().position(|s| s.position(*id).is_some()))
+            .map(|index| &mut self.spaces[index])
+        else {
+            return false;
+        };
+        let place = |id: Id| arrangement.iter().position(|(other, _)| *other == id);
+        for entry in &mut space.shown {
+            if let Some(index) = place(entry.id) {
+                entry.section = arrangement[index].1.clone();
+            }
+        }
+        space
+            .shown
+            .sort_by_key(|entry| place(entry.id).unwrap_or(usize::MAX));
+        space.regroup();
+        true
+    }
+
     /// Swaps two shown tabs of the same space; each takes the other's place and section.
     pub fn swap(&mut self, a: Id, b: Id) -> bool {
         let Some(space) = self.space_of_mut(a) else {
@@ -591,6 +626,25 @@ mod tests {
         add(&mut l, "a", 4, Section::Loose);
         l.set_folders(&space("a"), vec!["f".into()]);
         assert_eq!(l.order(), vec![1, 3, 2, 4]);
+    }
+
+    #[test]
+    fn an_arrangement_can_be_put_back() {
+        let mut l = layout();
+        add(&mut l, "a", 1, folder("f"));
+        for id in 2..=4 {
+            add(&mut l, "a", id, Section::Loose);
+        }
+        add(&mut l, "b", 9, Section::Loose);
+        let before = l.arrangement(3);
+        l.move_tab(3, folder("f"), Placement::Start);
+        l.swap(2, 4);
+        l.remove(4);
+        add(&mut l, "a", 5, Section::Loose);
+        assert!(l.rearrange(&before));
+        assert_eq!(l.order(), vec![1, 2, 3, 5, 9]);
+        assert_eq!(l.section_of(3), Some(&Section::Loose));
+        assert!(!l.rearrange(&[(42, Section::Loose)]));
     }
 
     #[test]

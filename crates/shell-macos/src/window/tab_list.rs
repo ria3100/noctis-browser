@@ -131,6 +131,11 @@ impl TabList {
         self.edit(|layout| layout.swap(a, b))
     }
 
+    /// Puts back an order taken with `Layout::arrangement`.
+    pub(crate) fn rearrange(&mut self, arrangement: &[(TabId, Section)]) -> bool {
+        self.edit(|layout| layout.rearrange(arrangement))
+    }
+
     pub(crate) fn remove_folder(&mut self, space: &SpaceId, folder: &str) {
         self.edit(|layout| {
             layout.remove_folder(&Scope::Space(space.clone()), folder);

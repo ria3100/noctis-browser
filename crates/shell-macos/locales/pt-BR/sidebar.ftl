@@ -10,6 +10,7 @@ sidebar-collapse = Recolher
 
 sidebar-folder = Pasta
 sidebar-folder-default-name = Nova Pasta
+sidebar-folder-create = Criar Pasta
 sidebar-folder-new = Nova Pasta…
 sidebar-folder-new-title = Nova Pasta
 sidebar-folder-rename = Renomear…

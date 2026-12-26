@@ -10,6 +10,7 @@ sidebar-collapse = Comprimi
 
 sidebar-folder = Cartella
 sidebar-folder-default-name = Nuova cartella
+sidebar-folder-create = Crea cartella
 sidebar-folder-new = Nuova cartella…
 sidebar-folder-new-title = Nuova cartella
 sidebar-folder-rename = Rinomina…

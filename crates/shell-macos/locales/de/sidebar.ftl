@@ -10,6 +10,7 @@ sidebar-collapse = Zuklappen
 
 sidebar-folder = Ordner
 sidebar-folder-default-name = Neuer Ordner
+sidebar-folder-create = Ordner erstellen
 sidebar-folder-new = Neuer Ordner …
 sidebar-folder-new-title = Neuer Ordner
 sidebar-folder-rename = Umbenennen …

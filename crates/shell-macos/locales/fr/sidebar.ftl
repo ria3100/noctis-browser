@@ -10,6 +10,7 @@ sidebar-collapse = Réduire
 
 sidebar-folder = Dossier
 sidebar-folder-default-name = Nouveau dossier
+sidebar-folder-create = Créer un dossier
 sidebar-folder-new = Nouveau dossier…
 sidebar-folder-new-title = Nouveau dossier
 sidebar-folder-rename = Renommer…

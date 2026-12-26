@@ -10,6 +10,7 @@ sidebar-collapse = 접기
 
 sidebar-folder = 폴더
 sidebar-folder-default-name = 새로운 폴더
+sidebar-folder-create = 폴더 생성
 sidebar-folder-new = 새로운 폴더…
 sidebar-folder-new-title = 새로운 폴더
 sidebar-folder-rename = 이름 변경…

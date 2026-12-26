@@ -10,6 +10,7 @@ sidebar-collapse = 收合
 
 sidebar-folder = 檔案夾
 sidebar-folder-default-name = 新檔案夾
+sidebar-folder-create = 建立檔案夾
 sidebar-folder-new = 新增檔案夾…
 sidebar-folder-new-title = 新增檔案夾
 sidebar-folder-rename = 重新命名…

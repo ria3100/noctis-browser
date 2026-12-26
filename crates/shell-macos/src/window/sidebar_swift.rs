@@ -283,6 +283,7 @@ impl WindowController {
                     id: tab_key(*id),
                     hidden: *hidden,
                     split: structure.split_side(*id),
+                    folder: self.listed_folder(*id).unwrap_or_default(),
                 }),
                 Row::NewTab { space: id, hidden } => Some(SidebarRow::NewTab {
                     space: id.as_str().to_owned(),
@@ -364,18 +365,17 @@ impl WindowController {
                     self.drag_swift_tab_outside(id, NSPoint::new(x, y));
                 }
             }
-            SidebarAction::DropTab {
-                id,
-                merge,
-                outside,
-                x,
-                y,
-            } => {
+            SidebarAction::DropTab { id, onto } => {
                 if let Some(id) = tab(id) {
-                    let merge = tab(merge).filter(|_| merge != 0);
-                    self.drop_swift_tab(id, merge, outside.then(|| NSPoint::new(x, y)));
+                    self.drop_swift_tab(id, &onto);
                 }
             }
+            SidebarAction::RevertTabDrag { id } => self.revert_swift_tab_drag(id),
+            SidebarAction::RenameFolder {
+                space,
+                folder,
+                name,
+            } => tab_groups::rename_folder(&SpaceId::new(space), &folder, &name),
             SidebarAction::MoveSpace {
                 space,
                 position,
@@ -490,7 +490,7 @@ pub(super) fn tab_key(id: TabId) -> u64 {
     u64::try_from(id.tag()).unwrap_or(0)
 }
 
-fn tab_of_key(key: u64) -> Option<TabId> {
+pub(super) fn tab_of_key(key: u64) -> Option<TabId> {
     TabId::from_tag(isize::try_from(key).ok()?)
 }
 

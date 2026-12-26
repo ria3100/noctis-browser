@@ -10,6 +10,7 @@ sidebar-collapse = 折叠
 
 sidebar-folder = 文件夹
 sidebar-folder-default-name = 新建文件夹
+sidebar-folder-create = 创建文件夹
 sidebar-folder-new = 新建文件夹…
 sidebar-folder-new-title = 新建文件夹
 sidebar-folder-rename = 重新命名…

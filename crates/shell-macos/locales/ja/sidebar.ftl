@@ -10,6 +10,7 @@ sidebar-collapse = たたむ
 
 sidebar-folder = フォルダ
 sidebar-folder-default-name = 新しいフォルダ
+sidebar-folder-create = フォルダを作成
 sidebar-folder-new = 新しいフォルダ…
 sidebar-folder-new-title = 新しいフォルダ
 sidebar-folder-rename = 名前を変更…

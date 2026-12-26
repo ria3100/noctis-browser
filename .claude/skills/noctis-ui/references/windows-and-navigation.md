@@ -176,6 +176,9 @@ check that the address bar does not drop below `ADDRESS_BAR_MIN_WIDTH` (240pt) i
   indented by `FOLDER_INDENT` (16pt) (no indent in compact mode). The folder list is in the space's folder (`spaces/<id>/tab-folders.json`).
   Dragging (`window/tab_drag.rs`) moves to the target closest to the drag image's center (`DropTarget`: a tab row, a folder header, or the list end):
   onto a row puts it in that row's folder, onto a header at the top of that folder, at the end outside any folder (pinned tabs reorder only among pinned tabs).
+  The Swift sidebar (`swift/UI/Sources/Sidebar.swift`) adds a folder drop: resting on a row for `folderDwell` (0.3 s, within `dwellSlop`) shows `DropCue` (outline and caption) and the drop
+  makes a folder or moves into the row's one (`SidebarAction::DropTab`, `folder_dropped_tab` in `tab_groups.rs`). Folder names are edited in the header (`FolderNameField`, started by
+  `SidebarUpdate::EditFolderName`, a double click or Rename…); in compact mode Rename… uses the sheet.
 - Sleep (`window/tab_sleep.rs`): unloaded tabs (`pending`) show their titles at the same intensity as other tabs.
 - Same-site stacks (`window/site_stacks.rs`): tabs outside pinned and folders are grouped by host name when there are 3 or more (once grouped, kept down to 2).
   Collapsing or expanding from a header (space, folder or site stack; `toggle_with_motion` in `window/list_motion.rs`) lays the list out in its new state at once and moves only layers for `motion::SHORT` (`ui::animation_duration`): the rows below slide by the part's height, at most to the bottom of the visible list; images of the part's top (and, when opening, of what showed below the header, which AppKit does not draw where it is now laid out off screen) slide in an overlay clipped below the header; the part's image fades with how much of it shows (`fade_opacity`, `FADE_START`..`FADE_END`, in step with the slide), while the rows below and the header stay opaque; the chevron turns a quarter. A press on the same header mid-way turns the slide back from where it is; any other change to the list (`stop_list_motion_if_rearranged` after `arrange_tab_list`), a drag, a swipe or a resize ends it at once. Only header presses use it.
@@ -218,7 +221,7 @@ check that the address bar does not drop below `ADDRESS_BAR_MIN_WIDTH` (240pt) i
   arranged views sits behind the rows and is constrained to the two rows). No header or indent, and it does not collapse.
   Dragging one row onto the other swaps left and right (`swap_split_by_drag` in `tab_drag.rs`).
   Dragging outside the pair (another row, a folder header, the list end) ends that pair and moves the tab there (`move_dragged_tab`).
-  Dropping onto the middle of another tab row (within `TAB_MERGE_ZONE` of its center) pairs that tab (left) with the dragged tab (right).
+  Dropping onto the middle of another tab row (within `TAB_MERGE_ZONE` of its center) pairs that tab (left) with the dragged tab (right); in the Swift sidebar the Split View button of `DropCue` at the row's trailing edge does this instead.
   While hovering, the row gets an outline in the text color (`mark_merge_target`); other rows only shift once the drag image's center passes their middle. Switching to a paired tab
   inside a collapsed folder expands the folder (`reveal_tab_group`). Split View is ended from the row context menu. The toolbar address bar is split
   left/right inside a container (`AddressHolder` in `split_address.rs`) (treating the pages as 50:50, each placed directly above its page; if they overlap the toolbar's left or right buttons, they shrink while staying centered),
