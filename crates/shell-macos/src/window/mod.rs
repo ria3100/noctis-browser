@@ -32,6 +32,7 @@ mod held_mouse_button;
 mod inline_explain;
 mod inspector_slot;
 mod layout;
+mod min_size;
 mod new_tab_page;
 mod page_language;
 mod page_web_view;
@@ -2496,6 +2497,7 @@ impl WindowController {
 
         // Place the window only after building its content; otherwise it grows by the toolbar height.
         self.place_window(&window, saved_frame.as_deref());
+        min_size::grow(&window);
         window.makeKeyAndOrderFront(None);
 
         // The terminal and chat from the previous session reopen when their space and tab are shown
@@ -2565,6 +2567,7 @@ impl WindowController {
             let content = settings_window::WindowContent::new(self.mtm(), plain.frame());
             window.setContentView(Some(&content));
         }
+        min_size::limit(&window);
         window.setTitle(&NSString::from_str(crate::app::APP_NAME));
         // Unified title bar and toolbar without visible title text (the title is still used by the
         // Window menu and Mission Control). Compact height (~38pt) is the thinnest NSToolbar allows.

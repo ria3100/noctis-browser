@@ -81,6 +81,8 @@ a rounded panel slightly smaller than the window, and one translucent material s
 
 A child window that never becomes key, so the focus stays in the field. ↑↓ select, Return or a click opens. 30pt rows, at most 8.
 
+**Smallest size**: browser windows are at least 500 × 360pt (`window/min_size.rs`): the standard sidebar beside a 252pt page, and a page above the smallest terminal. The limit does not depend on the toolbar's items. Auxiliary windows set their own.
+
 ## 3. Sidebar
 
 **Principle**: the sidebar is for navigation. Separate it from content by material, and make the selected row clearly visible.
