@@ -20,7 +20,7 @@ struct GlassPage: View {
                         .textRole(.body, weight: .semibold)
                         .foregroundStyle(ColorRole.text)
                         .padding(.horizontal, Spacing.large)
-                    HStack(spacing: 0) {
+                    settings.lightAndDark {
                         ForEach([false, true], id: \.self) { dark in
                             AppearanceScope(dark: dark, settings: settings) {
                                 GlassSample()

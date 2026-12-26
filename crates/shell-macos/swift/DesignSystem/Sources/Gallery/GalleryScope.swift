@@ -10,6 +10,24 @@ struct GallerySettings: Equatable, Sendable {
     var increaseContrast = false
     var reduceTransparency = false
     var reduceMotion = false
+    /// On screen, pages wrap what is wider than their column; exported images keep every row whole.
+    var wraps = false
+    /// Light goes above dark where there is no room for them side by side.
+    var stacks = false
+
+    /// The narrowest page that shows light and dark side by side.
+    private static let sideBySideWidth: CGFloat = 1200
+
+    func fitted(to width: CGFloat) -> GallerySettings {
+        var fitted = self
+        fitted.wraps = true
+        fitted.stacks = width < Self.sideBySideWidth
+        return fitted
+    }
+
+    var lightAndDark: AnyLayout {
+        stacks ? AnyLayout(VStackLayout(spacing: 0)) : AnyLayout(HStackLayout(alignment: .top, spacing: 0))
+    }
 
     var suffix: String {
         var parts: [String] = []
@@ -27,7 +45,13 @@ extension View {
             .environment(\._accessibilityReduceMotion, settings.reduceMotion)
             // Parts look as in the key window, even when the gallery is behind other windows.
             .environment(\.controlActiveState, .key)
+            .environment(\.galleryWraps, settings.wraps)
     }
+}
+
+extension EnvironmentValues {
+    /// Set for the gallery on screen; see `GallerySettings.wraps`.
+    @Entry var galleryWraps = false
 }
 
 /// Shows its content in a fixed appearance. The content runs in its own hosting view with that
@@ -79,7 +103,7 @@ struct LightAndDark<Content: View>: View {
     }
 
     var body: some View {
-        HStack(alignment: .top, spacing: 0) {
+        settings.lightAndDark {
             ForEach([false, true], id: \.self) { dark in
                 AppearanceScope(dark: dark, settings: settings) {
                     VStack(alignment: .leading, spacing: Spacing.medium) {
@@ -108,8 +132,31 @@ struct StateGrid<Part: View>: View {
     }
 
     private static var labelWidth: CGFloat { 96 }
+    @Environment(\.galleryWraps) private var wraps
 
     var body: some View {
+        if wraps {
+            // Where the states do not fit side by side, they go on further lines.
+            ViewThatFits(in: .horizontal) {
+                grid(states)
+                grids(of: 3)
+                grids(of: 2)
+                grids(of: 1)
+            }
+        } else {
+            grid(states)
+        }
+    }
+
+    private func grids(of count: Int) -> some View {
+        VStack(alignment: .leading, spacing: Spacing.large) {
+            ForEach(Array(stride(from: 0, to: states.count, by: count)), id: \.self) { start in
+                grid(Array(states[start..<min(start + count, states.count)]))
+            }
+        }
+    }
+
+    private func grid(_ states: [Interaction]) -> some View {
         Grid(alignment: .leading, horizontalSpacing: Spacing.standard, verticalSpacing: Spacing.medium) {
             GridRow {
                 Color.clear.frame(width: Self.labelWidth, height: 1)
@@ -132,6 +179,75 @@ struct StateGrid<Part: View>: View {
                     }
                 }
             }
+        }
+    }
+}
+
+/// A row of samples; on screen, what does not fit goes on further lines.
+struct SampleRow<Content: View>: View {
+    let alignment: VerticalAlignment
+    let spacing: CGFloat
+    let content: Content
+    @Environment(\.galleryWraps) private var wraps
+
+    init(alignment: VerticalAlignment = .center, spacing: CGFloat, @ViewBuilder content: () -> Content) {
+        self.alignment = alignment
+        self.spacing = spacing
+        self.content = content()
+    }
+
+    var body: some View {
+        let layout = wraps
+            ? AnyLayout(WrappingLayout(spacing: spacing, bottom: alignment == .bottom))
+            : AnyLayout(HStackLayout(alignment: alignment, spacing: spacing))
+        layout { content }
+    }
+}
+
+/// Views in lines from the leading edge, each line as tall as its tallest view.
+private struct WrappingLayout: Layout {
+    let spacing: CGFloat
+    let bottom: Bool
+
+    private func lines(_ width: CGFloat, _ sizes: [CGSize]) -> [Range<Int>] {
+        var lines: [Range<Int>] = []
+        var start = 0
+        var x: CGFloat = 0
+        for (index, size) in sizes.enumerated() {
+            if index > start && x + size.width > width {
+                lines.append(start..<index)
+                start = index
+                x = 0
+            }
+            x += size.width + spacing
+        }
+        if start < sizes.count { lines.append(start..<sizes.count) }
+        return lines
+    }
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        let sizes = subviews.map { $0.sizeThatFits(.unspecified) }
+        var total = CGSize.zero
+        for line in lines(proposal.width ?? .infinity, sizes) {
+            let width = sizes[line].reduce(-spacing) { $0 + $1.width + spacing }
+            total.width = max(total.width, width)
+            total.height += (sizes[line].map(\.height).max() ?? 0) + (total.height == 0 ? 0 : spacing)
+        }
+        return total
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        let sizes = subviews.map { $0.sizeThatFits(.unspecified) }
+        var y = bounds.minY
+        for line in lines(bounds.width, sizes) {
+            let height = sizes[line].map(\.height).max() ?? 0
+            var x = bounds.minX
+            for index in line {
+                let offset = (height - sizes[index].height) * (bottom ? 1 : 0.5)
+                subviews[index].place(at: CGPoint(x: x, y: y + offset), proposal: .unspecified)
+                x += sizes[index].width + spacing
+            }
+            y += height + spacing
         }
     }
 }

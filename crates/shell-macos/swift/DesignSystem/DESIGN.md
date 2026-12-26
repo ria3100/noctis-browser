@@ -247,6 +247,6 @@ When a screen needs something these rules do not cover:
 
 ## Gallery
 
-`DesignGallery` (in Noctis, launched with `NOCTIS_DEBUG_DESIGN=1`) shows every part in every state, in light and dark side by side, with glass over a light, a dark and a saturated background, and switches for Increase Contrast, Reduce Transparency and Reduce Motion. `GalleryWindowController.export(to:)` writes one image per page and setting (`<page>.png`, `<page>-contrast.png`, `<page>-opaque.png`) for regression checks; it captures a window kept behind the others.
+`DesignGallery` (in Noctis, launched with `NOCTIS_DEBUG_DESIGN=1`) shows every part in every state, in light and dark side by side (one above the other where the window is too narrow for both), with glass over a light, a dark and a saturated background, and switches for Increase Contrast, Reduce Transparency and Reduce Motion. `GalleryWindowController.export(to:)` writes one image per page and setting (`<page>.png`, `<page>-contrast.png`, `<page>-opaque.png`) for regression checks; it captures a window kept behind the others. On screen, rows of samples that are wider than their column go on further lines; the exported images are 1320 wide and keep them whole.
 
 The same switches apply to a running screen with `NOCTIS_DEBUG_ACCESSIBILITY` (a comma-separated list of `contrast`, `opaque` and `still`; `accessibilityPreview`), for checking it without changing the system's settings.

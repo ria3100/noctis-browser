@@ -92,7 +92,7 @@ private struct FoundationsPage: View {
                 }
             }
             GallerySection("Fills", note: "The text color at an alpha; twice as strong with Increase Contrast.") {
-                HStack(spacing: Spacing.standard) {
+                SampleRow(spacing: Spacing.standard) {
                     ForEach(Fill.allCases, id: \.self) { fill in
                         VStack(spacing: Spacing.small) {
                             RoundedRectangle.rounded(Radius.row).fill(fill).frame(width: 64, height: 32)
@@ -123,7 +123,7 @@ private struct FoundationsPage: View {
                 }
             }
             GallerySection("Spacing") {
-                HStack(alignment: .bottom, spacing: Spacing.medium) {
+                SampleRow(alignment: .bottom, spacing: Spacing.medium) {
                     ForEach(Spacing.all, id: \.0) { name, value in
                         VStack(spacing: Spacing.small) {
                             Rectangle().fill(ColorRole.secondaryText).frame(width: value, height: 16)
@@ -133,7 +133,7 @@ private struct FoundationsPage: View {
                 }
             }
             GallerySection("Radius", note: "Inner corners follow the outer shape with ConcentricRectangle.") {
-                HStack(spacing: Spacing.medium) {
+                SampleRow(spacing: Spacing.medium) {
                     ForEach(Radius.all, id: \.0) { name, value in
                         VStack(spacing: Spacing.small) {
                             RoundedRectangle.rounded(value).fill(Fill.selected).frame(width: 56, height: 40)
@@ -143,7 +143,7 @@ private struct FoundationsPage: View {
                 }
             }
             GallerySection("Sizing") {
-                HStack(alignment: .bottom, spacing: Spacing.standard) {
+                SampleRow(alignment: .bottom, spacing: Spacing.standard) {
                     ForEach(Sizing.all, id: \.0) { name, value in
                         VStack(spacing: Spacing.small) {
                             RoundedRectangle.rounded(Radius.button).fill(Fill.selected).frame(width: 20, height: value)

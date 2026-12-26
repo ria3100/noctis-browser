@@ -9,6 +9,7 @@ import SwiftUI
 public struct DesignGallery: View {
     @State private var page: GalleryPage = .foundations
     @State private var settings = GallerySettings()
+    @State private var width = GalleryWindowController.exportWidth
 
     public init() {}
 
@@ -19,10 +20,10 @@ public struct DesignGallery: View {
             }
             .navigationSplitViewColumnWidth(min: 180, ideal: 200)
         } detail: {
-            ScrollView([.vertical, .horizontal]) {
-                GalleryPageView(page: page, settings: settings)
-                    .frame(width: GalleryWindowController.exportWidth)
+            ScrollView {
+                GalleryPageView(page: page, settings: settings.fitted(to: width))
             }
+            .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
             .defaultScrollAnchor(.topLeading)
             .toolbar {
                 ToolbarItemGroup {
@@ -32,6 +33,8 @@ public struct DesignGallery: View {
                 }
             }
         }
+        // The window's smallest size.
+        .frame(minWidth: 800, minHeight: 500)
     }
 }
 
