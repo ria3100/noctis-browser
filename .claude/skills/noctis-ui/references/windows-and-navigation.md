@@ -418,8 +418,9 @@ active tab (`close_front_item`), and nothing while one of its panels (the comman
 - Auxiliary windows are created with `ui::make_panel_window` and not released on close (`keep_when_closed`).
   Use `setFrameAutosaveName` for those that remember their size and `setMinSize` for those that must not shrink too far.
 - Settings (`window/settings_window.rs`) is not an auxiliary window; it shows a `SettingsOverlay` over the main window's content below the toolbar
-  (the toolbar stays). The left is a category column with the same width and backdrop as the sidebar (× at the top right,
-  title "Settings" (「設定」), a search field below the title, selected row filled like the sidebar's current tab); the right is a rounded panel like the page panel. It also closes on Esc and on switching to another tab (`activate_tab`).
+  (the toolbar stays). Its content is SwiftUI (`swift/UI/Sources/Settings.swift`, `SettingsPanes.swift`): the category
+  column with the sidebar's width (close button, title, search field) and the selected category as a rounded panel.
+  It also closes on Esc and on switching to another tab (`activate_tab`).
   While open, the address bar shows `noctis://settings/<category>`, and the blocked pop-ups button, key, translate, ad block, and star are hidden.
   Entering a settings URL in the address bar opens it (`parse_settings_url`); entering any other URL closes it and opens that page. An unknown category opens General.
   Settings sheets and panels (clear confirmation, extension file selection) are shown on the main window (`settings_window()`).
@@ -437,23 +438,15 @@ active tab (`close_front_item`), and nothing while one of its panels (the comman
   | Extensions | `extensions` | `add`, then one section per extension (its id) |
   | Site Permissions | `site-permissions` | `defaults` (card above the table) |
 
-  The content of each category is in `window/settings_panes.rs` (`settings_sections` returns `Section`s of `Row`s; nested rows go in `Section::children`).
+  The content of each category is in `SettingsPanes.swift` (`SettingsSection`s of `SettingsItem`s), drawn from the
+  snapshot `swift_ui/settings.rs` builds; the screen sends typed actions back to it.
   Links into Settings open a section, not just the category: `open_settings_at(Pane::Agent, Some("prompts"))` or `noctis://settings/agent#prompts`.
-  `reveal_settings_item` scrolls there, and when a row is named, flashes it with the selected fill (no fade with Reduce Motion).
-- The search field (`window/settings_search.rs`) matches every word against row titles, descriptions, section headings, category names and pop-up choices, hides categories without results, and lists the results by category with a Show button. Return opens the first result: the window controller, as the field's delegate, acts on `insertNewline:` (so Return that confirms composed text, Esc, leaving the field and the clear button never open one).
-- Each section is a `form::group`: the heading (and the extension's icon), the description if any, then a bordered card of the rows with separators from edge to edge; the cards are 320–720pt wide and centered in the panel (`fit_settings_content`; description wrap widths follow), the same at every width.
-  The title, headings and descriptions are inset by `form::TEXT_INSET` (`form::text_inset`), so they start where the row titles do and the cards reach that far out. Site Permissions keeps its card and the table at the table's full width, with the title and heading inset the same way. Rows have no hover fill.
-  Every section has a heading, except a lone master switch at the top of a category (Use terminal) and the add row of Extensions.
-  A section can have a description shown above its rows; a section with only a description is an empty list explained in words.
-  Category icons sit centered in a fixed-width frame (`ui::symbol_in_column`, `NAV_ICON_WIDTH`), so the names start at the same place.
-  `Row::help` puts the text behind a "?" beside the title (`form::row_with_help`, VoiceOver name `settings-help-label`); search matches it too.
-  `Row::reveal` makes the row a `ui::reveal::reveal_row`: the control (edit, delete, reorder, Revoke, Reset, Block Again) is transparent until the pointer is over the row or it has the focus, and stays in the key loop and for VoiceOver.
-  On/off uses `form::switch`, choices use `form::popup` (200pt wide; `settings_popup` widens it to its longest choice up to 300pt, and it narrows back before the row title is cut off), and actions use `ui::button::button` (`Kind::Normal`, `Kind::Destructive` for Clear… and Delete…).
-  `form::row_with_help` gives a row's switch or pop-up button (also a switch inside a stack) the row title as its accessibility label; controls without a row title of their own (the filter list disclosure) get `setAccessibilityLabel`.
-  Descriptions: none when the name says it all; one short line when useful; longer explanations in `help`. What deletes data, sends data outside, costs or risks keeps a short note on screen (`*-note` keys) with the full text in `help`.
-  Rows that only apply in some state are hidden or disabled (a recipe's weekday and time when the schedule does not use them).
-  Long or rarely needed status goes behind a disclosure (`NSBezelStyle::Disclosure`, filter list details).
-  Deleting an item from a list asks first (`confirm_delete`, Cancel is the default); an editing sheet keeps Add / Save disabled until the required fields are filled (`ui::enable_when_filled`).
+- Search matches every word against row titles, descriptions, help texts and popup choices (`SettingsItem::matches`)
+  and hides categories without results.
+- Descriptions: none when the name says it all; one short line when useful; longer explanations in `help` (the "?"
+  beside the title). What deletes data, sends data outside, costs or risks keeps a short note on screen (`*-note` keys)
+  with the full text in `help`. A row's edit, delete or reorder controls show under the pointer or with the focus
+  (`reveals`). Deleting an item from a list asks first (Cancel is the default).
 - Wording in Settings:
   - Switch titles say what turning it on does, as an action phrase (ja 「広告とトラッカーをブロックする」, en "Block ads and trackers"). Pop-up rows are named by the setting (「翻訳エンジン」).
   - Descriptions and help texts are full sentences ending with 「。」 / "." in every language; Japanese descriptions use です・ます.
@@ -462,22 +455,9 @@ active tab (`close_front_item`), and nothing while one of its panels (the comman
   - Theme choices are ordered System, Light, Dark everywhere.
   - Use 「拡張機能」 (not 「拡張」) and 「選択…」 for choosing a file or folder.
   - Buttons that open a confirmation or ask for more input end with "…" (Register…, Revoke…, Delete…, Run… for a recipe with variables, Choose…); buttons that act at once do not (Update Now), nor does the button inside the confirmation sheet (Delete).
-- Form values (`ui/form.rs`, measured against the system's settings on macOS 26) are used by Settings:
-
-  | Item | Value |
-  |---|---|
-  | Settings group | heading 13pt semibold, text color, inset `TEXT_INSET` (16pt), 8pt above the card; 24pt between groups |
-  | Settings card | `radius::PANEL`, 1pt border `fill::border()`, fill `fill::CARD`, separators from edge to edge |
-  | Row | min height 44pt, insets 12pt top/bottom, 16pt left/right, 16pt between labels and control |
-  | Row text | title 13pt regular, description 11pt secondary, 2pt apart |
-  | Between rows | `NSBoxType::Separator`, from edge to edge |
-  | Switch | `NSControlSize::Small` (44 × 20pt) |
-  | Popup, button | regular size (24pt high) |
-
-  Do not set these values elsewhere; change them in `ui/form.rs`.
-  "Site Permissions" (「サイトの許可」) is a table, so the list from `site_permissions_window::make_page` is placed directly on the panel below the section of default permissions.
-  To add a setting, add a row to `settings_sections` (value reading/writing is in `window/settings.rs`).
-  The "Extensions" pane (「拡張機能」) is `window/extension_settings.rs`. Per-extension switches and buttons encode which extension and which action in their identifier.
+- To add a setting, add a `SettingsItem` in `SettingsPanes.swift`, its value and action in `swift_ui/contract.rs` and
+  `swift_ui/settings.rs` (value reading/writing is in `window/settings.rs`).
+- `ui/form.rs` (bordered groups of rows) is for the AppKit sheets and popovers that remain.
 - The tour (`tour/`) is its own window (`make_panel_window`, `WINDOW_WIDTH` × `WINDOW_HEIGHT` = 880 × 600pt,
   transparent full-size title bar, only the close button, always `NSAppearanceNameDarkAqua`). Its pages are SwiftUI
   (`swift/UI/Sources/Tour.swift`); the window, how it ends, importing and registering agents are in Rust, and every control

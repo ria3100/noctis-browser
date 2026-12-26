@@ -8,12 +8,11 @@
 use std::cell::RefCell;
 use std::collections::BTreeMap;
 
-use objc2::rc::Retained;
-use objc2::{DefinedClass, MainThreadOnly, sel};
+use objc2::DefinedClass;
 use objc2_foundation::NSString;
 use objc2_web_kit::WKWebView;
 
-use super::settings_window::{Pane, Row};
+use super::settings_window::Pane;
 use super::{WindowController, all_controllers};
 use crate::cocoa::WebViewExt;
 
@@ -100,11 +99,6 @@ fn host_of(web_view: &WKWebView) -> Option<String> {
     url.host_str().map(str::to_owned)
 }
 
-/// Rounded percentage, e.g. "125%".
-pub(crate) fn percent(zoom: f64) -> String {
-    format!("{:.0}%", zoom * 100.0)
-}
-
 impl WindowController {
     /// The zoom a page in this window should have: the host's in normal windows, else the default.
     fn zoom_for(&self, web_view: &WKWebView) -> f64 {
@@ -163,49 +157,6 @@ impl WindowController {
             controller.refresh_settings_pane(Pane::Browsing);
         }
     }
-
-    /// Default zoom and the per-site list, for the Browsing pane.
-    pub(super) fn zoom_settings_rows(&self) -> Vec<Row> {
-        let titles: Vec<String> = noctis_core::zoom::LEVELS
-            .iter()
-            .map(|&z| percent(z))
-            .collect();
-        let items: Vec<(&str, isize)> = titles.iter().map(|t| (t.as_str(), 0)).collect();
-        let current = default_zoom();
-        let selected = noctis_core::zoom::LEVELS
-            .iter()
-            .position(|&z| (z - current).abs() <= TOLERANCE)
-            .unwrap_or(0);
-        let mut rows = vec![Row {
-            title: tr!("settings-default-zoom"),
-            description: None,
-            help: Some(tr!("settings-default-zoom-description")),
-            reveal: false,
-            control: self.settings_popup(&items, selected, sel!(defaultZoomChanged:)),
-        }];
-        for (host, zoom) in sites() {
-            let button = crate::ui::button::button(
-                self.mtm(),
-                crate::ui::button::Kind::Normal,
-                &tr!("settings-site-zoom-reset"),
-                self,
-                sel!(performCommand:),
-            );
-            super::command::set_control_command(
-                &button,
-                self,
-                &super::command::Command::ResetSiteZoom { host: host.clone() },
-            );
-            rows.push(Row {
-                title: host,
-                description: Some(percent(zoom)),
-                help: None,
-                reveal: true,
-                control: Retained::into_super(Retained::into_super(button)),
-            });
-        }
-        rows
-    }
 }
 
 /// Handles the reset button whose tag indexes `sites()`.
@@ -225,27 +176,5 @@ pub(crate) fn choose_default_zoom(zoom: f64) {
         .find(|&&level| (level - zoom).abs() <= TOLERANCE)
     {
         set_default_zoom(level);
-    }
-}
-
-/// Handles the default zoom popup; the index is into `noctis_core::zoom::LEVELS`.
-pub(crate) fn choose_default(index: isize) {
-    if let Some(&zoom) = usize::try_from(index)
-        .ok()
-        .and_then(|i| noctis_core::zoom::LEVELS.get(i))
-    {
-        set_default_zoom(zoom);
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn formats_percentages() {
-        assert_eq!(percent(1.0), "100%");
-        assert_eq!(percent(1.25), "125%");
-        assert_eq!(percent(0.63), "63%");
     }
 }

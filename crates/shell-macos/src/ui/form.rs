@@ -48,10 +48,6 @@ const GROUP_HEADING_GAP: f64 = spacing::STANDARD;
 /// Between a row title and its "?" button.
 const HELP_GAP: f64 = spacing::SMALL;
 
-/// Priority of a fitted popup's width: below the row labels' compression resistance, above the
-/// popup's own (lowered, as its natural width is its longest choice).
-const FITTED_POPUP_PRIORITY: f32 = 500.0;
-
 /// Switches use the small size, as in the system's settings.
 const SWITCH_SIZE: NSControlSize = NSControlSize::Small;
 
@@ -59,12 +55,6 @@ const SWITCH_SIZE: NSControlSize = NSControlSize::Small;
 /// control is `control_width`.
 fn row_margin(inset: f64, control_width: f64) -> f64 {
     inset * 2.0 + ROW_SPACING + control_width
-}
-
-/// How much narrower than the card a description wraps in a Settings row (`row_with_help`) whose
-/// control is `control_width`.
-pub(crate) fn description_margin(control_width: f64) -> f64 {
-    row_margin(TEXT_INSET, control_width)
 }
 
 /// A row description: small, secondary and wrapping.
@@ -355,32 +345,6 @@ pub(crate) fn switch(
     });
     switch.set_target_action(target, action);
     switch
-}
-
-/// A popup `width` wide listing `items` (title, tag), with `selected` chosen.
-/// Widens `popup` (from `popup`) to its longest choice, between `min` and `max`. Short of room
-/// it narrows back towards `min` before the row title is cut off.
-pub(crate) fn fit_popup_width(popup: &NSPopUpButton, min: f64, max: f64) {
-    let width = popup.intrinsicContentSize().width.clamp(min, max);
-    for constraint in &popup.constraints() {
-        if constraint.firstAttribute() == NSLayoutAttribute::Width {
-            constraint.setActive(false);
-        }
-    }
-    popup.setContentCompressionResistancePriority_forOrientation(
-        objc2_app_kit::NSLayoutPriorityDefaultLow,
-        NSLayoutConstraintOrientation::Horizontal,
-    );
-    let fitted = popup.widthAnchor().constraintEqualToConstant(width);
-    fitted.setPriority(FITTED_POPUP_PRIORITY);
-    for constraint in [
-        fitted,
-        popup
-            .widthAnchor()
-            .constraintGreaterThanOrEqualToConstant(min),
-    ] {
-        constraint.setActive(true);
-    }
 }
 
 pub(crate) fn popup(

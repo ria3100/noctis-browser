@@ -11,20 +11,13 @@
 use std::path::PathBuf;
 
 use block2::RcBlock;
-use objc2::rc::Retained;
-use objc2::{MainThreadOnly, Message, sel};
-use objc2_app_kit::{
-    NSButton, NSMenu, NSModalResponse, NSModalResponseOK, NSOpenPanel, NSPopUpButton, NSSwitch,
-    NSUserInterfaceItemIdentification, NSView,
-};
-use objc2_foundation::{NSPoint, NSRect, NSSize, NSString};
+use objc2::{MainThreadOnly, Message};
+use objc2_app_kit::{NSModalResponse, NSModalResponseOK, NSOpenPanel};
+use objc2_foundation::{NSSize, NSString};
 
 use super::WindowController;
-use super::settings_window::{Row, Section};
-use crate::cocoa::TargetAction;
 use crate::extensions::{self, Installed, Source, install};
 use crate::space::DataScope;
-use crate::ui::button::Kind as ButtonKind;
 
 /// Size of the icon next to an extension's name.
 const ICON_SIZE: f64 = 16.0;
@@ -37,232 +30,7 @@ const MANIFEST_ITEM_MAX_CHARS: usize = 100;
 /// The example address in the store field.
 const STORE_PLACEHOLDER: &str = "https://chromewebstore.google.com/detail/…";
 
-/// Identifier kinds for per-extension switches and buttons.
-const KIND_SPACE: &str = "space";
-const KIND_PRIVATE: &str = "private";
-const KIND_PINNED: &str = "pinned";
-/// On or off in the only profile.
-const KIND_ENABLED: &str = "enabled";
-const KIND_OPTIONS: &str = "options";
-const KIND_REMOVE: &str = "remove";
-const KIND_UPDATE: &str = "update";
-const KIND_ACCESS: &str = "access";
-/// Followed by `<id>:<host>`.
-const KIND_SITE: &str = "site";
-
 impl WindowController {
-    pub(super) fn extension_sections(&self) -> Vec<Section> {
-        let mut sections = vec![Section::new("add", None, self.extension_add_rows())];
-        for entry in extensions::installed() {
-            sections.push(self.extension_section(&entry));
-        }
-        sections
-    }
-
-    /// One pull-down for every install source.
-    fn extension_add_rows(&self) -> Vec<Row> {
-        vec![Row {
-            title: tr!("extensions-add-title-row"),
-            description: None,
-            help: Some(tr!("extensions-add-description")),
-            reveal: false,
-            control: self.extension_add_menu(),
-        }]
-    }
-
-    /// "Add" with Chrome Web Store…, File… and a submenu of the Safari extensions found (item
-    /// tags are indices into them).
-    fn extension_add_menu(&self) -> Retained<NSView> {
-        let mtm = self.mtm();
-        let popup = NSPopUpButton::initWithFrame_pullsDown(
-            NSPopUpButton::alloc(mtm),
-            NSRect::new(NSPoint::new(0.0, 0.0), NSSize::new(0.0, 0.0)),
-            true,
-        );
-        popup.setAutoenablesItems(false);
-        // In a pull-down menu the first item is the button title.
-        popup.addItemWithTitle(&NSString::from_str(&tr!("extensions-add-menu")));
-        for (title, action) in [
-            (
-                tr!("extensions-add-from-store"),
-                sel!(addExtensionFromStore:),
-            ),
-            (tr!("extensions-add-from-file"), sel!(addExtensionFromFile:)),
-        ] {
-            popup.addItemWithTitle(&NSString::from_str(&title));
-            if let Some(item) = popup.lastItem() {
-                item.set_target_action(self, action);
-            }
-        }
-        popup.addItemWithTitle(&NSString::from_str(&tr!("extensions-add-safari")));
-        if let Some(item) = popup.lastItem() {
-            let submenu = NSMenu::new(mtm);
-            submenu.setAutoenablesItems(false);
-            let found = install::safari_extensions();
-            if found.is_empty() {
-                let none = crate::cocoa::menu_item(mtm, &tr!("extensions-safari-none"), None, "");
-                none.setEnabled(false);
-                submenu.addItem(&none);
-            }
-            for (index, (name, _)) in found.iter().enumerate() {
-                let entry = crate::cocoa::menu_item(mtm, name, None, "");
-                entry.set_target_action(self, sel!(addSafariExtension:));
-                entry.setTag(isize::try_from(index).unwrap_or(0));
-                submenu.addItem(&entry);
-            }
-            item.setSubmenu(Some(&submenu));
-        }
-        Retained::into_super(Retained::into_super(Retained::into_super(popup)))
-    }
-
-    fn extension_section(&self, entry: &Installed) -> Section {
-        let extension = extensions::extension(&entry.id);
-        let mut section = Section::new(&entry.id, Some(extension_heading(entry)), Vec::new());
-        // SAFETY: Reads properties of a loaded extension.
-        section.description = extension
-            .as_ref()
-            .and_then(|e| unsafe { e.displayDescription() })
-            .map(|d| d.to_string());
-        section.icon = extension.as_ref().and_then(|e| {
-            // SAFETY: Reads properties of a loaded extension.
-            unsafe { e.iconForSize(NSSize::new(ICON_SIZE, ICON_SIZE)) }
-        });
-        section.rows = self.extension_rows(entry);
-        section
-    }
-
-    fn extension_rows(&self, entry: &Installed) -> Vec<Row> {
-        let extension = extensions::extension(&entry.id);
-        let mut info = vec![source_text(&entry.source)];
-        if let Some(error) = extensions::failure(&entry.id) {
-            info.push(tr!("extensions-load-failed", error = error));
-        }
-        if let Some(extension) = &extension {
-            let unsupported = extensions::unsupported_permissions(extension);
-            if !unsupported.is_empty() {
-                info.push(tr!(
-                    "extensions-unsupported-permissions",
-                    permissions = join_list(&manifest_items(&unsupported))
-                ));
-            }
-        }
-        let mut rows = vec![Row {
-            title: tr!("extensions-source"),
-            description: Some(info.join("\n")),
-            help: None,
-            reveal: false,
-            control: self.extension_button(&tr!("extensions-remove"), KIND_REMOVE, &entry.id),
-        }];
-        if let Some((version, sites, permissions, _)) = extensions::held_update(&entry.id) {
-            rows.push(Row {
-                title: tr!("extensions-update-available", version = version),
-                description: Some(access_lines(&sites, &permissions).join("\n")),
-                help: None,
-                reveal: false,
-                control: self.extension_button(
-                    &tr!("extensions-update-review"),
-                    KIND_UPDATE,
-                    &entry.id,
-                ),
-            });
-        }
-        rows.push(self.extension_spaces_row(entry));
-        rows.push(Row {
-            title: tr!("extensions-private"),
-            description: Some(tr!("extensions-private-description")),
-            help: None,
-            reveal: false,
-            control: self.extension_switch(entry.private, &format!("{KIND_PRIVATE}:{}", entry.id)),
-        });
-        rows.extend(self.site_access_rows(entry));
-        rows.push(Row {
-            title: tr!("extensions-pin"),
-            description: None,
-            help: Some(tr!("extensions-pin-description")),
-            reveal: false,
-            control: self.extension_switch(entry.pinned, &format!("{KIND_PINNED}:{}", entry.id)),
-        });
-        if extension
-            .as_ref()
-            // SAFETY: Reads properties of a loaded extension.
-            .is_some_and(|e| unsafe { e.hasOptionsPage() })
-        {
-            rows.push(Row {
-                title: tr!("extensions-options"),
-                description: None,
-                help: Some(tr!("extensions-options-description")),
-                reveal: false,
-                control: self.extension_button(
-                    &tr!("extensions-options-open"),
-                    KIND_OPTIONS,
-                    &entry.id,
-                ),
-            });
-        }
-        rows
-    }
-
-    /// On or off while there is one profile; with several, all profiles or the chosen ones
-    /// (listed in the description).
-    fn extension_spaces_row(&self, entry: &Installed) -> Row {
-        let profiles = crate::space::profiles();
-        if let [only] = profiles.as_slice() {
-            let on = entry.is_enabled(&DataScope::Profile(only.clone()));
-            return Row {
-                title: tr!("extensions-enabled"),
-                description: None,
-                help: None,
-                reveal: false,
-                control: self.extension_switch(on, &format!("{KIND_ENABLED}:{}", entry.id)),
-            };
-        }
-        let enabled: Vec<String> = profiles
-            .iter()
-            .filter(|profile| entry.is_enabled(&DataScope::Profile((*profile).clone())))
-            .map(crate::space::profile_name)
-            .collect();
-        let all = profiles
-            .iter()
-            .all(|profile| entry.is_enabled(&DataScope::Profile(profile.clone())));
-        let titles = [
-            tr!("extensions-profiles-all"),
-            tr!("extensions-profiles-chosen"),
-        ];
-        let items: Vec<(&str, isize)> = titles.iter().map(|t| (t.as_str(), 0)).collect();
-        let popup = self.settings_popup(&items, usize::from(!all), sel!(extensionSpacesChanged:));
-        popup.setIdentifier(Some(&NSString::from_str(&format!(
-            "{KIND_SPACE}:{}",
-            entry.id
-        ))));
-        let description = if all {
-            None
-        } else if enabled.is_empty() {
-            Some(tr!("extensions-profiles-none"))
-        } else {
-            Some(enabled.join(&tr!("extensions-list-separator")))
-        };
-        Row {
-            title: tr!("extensions-profiles"),
-            description,
-            help: None,
-            reveal: false,
-            control: popup,
-        }
-    }
-
-    /// "All Profiles" enables it everywhere; "Chosen Profiles…" asks which.
-    pub(crate) fn extension_spaces_changed(&self, sender: &NSPopUpButton) {
-        let identifier = sender.identifier().map_or_default(|i| i.to_string());
-        let Some((KIND_SPACE, id)) = identifier.split_once(':') else {
-            return;
-        };
-        if sender.indexOfSelectedItem() == 0 {
-            set_enabled_everywhere(id, true);
-        } else {
-            self.choose_extension_spaces(id);
-        }
-    }
-
     /// A sheet with a checkbox per profile.
     pub(crate) fn choose_extension_spaces(&self, id: &str) {
         let Some(entry) = extensions::installed().into_iter().find(|e| e.id == id) else {
@@ -285,103 +53,6 @@ impl WindowController {
             }
             this.refresh_extension_settings();
         });
-    }
-
-    /// Site access choice, then the allowed sites with Remove when limited.
-    fn site_access_rows(&self, entry: &Installed) -> Vec<Row> {
-        let titles = [
-            tr!("extensions-site-access-all"),
-            tr!("extensions-site-access-allowed"),
-        ];
-        let items: Vec<(&str, isize)> = titles.iter().map(|t| (t.as_str(), 0)).collect();
-        let popup = self.settings_popup(
-            &items,
-            usize::from(entry.allowed_sites.is_some()),
-            sel!(extensionSiteAccessChanged:),
-        );
-        popup.setIdentifier(Some(&NSString::from_str(&format!(
-            "{KIND_ACCESS}:{}",
-            entry.id
-        ))));
-        let mut rows = vec![Row {
-            title: tr!("extensions-site-access"),
-            description: Some(if entry.allowed_sites.is_some() {
-                tr!("extensions-site-access-allowed-note")
-            } else {
-                tr!("extensions-site-access-all-description")
-            }),
-            help: entry
-                .allowed_sites
-                .is_some()
-                .then(|| tr!("extensions-site-access-allowed-description")),
-            reveal: false,
-            control: popup,
-        }];
-        for host in entry.allowed_sites.iter().flatten() {
-            rows.push(Row {
-                title: host.clone(),
-                description: None,
-                help: None,
-                reveal: true,
-                control: self.extension_button(
-                    &tr!("extensions-site-remove"),
-                    KIND_SITE,
-                    &format!("{}:{host}", entry.id),
-                ),
-            });
-        }
-        rows
-    }
-
-    pub(crate) fn extension_site_access_changed(sender: &objc2_app_kit::NSPopUpButton) {
-        let identifier = sender.identifier().map_or_default(|i| i.to_string());
-        if let Some((KIND_ACCESS, id)) = identifier.split_once(':') {
-            set_site_access(id, sender.indexOfSelectedItem() == 1);
-        }
-    }
-
-    fn extension_switch(&self, on: bool, identifier: &str) -> Retained<NSView> {
-        let view = self.settings_switch(on, sel!(extensionSwitchChanged:));
-        view.setIdentifier(Some(&NSString::from_str(identifier)));
-        view
-    }
-
-    fn extension_button(&self, title: &str, kind: &str, id: &str) -> Retained<NSView> {
-        let look = if kind == KIND_REMOVE {
-            ButtonKind::Destructive
-        } else {
-            ButtonKind::Normal
-        };
-        let view = self.settings_button_of(look, title, sel!(extensionButtonPressed:));
-        view.setIdentifier(Some(&NSString::from_str(&format!("{kind}:{id}"))));
-        view
-    }
-
-    pub(crate) fn extension_switch_changed(sender: &NSSwitch) {
-        let on = sender.state() == objc2_app_kit::NSControlStateValueOn;
-        let identifier = sender.identifier().map_or_default(|i| i.to_string());
-        let parts: Vec<&str> = identifier.splitn(3, ':').collect();
-        match parts.as_slice() {
-            [KIND_PRIVATE, id] => extensions::set_enabled(id, &DataScope::Private, on),
-            [KIND_PINNED, id] => extensions::set_pinned(id, on),
-            [KIND_ENABLED, id] => set_enabled_everywhere(id, on),
-            _ => {}
-        }
-    }
-
-    pub(crate) fn extension_button_pressed(&self, sender: &NSButton) {
-        let identifier = sender.identifier().map_or_default(|i| i.to_string());
-        match identifier.split_once(':') {
-            Some((KIND_REMOVE, id)) => self.confirm_remove_extension(id),
-            Some((KIND_OPTIONS, id)) => self.open_extension_options(id),
-            Some((KIND_UPDATE, id)) => self.confirm_update(id),
-            Some((KIND_SITE, rest)) => {
-                if let Some((id, host)) = rest.split_once(':') {
-                    remove_allowed_site(id, host);
-                }
-            }
-            _ => {}
-        }
     }
 
     fn show_settings_message(&self, title: &str, message: &str) {
@@ -505,15 +176,6 @@ impl WindowController {
             });
         });
         panel.beginSheetModalForWindow_completionHandler(&window, &handler);
-    }
-
-    pub(crate) fn add_safari_extension(&self, index: isize) {
-        let found = install::safari_extensions();
-        let Some((_, path)) = usize::try_from(index).ok().and_then(|i| found.get(i)) else {
-            return;
-        };
-        let this = self.retain();
-        install::from_safari(self.mtm(), path, move |result| this.confirm_install(result));
     }
 
     /// Installs the Safari extension at `path` if it is still among those found.
@@ -716,14 +378,6 @@ fn extension_heading(entry: &Installed) -> String {
         name
     } else {
         format!("{name}  {}", entry.version)
-    }
-}
-
-fn source_text(source: &Source) -> String {
-    match source {
-        Source::Store(_) => tr!("extensions-source-store"),
-        Source::File => tr!("extensions-source-file"),
-        Source::Safari => tr!("extensions-source-safari"),
     }
 }
 

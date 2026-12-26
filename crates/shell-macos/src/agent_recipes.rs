@@ -88,24 +88,6 @@ impl Schedule {
         }
     }
 
-    /// List label such as "daily 9:00"; `None` for manual-only recipes.
-    pub(crate) fn describe(self) -> Option<String> {
-        let time = |minute: u32| format!("{}:{:02}", minute / 60, minute % 60);
-        match self {
-            Self::None => None,
-            Self::Daily { minute } => Some(tr!("recipes-schedule-daily-at", time = time(minute))),
-            Self::Weekly { weekday, minute } => Some(tr!(
-                "recipes-schedule-weekly-at",
-                weekday = weekday_names()
-                    .get(weekday as usize % 7)
-                    .cloned()
-                    .unwrap_or_default(),
-                time = time(minute)
-            )),
-            Self::Every { hours } => Some(tr!("recipes-schedule-every", hours = hours)),
-        }
-    }
-
     /// Identifier of the occurrence due at `now`; a value different from the last run's means a run is due.
     /// Daily/weekly: the most recent scheduled day (days since the Unix epoch). Every N hours: the interval index.
     pub(crate) fn slot(self, now: LocalNow) -> Option<i64> {
@@ -448,20 +430,6 @@ mod tests {
         assert_eq!(
             Schedule::Every { hours: 6 }.slot(now),
             Some(unix / (6 * 3600))
-        );
-    }
-
-    #[test]
-    fn describes_schedule() {
-        assert_eq!(Schedule::None.describe(), None);
-        assert_eq!(
-            Schedule::Weekly {
-                weekday: 1,
-                minute: 545
-            }
-            .describe()
-            .as_deref(),
-            Some("Every Monday at 9:05")
         );
     }
 }

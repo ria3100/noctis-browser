@@ -21,8 +21,8 @@ use objc2_app_kit::{
     NSWindowStyleMask,
 };
 use objc2_foundation::{
-    NSCalendar, NSDate, NSIndexSet, NSLocale, NSNotification, NSNotificationCenter, NSObject,
-    NSObjectProtocol, NSSize, NSString,
+    NSCalendar, NSDate, NSLocale, NSNotification, NSNotificationCenter, NSObject, NSObjectProtocol,
+    NSSize, NSString,
 };
 
 const WINDOW_WIDTH: f64 = 680.0;
@@ -656,17 +656,6 @@ pub(crate) fn start_of_day(days: i64) -> i64 {
     )]
     let today = today.timeIntervalSince1970() as i64;
     today + days * 24 * 60 * 60
-}
-
-pub(crate) fn index_set_to_vec(set: &NSIndexSet) -> Vec<usize> {
-    let mut indexes = Vec::new();
-    let mut index = set.firstIndex();
-    // The end marker is NSNotFound (NSIntegerMax, not usize::MAX).
-    while index != objc2_foundation::NSNotFound.cast_unsigned() {
-        indexes.push(index);
-        index = set.indexGreaterThanIndex(index);
-    }
-    indexes
 }
 
 /// Saves the window's frame under `name`; AppKit writes it to the app's defaults itself, which a
