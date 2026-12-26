@@ -34,15 +34,21 @@ const COUNT_WIDTH: f64 = 64.0;
 /// Short English text so it fits in `COUNT_WIDTH`.
 pub const NOT_FOUND_LABEL: &str = "Not found";
 
-/// The bar's frame at the top right of `page`, or under `above` (another bar at the page's top)
-/// where the two would overlap.
-pub fn frame(page: NSRect, above: Option<NSRect>) -> NSRect {
+/// Where the top of a bar spanning `x` for `width` goes: just inside the top of `page`, or under
+/// whichever of the bars `above` it would overlap.
+pub fn top_under(page: NSRect, x: f64, width: f64, above: [Option<NSRect>; 2]) -> f64 {
+    above
+        .into_iter()
+        .flatten()
+        .filter(|a| a.origin.x < x + width && x < a.origin.x + a.size.width)
+        .map(|a| a.origin.y - spacing::SMALL)
+        .fold(page.origin.y + page.size.height - MARGIN, f64::min)
+}
+
+/// The bar's frame at the top right of `page`, clear of the bars `above`.
+pub fn frame(page: NSRect, above: [Option<NSRect>; 2]) -> NSRect {
     let x = page.origin.x + page.size.width - WIDTH - MARGIN;
-    let top = above
-        .filter(|a| a.origin.x < x + WIDTH && x < a.origin.x + a.size.width)
-        .map_or(page.origin.y + page.size.height - MARGIN, |a| {
-            a.origin.y - spacing::SMALL
-        });
+    let top = top_under(page, x, WIDTH, above);
     NSRect::new(NSPoint::new(x, top - HEIGHT), NSSize::new(WIDTH, HEIGHT))
 }
 
@@ -340,9 +346,9 @@ mod tests {
     #[test]
     fn the_find_bar_goes_under_a_bar_it_would_overlap() {
         let page = rect(0.0, 0.0, 800.0, 600.0);
-        let alone = frame(page, None);
+        let alone = frame(page, [None, None]);
         assert!((alone.origin.y + HEIGHT + MARGIN - 600.0).abs() < f64::EPSILON);
-        let under = frame(page, Some(rect(80.0, 500.0, 640.0, 88.0)));
+        let under = frame(page, [None, Some(rect(80.0, 500.0, 640.0, 88.0))]);
         assert!((under.origin.y + HEIGHT + spacing::SMALL - 500.0).abs() < f64::EPSILON);
         assert!((under.origin.x - alone.origin.x).abs() < f64::EPSILON);
     }
@@ -350,7 +356,17 @@ mod tests {
     #[test]
     fn the_find_bar_stays_beside_a_bar_that_leaves_it_room() {
         let page = rect(0.0, 0.0, 1600.0, 600.0);
-        let beside = frame(page, Some(rect(480.0, 548.0, 640.0, HEIGHT)));
-        assert!((beside.origin.y - frame(page, None).origin.y).abs() < f64::EPSILON);
+        let beside = frame(page, [None, Some(rect(480.0, 548.0, 640.0, HEIGHT))]);
+        assert!((beside.origin.y - frame(page, [None, None]).origin.y).abs() < f64::EPSILON);
+    }
+
+    #[test]
+    fn bars_stack_under_every_bar_they_would_overlap() {
+        let page = rect(0.0, 0.0, 800.0, 600.0);
+        let strip = rect(0.0, 560.0, 800.0, 40.0);
+        let under_strip = frame(page, [Some(strip), None]);
+        assert!((under_strip.origin.y + HEIGHT + spacing::SMALL - 560.0).abs() < f64::EPSILON);
+        let both = frame(page, [Some(strip), Some(rect(80.0, 500.0, 640.0, 56.0))]);
+        assert!((both.origin.y + HEIGHT + spacing::SMALL - 500.0).abs() < f64::EPSILON);
     }
 }

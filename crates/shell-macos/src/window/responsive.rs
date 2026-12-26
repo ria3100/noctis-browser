@@ -468,15 +468,25 @@ impl WindowController {
         let ivars = self.ivars();
         if let Some(bar) = ivars.responsive_bar.get() {
             bar.canvas.setFrame(page);
-            // The Swift bar folds what does not fit, so it takes the active side of Split View.
-            let side = match bar.content {
-                Content::AppKit(_) => None,
-                Content::Swift(_) => self
-                    .active_tab()
-                    .and_then(|id| self.split_frame(id, page.size)),
-            };
-            bar.view.setFrame(bar_frame(page, side));
+            bar.view
+                .setFrame(bar_frame(page, self.responsive_side(bar, page.size)));
         }
+    }
+
+    /// The side of Split View the bar takes; the Swift bar folds what does not fit, so it takes
+    /// the active one.
+    fn responsive_side(&self, bar: &Bar, page: NSSize) -> Option<NSRect> {
+        match bar.content {
+            Content::AppKit(_) => None,
+            Content::Swift(_) => self.active_tab().and_then(|id| self.split_frame(id, page)),
+        }
+    }
+
+    /// Where the device bar is in the page area `page`, while the active tab shows it.
+    pub(super) fn responsive_bar_frame(&self, page: NSRect) -> Option<NSRect> {
+        let bar = self.ivars().responsive_bar.get()?;
+        self.responsive_active()
+            .then(|| bar_frame(page, self.responsive_side(bar, page.size)))
     }
 
     /// Web view frame within the page area of `size`; the whole area outside responsive mode.

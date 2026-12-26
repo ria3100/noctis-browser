@@ -194,10 +194,10 @@ impl WindowController {
         }
     }
 
-    /// Puts the find bar at the page's top right, clear of a confirmation.
+    /// Puts the find bar at the page's top right, clear of the device bar and a confirmation.
     pub(super) fn layout_find_bar(&self, page: objc2_foundation::NSRect) {
         if let Some(find_bar) = self.ivars().find_bar.get() {
-            let above = self.approval_bar_frame();
+            let above = [self.responsive_bar_frame(page), self.approval_bar_frame()];
             find_bar.view.setFrame(find_bar::frame(page, above));
         }
     }
