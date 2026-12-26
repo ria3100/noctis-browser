@@ -301,12 +301,12 @@ impl WindowController {
         let Some(last) = last else {
             return Some(fit);
         };
-        let sidebar_changed = last.fit.sidebar.is_some() != fit.sidebar.is_some();
-        let chat_changed = last.fit.chat.is_some() != fit.chat.is_some();
-        if !sidebar_changed && !chat_changed {
+        if last.fit.sidebar.is_some() == fit.sidebar.is_some()
+            && last.fit.chat.is_some() == fit.chat.is_some()
+        {
             return Some(fit);
         }
-        self.panels_changed(sidebar_changed, chat_changed, fit);
+        self.panels_changed(last.fit, fit);
         let by_itself = last.wish.sidebar == wish.sidebar && last.wish.chat == wish.chat;
         let window_shows = self.ivars().window.get().is_some_and(|w| w.isVisible());
         if by_itself && window_shows {
@@ -317,9 +317,9 @@ impl WindowController {
     }
 
     /// Updates what depends on whether the panels show, before they move.
-    fn panels_changed(&self, sidebar: bool, chat: bool, fit: Fit) {
+    fn panels_changed(&self, before: Fit, fit: Fit) {
         let ivars = self.ivars();
-        if sidebar {
+        if before.sidebar.is_some() != fit.sidebar.is_some() {
             self.refresh_swift_navigation();
             if fit.sidebar.is_none()
                 && let Some(view) = ivars.sidebar.get()
@@ -328,7 +328,7 @@ impl WindowController {
                 self.return_focus(None, true);
             }
         }
-        if chat {
+        if before.chat.is_some() != fit.chat.is_some() {
             self.refresh_chat_button();
             let Some(panel) = ivars.chat_panel.get() else {
                 return;

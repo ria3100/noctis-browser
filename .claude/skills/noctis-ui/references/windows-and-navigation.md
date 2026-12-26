@@ -88,6 +88,12 @@ A child window that never becomes key, so the focus stays in the field. ↑↓ s
 **Principle**: the sidebar is for navigation. Separate it from content by material, and make the selected row clearly visible.
 
 - 160–480pt wide (240 by default) by dragging its edge; below 110pt it becomes compact (52pt, icons only). The width is kept in the defaults (`SidebarWidth`). Showing, hiding and the compact switch take 0.25 s.
+- **Narrow windows** (`window/panel_fit.rs`): what the user has open and what there is room for are separate. The ivars
+  `sidebar_hidden` and `chat_visible` and the widths are the user's, and saved; ask `sidebar_shown()`, `chat_visible()` and
+  `panel_fit()` for what shows. The page keeps 240pt: the sidebar hides first, then the agent column narrows to 280pt. After the
+  user shows the sidebar where it does not fit, the agent column narrows, then folds, and last the sidebar narrows. What the
+  window's width hid returns with 12pt to spare. Those changes slide in 0.25 s; those of a tab switch do not. Nothing hides under
+  a press, a drag or an edited name, and a column with a pending confirmation does not fold.
 - Swift draws the whole list in a scroll view Rust owns. Rust sends the rows in order and favicons once each, and later only
   the tab rows that changed. The list knows every row's height without measuring, so a title change lays out one row.
 - The order of rows comes from `noctis_core::sidebar_rows::rows`; ⌘1–⌘9 and next/previous tab follow it. Change a tab's

@@ -298,12 +298,12 @@ impl WindowController {
         if fitted < self.ivars().chat_width.get() && width > fitted - DRAG_TOLERANCE {
             return;
         }
-        let room = if self.settings_visible() {
+        let widest = if self.settings_visible() {
             CHAT_MAX_WIDTH
         } else {
             self.chat_room().max(CHAT_MIN_WIDTH)
         };
-        self.ivars().chat_width.set(width.min(room));
+        self.ivars().chat_width.set(width.min(widest));
         self.layout_content();
     }
 

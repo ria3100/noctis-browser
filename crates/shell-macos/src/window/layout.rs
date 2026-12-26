@@ -46,7 +46,8 @@ pub(crate) const SIDEBAR_ANIMATION_DURATION: f64 = motion::STANDARD;
 pub(crate) const DEFAULTS_TERMINAL_HEIGHT: &str = "TerminalHeight";
 
 /// Clamps between the minimum height and the space reserved for the page (`available` is the
-/// height below the toolbar), which is more with the agent column (`chat`). Falls back to the minimum when both cannot be met, since `clamp` panics then.
+/// height below the toolbar), which is more with the agent column (`chat`). Falls back to the
+/// minimum when both cannot be met, since `clamp` panics then.
 fn clamped_terminal_height(height: f64, available: f64, chat: bool) -> f64 {
     let above = if chat {
         TERMINAL_MIN_CHAT_HEIGHT
@@ -210,7 +211,7 @@ impl WindowController {
         };
         let frames = panel_frames(state);
         if let Some(sidebar) = ivars.sidebar.get() {
-            let resized = sidebar.frame().size.width != full_width;
+            let resized = (sidebar.frame().size.width - full_width).abs() >= 0.5;
             sidebar.setFrame(frames.sidebar);
             sidebar.layoutSubtreeIfNeeded();
             if resized {
