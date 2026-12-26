@@ -49,6 +49,10 @@ pub(crate) fn snapshot(clients: Vec<AgentClientRow>) -> AgentSettingsSnapshot {
             .into_iter()
             .zip(lines)
             .map(|(target, line)| ConnectTargetRow {
+                key: match &target {
+                    ConnectTarget::Space(id) => id.as_str().to_owned(),
+                    ConnectTarget::CreateAgents(profile) => format!("create:{profile}"),
+                },
                 target: match target {
                     ConnectTarget::Space(id) => ConnectTargetKind::Space {
                         label: crate::space::label_of(&id).unwrap_or_default(),

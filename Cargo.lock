@@ -563,6 +563,7 @@ dependencies = [
  "fluent-bundle",
  "fluent-syntax",
  "gif",
+ "libc",
  "noctis-agent",
  "noctis-core",
  "noctis-ghostty-sys",

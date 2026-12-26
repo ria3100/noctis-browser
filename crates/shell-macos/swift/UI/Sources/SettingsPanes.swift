@@ -515,7 +515,7 @@ enum SettingsPanes {
             ) {
                 Picker(L10n.privacySpace, selection: Binding { space } set: { model.rust.send(.showPermissionsOfSpace(space: $0)) }) {
                     ForEach(snapshot.spaces, id: \.id) { choice in
-                        Text(choice.label).tag(choice.id)
+                        Text(menuTitle(choice.label)).tag(choice.id)
                     }
                 }
             },
@@ -767,7 +767,7 @@ enum SettingsPanes {
             ) {
                 Picker(L10n.agentClientsDefaultSpace, selection: binding(model, \.agent.defaultSpace) { .setAgentDefaultSpace(space: $0) }) {
                     ForEach(snapshot.spaces, id: \.id) { space in
-                        Text(space.label).tag(space.id)
+                        Text(menuTitle(space.label)).tag(space.id)
                     }
                 }
             },
@@ -971,11 +971,12 @@ private struct ConnectSpaceControl: View {
 
     var body: some View {
         let targets = model.snapshot.agent.connectTargets
-        let selected = min(model.connectTarget ?? Int(model.snapshot.agent.connectTarget), max(targets.count - 1, 0))
+        let selected = targets.firstIndex { $0.key == model.connectTarget }
+            ?? min(Int(model.snapshot.agent.connectTarget), max(targets.count - 1, 0))
         VStack(alignment: .trailing, spacing: Spacing.standard) {
-            Picker(L10n.agentClientsConnectSpace, selection: Binding { selected } set: { model.connectTarget = $0 }) {
+            Picker(L10n.agentClientsConnectSpace, selection: Binding { selected } set: { model.connectTarget = targets[$0].key }) {
                 ForEach(targets.indices, id: \.self) { index in
-                    Text(title(targets[index])).tag(index)
+                    Text(menuTitle(title(targets[index]))).tag(index)
                 }
             }
             .frame(maxWidth: Sizing.formField)
@@ -983,7 +984,8 @@ private struct ConnectSpaceControl: View {
             if targets.indices.contains(selected) {
                 let line = targets[selected].line
                 HStack(spacing: Spacing.standard) {
-                    Text(line)
+                    Text(codeLine(line))
+                        .help(line)
                         .codeText()
                         .foregroundStyle(ColorRole.text)
                         .textSelection(.enabled)

@@ -27,6 +27,7 @@ mod extension_toolbar;
 mod fading_title;
 pub(crate) mod favicon;
 mod find;
+mod find_marks;
 mod focus_return;
 mod held_mouse_button;
 mod inline_explain;
@@ -208,6 +209,7 @@ pub(crate) use toolbar_button::toolbar_button;
 use crate::cocoa::{NavigationActionExt, WebViewExt, keep_when_closed};
 use std::cell::{Cell, OnceCell, RefCell};
 use std::ffi::c_void;
+use std::time::Instant;
 
 use block2::RcBlock;
 use noctis_core::find::Direction;
@@ -538,6 +540,16 @@ pub(crate) struct Ivars {
     find_case_sensitive: Cell<bool>,
     /// Incremented when the query changes, to discard results for old queries.
     find_generation: Cell<u64>,
+    /// The page with the find marks.
+    find_marked: RefCell<objc2::rc::Weak<WKWebView>>,
+    /// A match the find bar moved below.
+    find_avoids: Cell<Option<NSRect>>,
+    /// When the marks were last removed.
+    find_unmarked_at: Cell<Option<Instant>>,
+    /// The page was pressed in since the query was searched anew.
+    find_position_lost: Cell<bool>,
+    /// Answers still to come from marking the current match again.
+    find_remarking: Cell<u8>,
     /// Web views loading the blocked-port error page, which has the same URL and must be let through.
     blocked_port_pages: RefCell<Vec<Retained<WKWebView>>>,
     /// Page dialogs of tabs not shown, waiting for their tab (`present_held_dialogs`).
@@ -1032,6 +1044,7 @@ define_class!(
             self.cancel_held_dialogs(web_view);
             crate::prompts::forget_page_dialogs(web_view);
             crate::page_url::did_commit(web_view);
+            self.find_page_changed(web_view);
             crate::agent::page_committed(web_view);
             self.forget_restoring_on_commit(web_view, navigation);
             reader::page_committed_for_reader(web_view);
@@ -1390,6 +1403,22 @@ define_class!(
         }
 
         /// Private delegate: the events observed with `swipe::observe_rendering_progress`.
+        #[unsafe(method(_webView:didFindMatches:forString:withMatchIndex:))]
+        fn web_view_did_find_matches(
+            &self,
+            web_view: &WKWebView,
+            count: usize,
+            query: &NSString,
+            _index: isize,
+        ) {
+            self.did_mark_matches(web_view, query, count);
+        }
+
+        #[unsafe(method(_webView:didFailToFindString:))]
+        fn web_view_did_fail_to_find(&self, web_view: &WKWebView, query: &NSString) {
+            self.did_mark_matches(web_view, query, 0);
+        }
+
         #[unsafe(method(_webView:renderingProgressDidChange:))]
         fn rendering_progress_did_change(&self, web_view: &WKWebView, events: usize) {
             tabs::restore_background(web_view);

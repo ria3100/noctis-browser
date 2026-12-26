@@ -41,7 +41,7 @@ enum SheetLayout {
         sheet.columns ? columnsWidth + labelColumn(sheet) - labelColumn : width
     }
     static let icon: CGFloat = 48
-    /// The list is never cut shorter than this.
+    /// The list or the message is never cut shorter than this.
     static let linesMinHeight: CGFloat = 120
 }
 
@@ -53,6 +53,8 @@ final class SheetModel: ObservableObject {
     @Published var checked = false
     /// The list's height limit, set when the whole list does not fit in the sheet's room.
     @Published var linesLimit: CGFloat?
+    /// The same for the message of a sheet with no list.
+    @Published var messageLimit: CGFloat?
     /// A value for each item of the form (see `Action.answer`).
     @Published var values: [String]
     /// How Rust says a checked form looks now.
@@ -315,10 +317,7 @@ struct SheetScreen: View {
                     .accessibilityAddTraits(.isHeader)
             }
             if !sheet.message.isEmpty {
-                Text(sheet.message)
-                    .textRole(.body)
-                    .foregroundStyle(ColorRole.secondaryText)
-                    .fixedSize(horizontal: false, vertical: true)
+                message
             }
             if !sheet.lines.isEmpty {
                 lines
@@ -345,6 +344,25 @@ struct SheetScreen: View {
         .padding(Spacing.section)
         .frame(width: SheetLayout.width(sheet), alignment: .leading)
         .defaultFocus($focus, hasFields ? nil : sheet.keys.focus)
+    }
+
+    @ViewBuilder
+    private var message: some View {
+        let text = Text(sheet.message)
+            .textRole(.body)
+            .foregroundStyle(ColorRole.secondaryText)
+            .fixedSize(horizontal: false, vertical: true)
+        if let limit = model.messageLimit {
+            ScrollView {
+                text.frame(maxWidth: .infinity, alignment: .leading)
+            }
+            .scrollIndicators(.visible)
+            .scrollIndicatorsFlash(onAppear: true)
+            .fadingScrollEdges(length: Spacing.section)
+            .frame(height: limit)
+        } else {
+            text
+        }
     }
 
     /// Shown whole: the list scrolls with a visible scroll bar, and fades where more follows.
@@ -474,7 +492,7 @@ struct SheetScreen: View {
         case let .choice(label, options, _, titled, _, _):
             let picker = Picker(label, selection: Binding { Int(value.wrappedValue) ?? 0 } set: { value.wrappedValue = String($0) }) {
                 ForEach(Array(options.enumerated()), id: \.offset) { index, option in
-                    Text(option).tag(index)
+                    Text(menuTitle(option)).tag(index)
                 }
             }
             .pickerStyle(.menu)
@@ -547,11 +565,22 @@ private func linesLimit(for sheet: Sheet) -> CGFloat? {
     return max(SheetLayout.linesMinHeight, room - rest)
 }
 
+/// The message's height if a sheet with no list does not fit in its room with the message whole.
+@MainActor
+private func messageLimit(for sheet: Sheet) -> CGFloat? {
+    guard sheet.lines.isEmpty, !sheet.message.isEmpty else { return nil }
+    let room = CGFloat(sheet.room)
+    guard sheetHeight(sheet, linesLimit: nil) > room else { return nil }
+    let rest = sheetHeight(sheet, linesLimit: nil, messageLimit: 0)
+    return max(SheetLayout.linesMinHeight, room - rest)
+}
+
 /// The height of `sheet` drawn on its own, which sends nothing.
 @MainActor
-private func sheetHeight(_ sheet: Sheet, linesLimit: CGFloat?) -> CGFloat {
+private func sheetHeight(_ sheet: Sheet, linesLimit: CGFloat?, messageLimit: CGFloat? = nil) -> CGFloat {
     let model = SheetModel(sheet: sheet, rust: RustBridge(view: 0))
     model.linesLimit = linesLimit
+    model.messageLimit = messageLimit
     return sheetHeight(model: model)
 }
 
@@ -566,6 +595,7 @@ public func noctisUISheetWindow(_ view: UInt64, _ json: UnsafePointer<UInt8>?, _
     guard let sheet = decode(Sheet.self, json, len) else { return nil }
     let model = SheetModel(sheet: sheet, rust: RustBridge(view: view))
     model.linesLimit = linesLimit(for: sheet)
+    model.messageLimit = messageLimit(for: sheet)
     let host = SwiftScreenHost(viewID: view, model: model, rebuildsOnAppearance: false, apply: { model, json, len in
         guard let state = decode(SheetState.self, json, len) else { return }
         model.receive(state)

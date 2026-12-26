@@ -38,7 +38,12 @@ pub const NOT_FOUND_LABEL: &str = "Not found";
 
 /// Where the top of a bar spanning `x` for `width` goes: just inside the top of `page`, or under
 /// whichever of the bars `above` it would overlap.
-pub fn top_under(page: NSRect, x: f64, width: f64, above: [Option<NSRect>; 2]) -> f64 {
+pub fn top_under<const N: usize>(
+    page: NSRect,
+    x: f64,
+    width: f64,
+    above: [Option<NSRect>; N],
+) -> f64 {
     above
         .into_iter()
         .flatten()
@@ -53,10 +58,20 @@ pub fn fitted_width(width: f64) -> f64 {
 }
 
 /// The bar's frame, `width` wide, at the top right of `area`, clear of the bars `above`.
-pub fn frame(area: NSRect, width: f64, above: [Option<NSRect>; 2]) -> NSRect {
+pub fn frame<const N: usize>(area: NSRect, width: f64, above: [Option<NSRect>; N]) -> NSRect {
     let x = area.origin.x + area.size.width - width - MARGIN;
     let top = top_under(area, x, width, above);
     NSRect::new(NSPoint::new(x, top - HEIGHT), NSSize::new(width, HEIGHT))
+}
+
+/// How far `target` must move down to be clear of `bar`, or `None` if the bar doesn't cover it.
+pub fn depth_under(target: NSRect, bar: NSRect) -> Option<f64> {
+    let top = target.origin.y + target.size.height;
+    let covered = bar.origin.x < target.origin.x + target.size.width
+        && target.origin.x < bar.origin.x + bar.size.width
+        && bar.origin.y < top
+        && target.origin.y < bar.origin.y + bar.size.height;
+    covered.then_some(top - bar.origin.y)
 }
 
 pub struct FindBar {
@@ -340,7 +355,7 @@ pub fn count_script(query: &str, case_sensitive: bool) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::{HEIGHT, MARGIN, MIN_WIDTH, WIDTH, fitted_width, frame, js_string};
+    use super::{HEIGHT, MARGIN, MIN_WIDTH, WIDTH, depth_under, fitted_width, frame, js_string};
     use crate::ui::tokens::spacing;
     use objc2_foundation::{NSPoint, NSRect, NSSize};
 
@@ -353,6 +368,26 @@ mod tests {
 
     fn rect(x: f64, y: f64, width: f64, height: f64) -> NSRect {
         NSRect::new(NSPoint::new(x, y), NSSize::new(width, height))
+    }
+
+    #[test]
+    fn a_covered_match_says_how_far_to_move() {
+        let bar = rect(500.0, 550.0, 300.0, 40.0);
+        assert_eq!(
+            depth_under(rect(600.0, 560.0, 50.0, 20.0), bar),
+            Some(30.0),
+            "under the bar"
+        );
+        assert_eq!(
+            depth_under(rect(100.0, 560.0, 50.0, 20.0), bar),
+            None,
+            "beside it"
+        );
+        assert_eq!(
+            depth_under(rect(600.0, 500.0, 50.0, 20.0), bar),
+            None,
+            "below it"
+        );
     }
 
     #[test]

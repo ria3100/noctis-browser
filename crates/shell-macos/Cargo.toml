@@ -22,6 +22,7 @@ fluent-bundle.workspace = true
 unic-langid.workspace = true
 url.workspace = true
 objc2.workspace = true
+libc = "0.2"
 objc2-foundation.workspace = true
 objc2-app-kit.workspace = true
 objc2-web-kit.workspace = true

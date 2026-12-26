@@ -266,6 +266,8 @@ pub(crate) struct SettingsUi {
     swift_screen: RefCell<Option<crate::swift_ui::SwiftView>>,
     /// Slow values the Swift screen was last sent; dropped when settings close.
     swift_slow: RefCell<crate::swift_ui::settings::SlowValues>,
+    /// Counts the requests for settings.
+    opening: std::cell::Cell<u64>,
     /// The space the Swift site permissions pane shows; the window's space until one is chosen
     /// there, and again each time the pane is shown.
     permissions_space: RefCell<Option<crate::space::SpaceId>>,
@@ -446,6 +448,7 @@ impl WindowController {
             filter_list_details: Cell::new(false),
             swift_screen: RefCell::new(None),
             swift_slow: RefCell::default(),
+            opening: std::cell::Cell::default(),
             permissions_space: RefCell::new(None),
             plate_box,
             nav_column,
@@ -624,6 +627,7 @@ impl WindowController {
             return;
         };
         let ui = ivars.settings_ui.get_or_init(|| self.make_settings_ui());
+        ui.opening.set(ui.opening.get() + 1);
         if !ivars.settings_visible.get() {
             ivars.settings_visible.set(true);
             ivars.settings_focus.replace(self.remember_focus());
@@ -747,6 +751,14 @@ impl WindowController {
         pin(&swift.view, &ui.overlay, (0.0, 0.0, 0.0, 0.0));
         ui.nav_column.setHidden(true);
         ui.swift_screen.replace(Some(swift));
+    }
+
+    /// How many times settings have been asked for in this window.
+    pub(crate) fn settings_opening(&self) -> u64 {
+        self.ivars()
+            .settings_ui
+            .get()
+            .map_or(0, |ui| ui.opening.get())
     }
 
     /// The category column's width.

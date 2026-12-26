@@ -78,6 +78,9 @@ impl WindowController {
             per_site: false,
             cut_off: true,
             armed: false,
+            stacked: false,
+            column: false,
+            max_lines: 0,
         };
         crate::swift_ui::make_approval_bar_view(&empty, move |action| {
             if let (Some(controller), Action::Approval { action }) = (controller.load(), action) {
@@ -93,12 +96,21 @@ impl WindowController {
         let Some(view) = &bar.swift else {
             return;
         };
+        let arrangement = bar.arrangement.get();
+        let max_lines = if arrangement.stacked {
+            super::STACKED_MAX_LINES
+        } else {
+            super::MAX_LINES
+        };
         view.update(&ApprovalBarSnapshot {
             shown: bar.confirmation.get(),
             text: bar.label.stringValue().to_string(),
             per_site: bar.per_site.get(),
             cut_off: bar.cut_off.get(),
             armed: bar.hold.armed(),
+            stacked: arrangement.stacked,
+            column: arrangement.column,
+            max_lines: u32::try_from(max_lines).unwrap_or(u32::MAX),
         });
     }
 

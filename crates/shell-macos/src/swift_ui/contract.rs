@@ -337,6 +337,8 @@ contract! {
 
     /// A choice for the `NOCTIS_CONNECT_SPACE` line, and the line to copy.
     struct ConnectTargetRow {
+        /// Names the space, or the profile it would be created in, however the list changes.
+        key: String,
         target: ConnectTargetKind,
         line: String,
     }
@@ -706,6 +708,8 @@ contract! {
         pane: SettingsPane,
         /// The category column's width: the sidebar's when settings opened.
         nav_width: f64,
+        /// Changes each time settings are asked for, which starts the screen over: no search.
+        opening: u64,
         reveal: Option<SettingsReveal>,
         general: GeneralSnapshot,
         appearance: AppearanceSnapshot,
@@ -801,6 +805,11 @@ contract! {
         cut_off: bool,
         /// The wait before the buttons take a click has passed.
         armed: bool,
+        /// The bar is too narrow for one row: the text goes above the buttons.
+        stacked: bool,
+        /// The buttons of a stacked bar do not fit side by side either.
+        column: bool,
+        max_lines: u32,
     }
 
     /// The buttons of the link preview's header.

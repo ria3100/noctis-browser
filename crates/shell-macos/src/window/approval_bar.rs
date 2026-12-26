@@ -27,6 +27,20 @@ use crate::ui::tokens::{color, radius, spacing};
 const HEIGHT: f64 = 40.0;
 /// Lines of text the bar shows before it sends the confirmation to the agent column.
 const MAX_LINES: usize = 3;
+/// Lines of text of a stacked bar, which is narrow and can grow downward.
+const STACKED_MAX_LINES: usize = 8;
+/// Text width below which one row is too narrow, and the Swift bar stacks.
+const STACK_TEXT_WIDTH: f64 = 240.0;
+/// The stacked bar is no narrower than this, and reaches past a narrower page: in less, its
+/// text and buttons cannot be read.
+const STACKED_MIN_WIDTH: f64 = 200.0;
+/// A stacked bar's space at the sides and bottom, and between its rows and buttons.
+const STACK_INSET: f64 = spacing::STANDARD;
+/// Height of a button in a stacked bar, and of each further line of a wrapped title.
+const BUTTON_HEIGHT: f64 = 24.0;
+const BUTTON_LINE: f64 = 17.0;
+/// Room for the two sides measuring text a little differently.
+const STACK_SLACK: f64 = 4.0;
 /// Space above and below the text when it takes more than one line.
 const TEXT_INSET: f64 = spacing::MEDIUM;
 const MAX_WIDTH: f64 = 640.0;
@@ -77,8 +91,9 @@ pub(crate) struct ApprovalBar {
     /// The label cannot show the whole confirmation in `MAX_LINES` lines: the second button
     /// opens it in the agent column instead of allowing, so nothing is allowed unread.
     cut_off: Cell<bool>,
-    /// Placed under the device bar, when last laid out.
-    lowered: Cell<bool>,
+    /// Where the buttons were when last laid out: the bar's frame and arrangement.
+    placed: Cell<(NSRect, Arrangement)>,
+    arrangement: Cell<Arrangement>,
     /// Drawn instead of the AppKit bar, which stays hidden and only measures the text.
     swift: Option<SwiftView>,
     /// Whether the Swift bar showed the whole text, when it last said.
@@ -191,16 +206,24 @@ impl WindowController {
         let Some(bar) = self.ivars().approval_bar.get() else {
             return;
         };
-        let width = (page.size.width - MARGIN * 2.0).clamp(0.0, MAX_WIDTH);
+        let narrowest = if bar.swift.is_some() {
+            STACKED_MIN_WIDTH
+        } else {
+            0.0
+        };
+        let width = (page.size.width - MARGIN * 2.0).clamp(narrowest, MAX_WIDTH);
         let height = bar.fit_label(width);
-        let x = page.origin.x + (page.size.width - width) / 2.0;
+        let mut x = page.origin.x + (page.size.width - width) / 2.0;
+        // A bar wider than its page stays inside the window and in front of the columns beside
+        // the page.
+        if width > page.size.width
+            && let Some(root) = self.ivars().window.get().and_then(|w| w.contentView())
+        {
+            x = x.min(root.bounds().size.width - width - MARGIN).max(MARGIN);
+            bar.raise(&root);
+        }
         let strip = self.responsive_bar_frame(page);
         let top = crate::find_bar::top_under(page, x, width, [strip, None]);
-        // The buttons are somewhere else from here on, so a click on its way must not land.
-        let moved = bar.lowered.replace(strip.is_some()) != strip.is_some();
-        if moved && bar.shown.borrow().is_some() {
-            self.hold_approval_input();
-        }
         let place = |height: f64| {
             bar.glass.view.setFrame(NSRect::new(
                 NSPoint::new(x, top - height),
@@ -211,9 +234,14 @@ impl WindowController {
             }
         };
         place(height);
-        if bar.check_fit() {
+        if !bar.arrangement.get().stacked && bar.check_fit() {
             let lines = bar.lines_at(bar.label.frame().size.width).min(MAX_LINES);
             place(bar.height_for(lines, bar.label.frame().size.width));
+        }
+        let placed = (bar.glass.view.frame(), bar.arrangement.get());
+        // The buttons are somewhere else from here on, so a click on its way must not land.
+        if bar.placed.replace(placed) != placed && bar.shown.borrow().is_some() {
+            self.hold_approval_input();
         }
         self.wait_again_if_allow_appeared();
         self.update_swift_approval_bar();
@@ -282,6 +310,21 @@ impl WindowController {
 }
 
 impl ApprovalBar {
+    /// Puts the bar in front of the other views of `root`.
+    fn raise(&self, root: &NSView) {
+        let view = self
+            .swift
+            .as_ref()
+            .map_or(&*self.glass.view, |swift| &*swift.view);
+        if root
+            .subviews()
+            .lastObject()
+            .is_none_or(|front| !std::ptr::eq(objc2::rc::Retained::as_ptr(&front), view))
+        {
+            root.addSubview(view);
+        }
+    }
+
     /// Whether the second button reads "Read in Agent Column", by either side's finding.
     fn is_reading(&self) -> bool {
         self.cut_off.get() || self.swift_finds_cut_off()
@@ -303,6 +346,10 @@ impl ApprovalBar {
             tr!("agent-approval-allow-once")
         };
         self.allow.setTitle(&NSString::from_str(&allow_title));
+        self.arrangement.set(Arrangement::default());
+        if self.swift.is_some() && self.text_width(width) < STACK_TEXT_WIDTH {
+            return self.fit_stacked(width);
+        }
         let mut lines = self.lines_at(self.text_width(width));
         let cut_off = lines > MAX_LINES;
         self.cut_off.set(cut_off);
@@ -314,6 +361,39 @@ impl ApprovalBar {
         let text_width = self.text_width(width);
         self.label.setPreferredMaxLayoutWidth(text_width);
         self.height_for(lines, text_width)
+    }
+
+    /// As `fit_label`, for text above the buttons. Only the Swift bar is drawn this way.
+    fn fit_stacked(&self, width: f64) -> f64 {
+        let inner = (width - STACK_INSET * 2.0).max(1.0);
+        let text_width = (inner - self.icon.fittingSize().width - spacing::STANDARD).max(1.0);
+        let allow = self.allow.title();
+        let allow_width = self.allow.fittingSize().width;
+        self.allow
+            .setTitle(&NSString::from_str(&tr!("agent-approval-read-in-column")));
+        let read_width = self.allow.fittingSize().width;
+        let lines = self.lines_at(text_width);
+        let cut_off = lines > STACKED_MAX_LINES;
+        self.cut_off.set(cut_off);
+        if !cut_off {
+            self.allow.setTitle(&allow);
+        }
+        // Either title may show: the Swift bar offers reading if it finds the text cut off.
+        let (column, buttons) = stack_buttons(
+            inner,
+            self.deny.fittingSize().width,
+            allow_width.max(read_width),
+        );
+        self.arrangement.set(Arrangement {
+            stacked: true,
+            column,
+        });
+        #[expect(
+            clippy::cast_precision_loss,
+            reason = "at most STACKED_MAX_LINES lines"
+        )]
+        let text = self.line_height(text_width) * lines.min(STACKED_MAX_LINES) as f64;
+        (TEXT_INSET + text + spacing::STANDARD + buttons + STACK_INSET + STACK_SLACK).ceil()
     }
 
     /// The bar's height for `lines` lines of text at `width`.
@@ -396,6 +476,27 @@ impl ApprovalBar {
             }
         });
     }
+}
+
+/// How the bar's text and buttons are laid out.
+#[derive(Clone, Copy, Default, PartialEq)]
+struct Arrangement {
+    stacked: bool,
+    column: bool,
+}
+
+/// Whether buttons `deny` and `other` wide must go one above the other in `inner`, and the height
+/// they take. A title wider than that wraps.
+fn stack_buttons(inner: f64, deny: f64, other: f64) -> (bool, f64) {
+    if deny + spacing::STANDARD + other <= inner {
+        return (false, BUTTON_HEIGHT);
+    }
+    let room = (inner - spacing::MEDIUM * 2.0).max(1.0);
+    let height = |width: f64| {
+        let lines = ((width - spacing::MEDIUM * 2.0) / room).ceil().max(1.0);
+        BUTTON_HEIGHT + (lines - 1.0) * BUTTON_LINE
+    };
+    (true, height(deny) + spacing::STANDARD + height(other))
 }
 
 /// Whether the second button read "Read in Agent Column" when last looked at.
@@ -525,7 +626,8 @@ fn make(mtm: MainThreadMarker, target: &WindowController) -> ApprovalBar {
         reading: Reading::default(),
         per_site: Cell::new(false),
         cut_off: Cell::new(false),
-        lowered: Cell::new(false),
+        placed: Cell::default(),
+        arrangement: Cell::default(),
         swift: None,
         report: Cell::new(None),
     }
@@ -533,7 +635,20 @@ fn make(mtm: MainThreadMarker, target: &WindowController) -> ApprovalBar {
 
 #[cfg(test)]
 mod tests {
-    use super::{InputHold, Reading};
+    use super::{BUTTON_HEIGHT, InputHold, Reading, stack_buttons};
+
+    #[test]
+    fn stacked_buttons_go_one_above_the_other_only_when_they_do_not_fit_in_a_row() {
+        assert_eq!(stack_buttons(300.0, 90.0, 150.0), (false, BUTTON_HEIGHT));
+        let (column, height) = stack_buttons(220.0, 90.0, 150.0);
+        assert!(column);
+        assert!(height > BUTTON_HEIGHT * 2.0);
+        let (_, wrapped) = stack_buttons(150.0, 90.0, 200.0);
+        assert!(
+            wrapped > height,
+            "a title wider than the bar takes two lines"
+        );
+    }
 
     #[test]
     fn the_wait_starts_over_only_when_reading_turns_into_allowing() {

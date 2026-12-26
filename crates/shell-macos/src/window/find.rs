@@ -6,18 +6,25 @@
 
 use crate::cocoa::WebViewExt;
 use std::ptr::NonNull;
+use std::time::{Duration, Instant};
 
 use block2::RcBlock;
 use noctis_core::find::{Direction, next_match_index};
 use objc2::rc::Weak;
 use objc2::runtime::AnyObject;
 use objc2::{DefinedClass, MainThreadOnly, Message};
+use objc2_app_kit::NSWorkspace;
 use objc2_foundation::{NSError, NSNumber, NSString};
-use objc2_web_kit::{WKFindConfiguration, WKFindResult};
+use objc2_web_kit::{WKFindConfiguration, WKFindResult, WKWebView};
 
 use crate::find_bar;
 use crate::swift_ui::contract::{Action, FindBarAction, FindBarSnapshot};
+use crate::ui::tokens::spacing;
 use crate::window::WindowController;
+use crate::window::find_marks;
+
+/// How long WebKit takes to fade the marks out, with room to spare.
+const MARKS_FADE: Duration = Duration::from_millis(300);
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum FindMode {
@@ -46,6 +53,10 @@ impl FindResult {
         match self {
             Self::None => String::new(),
             Self::NotFound => find_bar::NOT_FOUND_LABEL.to_owned(),
+            Self::Match { count, .. } if count > find_marks::MAX_MATCHES => {
+                format!("{}+", find_marks::MAX_MATCHES)
+            }
+            Self::Match { index: 0, count } => format!("– / {count}"),
             Self::Match { index, count } => format!("{index} / {count}"),
         }
     }
@@ -70,9 +81,22 @@ impl WindowController {
         if !ivars.state.find_bar_open() {
             return;
         }
+        self.clear_match_avoidance();
+        ivars.find_remarking.set(0);
         if find_bar.query().is_empty() {
+            self.remove_find_marks();
             self.show_find_result(FindResult::None);
             return;
+        }
+        // With no count shown (a page just loaded), the next search counts from the first match.
+        let (direction, mode) =
+            if mode == FindMode::Next && ivars.find_result.get() == FindResult::None {
+                (Direction::Forward, FindMode::NewQuery)
+            } else {
+                (direction, mode)
+            };
+        if mode == FindMode::NewQuery {
+            ivars.find_position_lost.set(false);
         }
         // Searches run on every keystroke and finish in any order; drop stale ones so a late result
         // cannot move the selection out of sync with the displayed index.
@@ -89,6 +113,10 @@ impl WindowController {
             let Some(web_view) = app.active_web_view() else {
                 return;
             };
+            if find_marks::supported(&web_view) {
+                app.mark_matches(&web_view, direction, mode);
+                return;
+            }
             // SAFETY: Creates a new configuration on the main thread.
             let configuration = unsafe { WKFindConfiguration::new(app.mtm()) };
             // SAFETY: The configuration was just created and is not shared.
@@ -126,6 +154,188 @@ impl WindowController {
         } else {
             search.call((std::ptr::null_mut(), std::ptr::null_mut()));
         }
+    }
+
+    fn mark_matches(&self, web_view: &WKWebView, direction: Direction, mode: FindMode) {
+        let ivars = self.ivars();
+        let Some(find_bar) = ivars.find_bar.get() else {
+            return;
+        };
+        // The count comes later from WebKit; the position is counted here, as WebKit loses its
+        // own once the marks are dismissed.
+        match (mode, ivars.find_result.get()) {
+            (FindMode::NewQuery, result) => {
+                let count = match result {
+                    FindResult::Match { count, .. } => count,
+                    _ => 0,
+                };
+                ivars.find_result.set(FindResult::Match { index: 1, count });
+            }
+            (FindMode::Next, FindResult::Match { index, count }) if count > 0 => {
+                self.show_find_result(FindResult::Match {
+                    index: next_position(index, count, direction, ivars.find_position_lost.get()),
+                    count,
+                });
+            }
+            (FindMode::Next, _) => {}
+        }
+        ivars.find_marked.replace(Weak::new(web_view));
+        if ivars
+            .find_unmarked_at
+            .get()
+            .is_some_and(|at| at.elapsed() < MARKS_FADE)
+        {
+            self.mark_again_after_fade();
+        }
+        find_marks::find(
+            web_view,
+            self,
+            &NSString::from_str(&find_bar.query()),
+            direction,
+            ivars.find_case_sensitive.get(),
+        );
+    }
+
+    /// WebKit marked the matches of `query` in `web_view`: `count` of them, 0 if none.
+    pub(super) fn did_mark_matches(&self, web_view: &WKWebView, query: &NSString, count: usize) {
+        let ivars = self.ivars();
+        let active = self
+            .active_web_view()
+            .is_some_and(|active| std::ptr::eq(objc2::rc::Retained::as_ptr(&active), web_view));
+        if !ivars.state.find_bar_open() || !active {
+            find_marks::hide(web_view);
+            return;
+        }
+        if ivars
+            .find_bar
+            .get()
+            .is_none_or(|bar| bar.query() != query.to_string())
+        {
+            return;
+        }
+        if count == 0 {
+            // WebKit removes the marks of a search that finds nothing.
+            ivars.find_unmarked_at.set(Some(Instant::now()));
+            self.show_find_result(FindResult::NotFound);
+            return;
+        }
+        let count = count.min(find_marks::MAX_MATCHES + 1);
+        let index = match ivars.find_result.get() {
+            FindResult::Match { index, .. } => index.min(count),
+            _ => 1,
+        };
+        self.show_find_result(FindResult::Match { index, count });
+        if NSWorkspace::sharedWorkspace().accessibilityDisplayShouldReduceMotion() {
+            find_marks::still(web_view);
+        }
+        match ivars.find_remarking.get() {
+            0 => self.reveal_match(web_view),
+            left => ivars.find_remarking.set(left - 1),
+        }
+    }
+
+    /// Marks the matches anew without moving: to the match before and back. The current match's
+    /// mark would otherwise stay where it was when a script scrolls.
+    fn mark_current_again(&self) {
+        let ivars = self.ivars();
+        let (Some(find_bar), Some(web_view)) = (ivars.find_bar.get(), self.active_web_view())
+        else {
+            return;
+        };
+        let query = NSString::from_str(&find_bar.query());
+        let case_sensitive = ivars.find_case_sensitive.get();
+        ivars.find_remarking.set(2);
+        for direction in [Direction::Backward, Direction::Forward] {
+            find_marks::find(&web_view, self, &query, direction, case_sensitive);
+        }
+    }
+
+    /// Removes the marks from the page that has them.
+    pub(super) fn remove_find_marks(&self) {
+        if let Some(web_view) = self.ivars().find_marked.borrow().load() {
+            find_marks::hide(&web_view);
+            self.ivars().find_unmarked_at.set(Some(Instant::now()));
+        }
+    }
+
+    /// A search made while marks are still fading out gets none for the other matches.
+    fn mark_again_after_fade(&self) {
+        let this = self.retain();
+        let generation = self.ivars().find_generation.get();
+        crate::cocoa::after(MARKS_FADE.as_secs_f64(), move || {
+            if this.is_current_find(generation)
+                && this.ivars().state.find_bar_open()
+                && matches!(this.ivars().find_result.get(), FindResult::Match { .. })
+            {
+                this.mark_current_again();
+            }
+        });
+    }
+
+    /// Lets the find bar go back to its place.
+    fn clear_match_avoidance(&self) {
+        if self.ivars().find_avoids.take().is_some() {
+            self.relayout_find_bar();
+        }
+    }
+
+    fn relayout_find_bar(&self) {
+        self.layout_find_bar(self.page_area());
+    }
+
+    /// Scrolls the current match out from under the bars over the page; where the page can't
+    /// scroll that far, the find bar moves below the match instead.
+    fn reveal_match(&self, web_view: &WKWebView) {
+        let Some(find_bar) = self.ivars().find_bar.get() else {
+            return;
+        };
+        // SAFETY: The superview is only used for its coordinates, on the main thread.
+        let (Some(match_frame), Some(parent)) = (find_marks::current_match(web_view), unsafe {
+            find_bar.view.superview()
+        }) else {
+            return;
+        };
+        let target = parent.convertRect_fromView(match_frame, Some(web_view));
+        let covered = [
+            Some(find_bar.view.frame()),
+            self.approval_bar_frame(),
+            self.responsive_bar_frame(self.page_area()),
+        ]
+        .into_iter()
+        .flatten()
+        .filter_map(|bar| find_bar::depth_under(target, bar))
+        .fold(None, |most: Option<f64>, depth| {
+            Some(most.map_or(depth, |most| most.max(depth)))
+        });
+        let Some(depth) = covered else {
+            return;
+        };
+        // SAFETY: Read-only getters on the main thread.
+        let zoom = unsafe { web_view.pageZoom() * web_view.magnification() };
+        let distance = (depth + spacing::SMALL) / zoom;
+        let script = format!(
+            "((d) => {{ const y = scrollY; scrollBy({{ top: -d, behavior: 'instant' }}); \
+             return y - scrollY; }})({distance})"
+        );
+        let this = self.retain();
+        let generation = self.ivars().find_generation.get();
+        let scrolled = RcBlock::new(move |result: *mut AnyObject, _error: *mut NSError| {
+            if !this.is_current_find(generation) || !this.ivars().state.find_bar_open() {
+                return;
+            }
+            // SAFETY: WebKit calls this on the main thread with an NSNumber or nil.
+            let moved = unsafe { result.as_ref() }
+                .and_then(|r| r.downcast_ref::<NSNumber>())
+                .map_or(0.0, NSNumber::doubleValue);
+            if moved + 1.0 < distance {
+                this.ivars().find_avoids.set(Some(target));
+                this.relayout_find_bar();
+            }
+            if moved > 0.0 {
+                this.mark_current_again();
+            }
+        });
+        web_view.evaluate_in_client_world(&script, Some(&scrolled));
     }
 
     fn is_current_find(&self, generation: u64) -> bool {
@@ -173,9 +383,42 @@ impl WindowController {
         }
         if let FindResult::Match { index, count } = ivars.find_result.get() {
             self.show_find_result(FindResult::Match {
-                index: next_match_index(index, count, direction),
+                index: next_position(index, count, direction, ivars.find_position_lost.get()),
                 count,
             });
+        }
+    }
+
+    /// Whether `web_view` is the page the find bar searches or has marked.
+    fn is_searched(&self, web_view: &WKWebView) -> bool {
+        let same = |other: &WKWebView| std::ptr::eq(other, web_view);
+        self.active_web_view().is_some_and(|active| same(&active))
+            || self
+                .ivars()
+                .find_marked
+                .borrow()
+                .load()
+                .is_some_and(|marked| same(&marked))
+    }
+
+    /// Another page is in `web_view`: the count belongs to the last one.
+    pub(super) fn find_page_changed(&self, web_view: &WKWebView) {
+        let ivars = self.ivars();
+        if ivars.find_result.get() == FindResult::None || !self.is_searched(web_view) {
+            return;
+        }
+        // Answers still on their way are about the last page.
+        ivars.find_generation.set(ivars.find_generation.get() + 1);
+        ivars.find_remarking.set(0);
+        self.clear_match_avoidance();
+        self.show_find_result(FindResult::None);
+    }
+
+    /// A press in the page moves where the next search starts, so which match it reaches is no
+    /// longer known until the query is searched anew.
+    pub(crate) fn find_position_lost(&self, web_view: &WKWebView) {
+        if self.is_searched(web_view) {
+            self.ivars().find_position_lost.set(true);
         }
     }
 
@@ -198,7 +441,11 @@ impl WindowController {
     /// Swift bar stays within the active side of Split View and narrows with it.
     pub(super) fn layout_find_bar(&self, page: objc2_foundation::NSRect) {
         if let Some(find_bar) = self.ivars().find_bar.get() {
-            let above = [self.responsive_bar_frame(page), self.approval_bar_frame()];
+            let above = [
+                self.responsive_bar_frame(page),
+                self.approval_bar_frame(),
+                self.ivars().find_avoids.get(),
+            ];
             let (area, width) = if find_bar.folds() {
                 let area = self
                     .active_tab()
@@ -302,6 +549,15 @@ impl WindowController {
     }
 }
 
+/// The match a step from `index` reaches, 0 standing for one that is not known.
+fn next_position(index: usize, count: usize, direction: Direction, lost: bool) -> usize {
+    if lost || index == 0 {
+        0
+    } else {
+        next_match_index(index, count, direction)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -311,5 +567,17 @@ mod tests {
         assert_eq!(FindResult::None.text(), "");
         assert_eq!(FindResult::NotFound.text(), find_bar::NOT_FOUND_LABEL);
         assert_eq!(FindResult::Match { index: 2, count: 7 }.text(), "2 / 7");
+    }
+
+    #[test]
+    fn a_lost_position_shows_only_the_count() {
+        assert_eq!(super::next_position(2, 5, Direction::Forward, false), 3);
+        let lost = super::next_position(2, 5, Direction::Forward, true);
+        assert_eq!(super::next_position(lost, 5, Direction::Backward, false), 0);
+        let shown = FindResult::Match {
+            index: lost,
+            count: 5,
+        };
+        assert_eq!(shown.text(), "– / 5");
     }
 }
