@@ -957,7 +957,7 @@ private struct SidebarItemView: View {
     var body: some View {
         switch item {
         case let .pair(left, right):
-            VStack(spacing: SidebarLayout.rowGap) {
+            VStack(alignment: .leading, spacing: SidebarLayout.rowGap) {
                 tab(left)
                 tab(right)
             }
@@ -1105,7 +1105,7 @@ private struct TabRow: View {
             }
         }
         .frame(height: SidebarLayout.tabRowHeight)
-        .frame(maxWidth: .infinity)
+        .frame(maxWidth: .infinity, alignment: .leading)
         .rowFill(hovered: hovered, selected: content.active)
         .overlay {
             if state.mergeTarget {
