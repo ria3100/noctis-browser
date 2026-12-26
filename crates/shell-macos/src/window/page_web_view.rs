@@ -52,6 +52,15 @@ define_class!(
             accepted
         }
 
+        #[unsafe(method(mouseDown:))]
+        fn mouse_down(&self, event: &NSEvent) {
+            if let Some(controller) = self.window().and_then(|w| controller_for_window(&w)) {
+                controller.find_position_lost(self);
+            }
+            // SAFETY: Calls WKWebView's implementation with the received event unchanged.
+            unsafe { msg_send![super(self), mouseDown: event] }
+        }
+
         #[unsafe(method(scrollWheel:))]
         fn scroll_wheel(&self, event: &NSEvent) {
             // SAFETY: Calls WKWebView's implementation with the received event unchanged.
@@ -65,6 +74,9 @@ define_class!(
         /// then see as a right press with no buttons held.
         #[unsafe(method(rightMouseDown:))]
         fn right_mouse_down(&self, event: &NSEvent) {
+            if let Some(controller) = self.window().and_then(|w| controller_for_window(&w)) {
+                controller.find_position_lost(self);
+            }
             held_mouse_button::while_held(held_mouse_button::RIGHT_BUTTON, || {
                 // SAFETY: Calls WKWebView's implementation with the received event unchanged.
                 let _: () = unsafe { msg_send![super(self), rightMouseDown: event] };

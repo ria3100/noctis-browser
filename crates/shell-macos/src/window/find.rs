@@ -56,6 +56,7 @@ impl FindResult {
             Self::Match { count, .. } if count > find_marks::MAX_MATCHES => {
                 format!("{}+", find_marks::MAX_MATCHES)
             }
+            Self::Match { index: 0, count } => format!("– / {count}"),
             Self::Match { index, count } => format!("{index} / {count}"),
         }
     }
@@ -86,6 +87,16 @@ impl WindowController {
             self.remove_find_marks();
             self.show_find_result(FindResult::None);
             return;
+        }
+        // With no count shown (a page just loaded), the next search counts from the first match.
+        let (direction, mode) =
+            if mode == FindMode::Next && ivars.find_result.get() == FindResult::None {
+                (Direction::Forward, FindMode::NewQuery)
+            } else {
+                (direction, mode)
+            };
+        if mode == FindMode::NewQuery {
+            ivars.find_position_lost.set(false);
         }
         // Searches run on every keystroke and finish in any order; drop stale ones so a late result
         // cannot move the selection out of sync with the displayed index.
@@ -162,7 +173,7 @@ impl WindowController {
             }
             (FindMode::Next, FindResult::Match { index, count }) if count > 0 => {
                 self.show_find_result(FindResult::Match {
-                    index: next_match_index(index, count, direction),
+                    index: next_position(index, count, direction, ivars.find_position_lost.get()),
                     count,
                 });
             }
@@ -372,9 +383,42 @@ impl WindowController {
         }
         if let FindResult::Match { index, count } = ivars.find_result.get() {
             self.show_find_result(FindResult::Match {
-                index: next_match_index(index, count, direction),
+                index: next_position(index, count, direction, ivars.find_position_lost.get()),
                 count,
             });
+        }
+    }
+
+    /// Whether `web_view` is the page the find bar searches or has marked.
+    fn is_searched(&self, web_view: &WKWebView) -> bool {
+        let same = |other: &WKWebView| std::ptr::eq(other, web_view);
+        self.active_web_view().is_some_and(|active| same(&active))
+            || self
+                .ivars()
+                .find_marked
+                .borrow()
+                .load()
+                .is_some_and(|marked| same(&marked))
+    }
+
+    /// Another page is in `web_view`: the count belongs to the last one.
+    pub(super) fn find_page_changed(&self, web_view: &WKWebView) {
+        let ivars = self.ivars();
+        if ivars.find_result.get() == FindResult::None || !self.is_searched(web_view) {
+            return;
+        }
+        // Answers still on their way are about the last page.
+        ivars.find_generation.set(ivars.find_generation.get() + 1);
+        ivars.find_remarking.set(0);
+        self.clear_match_avoidance();
+        self.show_find_result(FindResult::None);
+    }
+
+    /// A press in the page moves where the next search starts, so which match it reaches is no
+    /// longer known until the query is searched anew.
+    pub(crate) fn find_position_lost(&self, web_view: &WKWebView) {
+        if self.is_searched(web_view) {
+            self.ivars().find_position_lost.set(true);
         }
     }
 
@@ -505,6 +549,15 @@ impl WindowController {
     }
 }
 
+/// The match a step from `index` reaches, 0 standing for one that is not known.
+fn next_position(index: usize, count: usize, direction: Direction, lost: bool) -> usize {
+    if lost || index == 0 {
+        0
+    } else {
+        next_match_index(index, count, direction)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -514,5 +567,17 @@ mod tests {
         assert_eq!(FindResult::None.text(), "");
         assert_eq!(FindResult::NotFound.text(), find_bar::NOT_FOUND_LABEL);
         assert_eq!(FindResult::Match { index: 2, count: 7 }.text(), "2 / 7");
+    }
+
+    #[test]
+    fn a_lost_position_shows_only_the_count() {
+        assert_eq!(super::next_position(2, 5, Direction::Forward, false), 3);
+        let lost = super::next_position(2, 5, Direction::Forward, true);
+        assert_eq!(super::next_position(lost, 5, Direction::Backward, false), 0);
+        let shown = FindResult::Match {
+            index: lost,
+            count: 5,
+        };
+        assert_eq!(shown.text(), "– / 5");
     }
 }

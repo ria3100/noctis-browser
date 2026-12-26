@@ -550,6 +550,8 @@ pub(crate) struct Ivars {
     find_avoids: Cell<Option<NSRect>>,
     /// When the marks were last removed.
     find_unmarked_at: Cell<Option<Instant>>,
+    /// The page was pressed in since the query was searched anew.
+    find_position_lost: Cell<bool>,
     /// Answers still to come from marking the current match again.
     find_remarking: Cell<u8>,
     /// Web views loading the blocked-port error page, which has the same URL and must be let through.
@@ -1046,6 +1048,7 @@ define_class!(
             self.cancel_held_dialogs(web_view);
             crate::prompts::forget_page_dialogs(web_view);
             crate::page_url::did_commit(web_view);
+            self.find_page_changed(web_view);
             crate::agent::page_committed(web_view);
             self.forget_restoring_on_commit(web_view, navigation);
             reader::page_committed_for_reader(web_view);
