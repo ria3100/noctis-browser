@@ -12,7 +12,6 @@ pub(crate) mod help_button;
 pub(crate) mod hover;
 pub(crate) mod icon_button;
 pub(crate) mod list_row;
-pub(crate) mod multiline_field;
 pub(crate) mod reveal;
 pub(crate) mod row;
 pub(crate) mod tokens;
@@ -23,14 +22,13 @@ use objc2::rc::Retained;
 use objc2::runtime::{AnyObject, Sel};
 use objc2::{MainThreadMarker, MainThreadOnly, Message, define_class, msg_send};
 use objc2_app_kit::{
-    NSAlert, NSAppearance, NSAppearanceCustomization,
-    NSAppearanceNameAccessibilityHighContrastAqua,
+    NSAppearance, NSAppearanceCustomization, NSAppearanceNameAccessibilityHighContrastAqua,
     NSAppearanceNameAccessibilityHighContrastDarkAqua, NSAppearanceNameAqua,
     NSAppearanceNameDarkAqua, NSApplication, NSAutoresizingMaskOptions, NSBackingStoreType, NSBox,
-    NSBoxType, NSButton, NSColor, NSEvent, NSEventMask, NSEventModifierFlags, NSEventType, NSFont,
-    NSGlassEffectView, NSGlassEffectViewStyle, NSImage, NSResponder, NSTextField, NSTitlePosition,
-    NSView, NSVisualEffectBlendingMode, NSVisualEffectMaterial, NSVisualEffectState,
-    NSVisualEffectView, NSWindow, NSWindowStyleMask, NSWorkspace,
+    NSBoxType, NSButton, NSColor, NSEventModifierFlags, NSEventType, NSFont, NSGlassEffectView,
+    NSGlassEffectViewStyle, NSImage, NSResponder, NSTextField, NSTitlePosition, NSView,
+    NSVisualEffectBlendingMode, NSVisualEffectMaterial, NSVisualEffectState, NSVisualEffectView,
+    NSWindow, NSWindowStyleMask, NSWorkspace,
 };
 use objc2_foundation::{NSArray, NSObject, NSPoint, NSRect, NSSize, NSString};
 use std::cell::Cell;
@@ -531,8 +529,6 @@ pub(crate) fn make_panel_window(
     window
 }
 
-/// Key code of Esc.
-const ESCAPE_KEY_CODE: u16 = 53;
 /// Key codes of Return and of Enter on the numeric keypad.
 const RETURN_KEY_CODES: [u16; 2] = [36, 76];
 
@@ -543,152 +539,6 @@ pub(crate) fn current_return_key(mtm: MainThreadMarker) -> Option<NSEventModifie
         .currentEvent()
         .filter(|e| e.r#type() == NSEventType::KeyDown && RETURN_KEY_CODES.contains(&e.keyCode()))
         .map(|e| e.modifierFlags())
-}
-
-/// Removes its key monitor when dropped.
-pub(crate) struct EscapeMonitor(Option<Retained<AnyObject>>);
-
-impl Drop for EscapeMonitor {
-    fn drop(&mut self) {
-        if let Some(monitor) = self.0.take() {
-            // SAFETY: The monitor was returned by addLocalMonitorForEventsMatchingMask_handler and
-            // is removed only once.
-            unsafe { NSEvent::removeMonitor(&monitor) };
-        }
-    }
-}
-
-/// Confirmation of an action that cannot be undone: Cancel becomes the default button (Return)
-/// and also answers Esc, and the confirm button is marked destructive. Keep the returned monitor
-/// until the alert is answered.
-pub(crate) fn cancel_by_default(
-    alert: &NSAlert,
-    confirm: &NSButton,
-    cancel: &NSButton,
-) -> EscapeMonitor {
-    confirm.setKeyEquivalent(&NSString::from_str(""));
-    confirm.setHasDestructiveAction(true);
-    cancel.setKeyEquivalent(&NSString::from_str("\r"));
-    close_on_escape(alert, cancel)
-}
-
-/// Adds a Cancel (or Close) button titled `title` that Esc presses. AppKit gives Esc only to a
-/// button titled "Cancel" in English, so localized titles need it set.
-pub(crate) fn add_cancel_button(alert: &NSAlert, title: &str) -> Retained<NSButton> {
-    let button = alert.addButtonWithTitle(&NSString::from_str(title));
-    button.setKeyEquivalent(&NSString::from_str("\u{1b}"));
-    button
-}
-
-/// Esc presses `button` of `alert`, which keeps its own key equivalent (such as Return on the
-/// default button). Keep the returned monitor until the alert is answered.
-pub(crate) fn close_on_escape(alert: &NSAlert, button: &NSButton) -> EscapeMonitor {
-    let window = alert.window();
-    let button = button.retain();
-    let handler = RcBlock::new(move |event: NonNull<NSEvent>| -> *mut NSEvent {
-        // SAFETY: AppKit passes a valid event.
-        let event = unsafe { event.as_ref() };
-        let in_alert = event.windowNumber() == window.windowNumber();
-        if in_alert && event.keyCode() == ESCAPE_KEY_CODE {
-            // SAFETY: Clicking the alert's own button with no sender.
-            unsafe { button.performClick(None) };
-            return std::ptr::null_mut();
-        }
-        std::ptr::from_ref(event).cast_mut()
-    });
-    // SAFETY: The handler returns the event unchanged or nil, as the API requires.
-    let monitor = unsafe {
-        NSEvent::addLocalMonitorForEventsMatchingMask_handler(NSEventMask::KeyDown, &handler)
-    };
-    EscapeMonitor(monitor)
-}
-
-/// A question that grants something and should not be answered by a stray keystroke: Return does
-/// nothing, Esc answers `deny`, and the keyboard focus starts on `focus` (with Full Keyboard Access
-/// on), never on `allow`. `allow` is then chosen by clicking it, or by Space once focused. Call
-/// after the alert's accessory view is set, and keep the returned monitor until it is answered.
-pub(crate) fn no_default_button(
-    alert: &NSAlert,
-    allow: &NSButton,
-    deny: &NSButton,
-    focus: &NSView,
-) -> EscapeMonitor {
-    allow.setKeyEquivalent(&NSString::from_str(""));
-    deny.setKeyEquivalent(&NSString::from_str("\u{1b}"));
-    alert.layout();
-    let window = alert.window();
-    window.setDefaultButtonCell(None);
-    window.setAutorecalculatesKeyViewLoop(true);
-    window.setInitialFirstResponder(Some(focus));
-    let handler = RcBlock::new(move |event: NonNull<NSEvent>| -> *mut NSEvent {
-        // SAFETY: AppKit passes a valid event.
-        let event = unsafe { event.as_ref() };
-        let swallow = event.windowNumber() == window.windowNumber()
-            && RETURN_KEY_CODES.contains(&event.keyCode());
-        if swallow {
-            std::ptr::null_mut()
-        } else {
-            std::ptr::from_ref(event).cast_mut()
-        }
-    });
-    // SAFETY: The handler returns the event unchanged or nil, as the API requires.
-    let monitor = unsafe {
-        NSEvent::addLocalMonitorForEventsMatchingMask_handler(NSEventMask::KeyDown, &handler)
-    };
-    EscapeMonitor(monitor)
-}
-
-/// Stops watching text fields when dropped (see `enable_when_filled`).
-pub(crate) struct TextWatch(
-    Vec<Retained<objc2::runtime::ProtocolObject<dyn objc2::runtime::NSObjectProtocol>>>,
-);
-
-impl Drop for TextWatch {
-    fn drop(&mut self) {
-        let center = objc2_foundation::NSNotificationCenter::defaultCenter();
-        for observer in self.0.drain(..) {
-            // SAFETY: The observer was returned by addObserverForName and is removed only once.
-            unsafe { center.removeObserver(observer.as_ref()) };
-        }
-    }
-}
-
-/// Keeps `button` enabled only while every field in `fields` has text other than spaces. Keep the
-/// returned value as long as the fields are shown.
-pub(crate) fn enable_when_filled(
-    button: &NSButton,
-    fields: &[Retained<objc2_app_kit::NSTextField>],
-) -> TextWatch {
-    let fields: Vec<_> = fields.to_vec();
-    let update = {
-        let button = button.retain();
-        let fields = fields.clone();
-        move || {
-            let filled = fields
-                .iter()
-                .all(|field| !field.stringValue().to_string().trim().is_empty());
-            button.setEnabled(filled);
-        }
-    };
-    update();
-    let block = RcBlock::new(move |_: NonNull<objc2_foundation::NSNotification>| update());
-    let center = objc2_foundation::NSNotificationCenter::defaultCenter();
-    let observers = fields
-        .iter()
-        .map(|field| {
-            // SAFETY: Text fields post this notification on the main thread, and without a queue
-            // the block runs there synchronously; the observer is removed by TextWatch.
-            unsafe {
-                center.addObserverForName_object_queue_usingBlock(
-                    Some(objc2_app_kit::NSControlTextDidChangeNotification),
-                    Some(field),
-                    None,
-                    &block,
-                )
-            }
-        })
-        .collect();
-    TextWatch(observers)
 }
 
 #[cfg(test)]

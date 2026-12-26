@@ -5,29 +5,13 @@
 //! The prompt for an external program's first connection that also chooses its space: the
 //! profile's first space, or a space for agents.
 
-use std::cell::{OnceCell, RefCell};
-
 use noctis_core::agent_space::{AGENTS_SPACE_NAME, Choice, Resolved, options, resolve};
 use noctis_core::spaces::{Registry, SpaceId};
-use objc2::rc::Retained;
-use objc2::runtime::AnyObject;
-use objc2::{DefinedClass, MainThreadMarker, MainThreadOnly, define_class, msg_send, sel};
-use objc2_app_kit::{
-    NSAlert, NSAlertFirstButtonReturn, NSAlertStyle, NSApplication, NSButton,
-    NSControlStateValueOff, NSControlStateValueOn, NSPopUpButton, NSStackView, NSStackViewGravity,
-    NSTextField, NSUserInterfaceLayoutOrientation, NSView,
-};
-use objc2_foundation::{NSEdgeInsets, NSObject, NSObjectProtocol, NSSize, NSString};
+use objc2::MainThreadMarker;
+use objc2_app_kit::NSApplication;
 
 use crate::sheet::{Confirmation, Kind, RadioGroup, Radios, Reply};
 use crate::space::{self, ProfileId};
-use crate::ui::tokens::spacing;
-
-/// Width of the choices under the message.
-const ACCESSORY_WIDTH: f64 = 300.0;
-/// Indent of the note under the second choice, to line up with its title.
-const NOTE_INDENT: f64 = 22.0;
-const ROW_SPACING: f64 = spacing::STANDARD;
 
 /// What the prompt shows for a profile: its name and the two spaces offered.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -156,192 +140,9 @@ fn connect_reply(offers: &[Shown], reply: &Reply) -> Option<Answer> {
     Some(Answer { shown, agents })
 }
 
-#[derive(Default)]
-struct Ivars {
-    profiles: OnceCell<Vec<ProfileId>>,
-    popup: OnceCell<Retained<NSPopUpButton>>,
-    first: OnceCell<Retained<NSButton>>,
-    agents: OnceCell<Retained<NSButton>>,
-    /// The options as last shown.
-    shown: RefCell<Option<Shown>>,
-}
-
-define_class!(
-    /// Updates the choices when another profile is picked.
-    #[unsafe(super(NSObject))]
-    #[thread_kind = MainThreadOnly]
-    #[name = "NoctisAgentSpaceChooser"]
-    #[ivars = Ivars]
-    struct Chooser;
-
-    unsafe impl NSObjectProtocol for Chooser {}
-
-    impl Chooser {
-        #[unsafe(method(profileChanged:))]
-        fn profile_changed(&self, _sender: &AnyObject) {
-            self.refresh();
-        }
-
-        /// The radio buttons share this action, which groups them.
-        #[unsafe(method(choiceChanged:))]
-        fn choice_changed(&self, _sender: &AnyObject) {}
-    }
-);
-
-impl Chooser {
-    fn new(mtm: MainThreadMarker) -> Retained<Self> {
-        let this = Self::alloc(mtm).set_ivars(Ivars::default());
-        // SAFETY: Initializes a freshly allocated object with ivars set using NSObject's init.
-        unsafe { msg_send![super(this), init] }
-    }
-
-    fn profile(&self) -> Option<ProfileId> {
-        let profiles = self.ivars().profiles.get()?;
-        let index = self.ivars().popup.get().map_or(0, |popup| {
-            usize::try_from(popup.indexOfSelectedItem()).unwrap_or(0)
-        });
-        profiles.get(index).cloned()
-    }
-
-    /// Names the options after the chosen profile's spaces.
-    fn refresh(&self) {
-        let (Some(first), Some(agents)) = (self.ivars().first.get(), self.ivars().agents.get())
-        else {
-            return;
-        };
-        let shown = self
-            .profile()
-            .and_then(|profile| space::read_registry(|r| Shown::of(r, &profile)));
-        let Some(shown) = shown else {
-            self.ivars().shown.replace(None);
-            return;
-        };
-        let [first_title, agents_title] = shown.titles();
-        first.setTitle(&NSString::from_str(&first_title));
-        agents.setTitle(&NSString::from_str(&agents_title));
-        let same = shown.first_is_for_agents();
-        first.setEnabled(!same);
-        if same {
-            first.setState(NSControlStateValueOff);
-            agents.setState(NSControlStateValueOn);
-        }
-        self.ivars().shown.replace(Some(shown));
-    }
-
-    fn answer(&self) -> Option<Answer> {
-        let agents = self
-            .ivars()
-            .agents
-            .get()
-            .is_some_and(|agents| agents.state() == NSControlStateValueOn);
-        Some(Answer {
-            shown: self.ivars().shown.borrow().clone()?,
-            agents,
-        })
-    }
-}
-
 /// Asks whether the program may connect, and to which space; `None` when it is not allowed.
 pub(super) fn ask(name: &str, path: &str, initial: &ProfileId) -> Option<Answer> {
     let mtm = MainThreadMarker::new()?;
-    if crate::swift_ui::enabled() {
-        return ask_in_sheet(mtm, name, path, initial);
-    }
-    let chooser = Chooser::new(mtm);
-    let profiles = space::all_profiles();
-    let ids: Vec<ProfileId> = profiles.iter().map(|p| p.id.clone()).collect();
-    let initial_index = ids.iter().position(|id| id == initial).unwrap_or(0);
-    let _ = chooser.ivars().profiles.set(ids);
-
-    let stack = NSStackView::new(mtm);
-    stack.setOrientation(NSUserInterfaceLayoutOrientation::Vertical);
-    stack.setAlignment(objc2_app_kit::NSLayoutAttribute::Leading);
-    stack.setSpacing(ROW_SPACING);
-    if profiles.len() > 1 {
-        let popup = NSPopUpButton::new(mtm);
-        for profile in &profiles {
-            popup.addItemWithTitle(&NSString::from_str(&profile.name));
-        }
-        popup.selectItemAtIndex(isize::try_from(initial_index).unwrap_or(0));
-        crate::cocoa::TargetAction::set_target_action(&***popup, &chooser, sel!(profileChanged:));
-        let label =
-            NSTextField::labelWithString(&NSString::from_str(&tr!("spaces-profile-label")), mtm);
-        let row = NSStackView::stackViewWithViews(
-            &objc2_foundation::NSArray::from_slice(&[&*label as &NSView, &*popup as &NSView]),
-            mtm,
-        );
-        row.setSpacing(ROW_SPACING);
-        stack.addView_inGravity(&row, NSStackViewGravity::Top);
-        let _ = chooser.ivars().popup.set(popup);
-    }
-    let radio = |title: &str| {
-        // SAFETY: The target is the chooser, which outlives the alert's modal session.
-        unsafe {
-            NSButton::radioButtonWithTitle_target_action(
-                &NSString::from_str(title),
-                Some(&**chooser),
-                Some(sel!(choiceChanged:)),
-                mtm,
-            )
-        }
-    };
-    let first = radio("");
-    let agents = radio("");
-    first.setState(NSControlStateValueOn);
-    let note = crate::ui::form::description_label(mtm, &tr!("agent-client-create-space-note"));
-    note.setPreferredMaxLayoutWidth(ACCESSORY_WIDTH - NOTE_INDENT);
-    let note_row = NSStackView::stackViewWithViews(
-        &objc2_foundation::NSArray::from_slice(&[&*note as &NSView]),
-        mtm,
-    );
-    note_row.setEdgeInsets(NSEdgeInsets {
-        top: 0.0,
-        left: NOTE_INDENT,
-        bottom: 0.0,
-        right: 0.0,
-    });
-    for view in [&*first as &NSView, &*agents, &*note_row] {
-        stack.addView_inGravity(view, NSStackViewGravity::Top);
-    }
-    stack.setCustomSpacing_afterView(2.0, &agents);
-    let first_radio = first.clone();
-    let _ = chooser.ivars().first.set(first);
-    let _ = chooser.ivars().agents.set(agents);
-    chooser.refresh();
-    let height = stack.fittingSize().height;
-    stack.setFrameSize(NSSize::new(ACCESSORY_WIDTH, height));
-
-    let alert = NSAlert::new(mtm);
-    alert.setAlertStyle(NSAlertStyle::Warning);
-    alert.setMessageText(&NSString::from_str(&tr!(
-        "agent-client-connect-title",
-        name = name
-    )));
-    alert.setInformativeText(&NSString::from_str(&tr!(
-        "agent-client-connect-choose-message",
-        path = path
-    )));
-    alert.setAccessoryView(Some(&stack));
-    let allow = alert.addButtonWithTitle(&NSString::from_str(&tr!("agent-client-allow")));
-    let deny = alert.addButtonWithTitle(&NSString::from_str(&tr!("agent-client-deny")));
-    let focus: &NSView = match chooser.ivars().popup.get() {
-        Some(popup) => popup,
-        None => &first_radio,
-    };
-    let _keys = crate::ui::no_default_button(&alert, &allow, &deny, focus);
-    NSApplication::sharedApplication(mtm).activate();
-    if alert.runModal() != NSAlertFirstButtonReturn {
-        return None;
-    }
-    chooser.answer()
-}
-
-fn ask_in_sheet(
-    mtm: MainThreadMarker,
-    name: &str,
-    path: &str,
-    initial: &ProfileId,
-) -> Option<Answer> {
     let offers: Vec<Shown> = space::read_registry(|r| {
         r.profiles()
             .iter()

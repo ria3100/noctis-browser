@@ -210,10 +210,10 @@ use objc2::rc::Retained;
 use objc2::runtime::{AnyObject, ProtocolObject, Sel};
 use objc2::{DefinedClass, MainThreadMarker, MainThreadOnly, Message, define_class, msg_send, sel};
 use objc2_app_kit::{
-    NSAlert, NSAppearance, NSAppearanceCustomization, NSAppearanceNameDarkAqua, NSApplication,
+    NSAppearance, NSAppearanceCustomization, NSAppearanceNameDarkAqua, NSApplication,
     NSAutoresizingMaskOptions, NSBackingStoreType, NSBox, NSButton, NSControl,
     NSControlTextEditingDelegate, NSEvent, NSEventModifierFlags, NSImage, NSMenu, NSMenuDelegate,
-    NSMenuItem, NSModalResponse, NSModalResponseAbort, NSModalResponseOK, NSResponder, NSSavePanel,
+    NSMenuItem, NSModalResponse, NSModalResponseOK, NSResponder, NSSavePanel,
     NSSearchFieldDelegate, NSTextField, NSTextFieldDelegate, NSTextView, NSToolbar,
     NSToolbarDelegate, NSToolbarItem, NSToolbarItemValidation, NSView, NSVisualEffectView,
     NSWindow, NSWindowDelegate, NSWindowStyleMask, NSWindowTitleVisibility, NSWindowToolbarStyle,
@@ -687,12 +687,9 @@ define_class!(
             if let Some(control) = notification
                 .object()
                 .and_then(|o| o.downcast::<NSControl>().ok())
+                && self.is_address_bar(&control)
             {
-                if self.is_address_bar(&control) {
-                    self.update_suggestions();
-                } else {
-                    spaces::editor_text_changed(&control);
-                }
+                self.update_suggestions();
             }
         }
 
@@ -1446,13 +1443,6 @@ define_class!(
             }
         }
 
-        #[unsafe(method(sitePermissionChosen:))]
-        fn site_permission_chosen(&self, sender: &objc2_app_kit::NSPopUpButton) {
-            if let Some(item) = sender.selectedItem() {
-                site_info::choose(&item);
-            }
-        }
-
         /// representedObject is the URL.
         #[unsafe(method(openURLInNewTab:))]
         fn open_url_in_new_tab(&self, sender: &NSMenuItem) {
@@ -2055,12 +2045,6 @@ define_class!(
             }
         }
 
-        /// The New Space sheet's profile choice changed.
-        #[unsafe(method(spaceEditorProfileChanged:))]
-        fn space_editor_profile_changed(&self, sender: &objc2_app_kit::NSPopUpButton) {
-            spaces::editor_profile_changed(sender);
-        }
-
         #[unsafe(method(openBlockedPopup:))]
         fn open_blocked_popup_action(&self, sender: &NSMenuItem) {
             self.open_blocked_popup(sender);
@@ -2375,11 +2359,6 @@ define_class!(
         #[unsafe(method(addRecipe:))]
         fn add_recipe_action(&self, _sender: Option<&AnyObject>) {
             self.add_recipe();
-        }
-
-        #[unsafe(method(recipeScheduleChanged:))]
-        fn recipe_schedule_changed(&self, sender: &objc2_app_kit::NSPopUpButton) {
-            recipe_settings::schedule_changed(sender);
         }
 
         #[unsafe(method(toggleReader:))]
@@ -2779,31 +2758,6 @@ impl WindowController {
             .iter()
             .find(|tab| matches(&tab.web_view))
             .map(|tab| tab.web_view.clone())
-    }
-
-    /// Shows an NSAlert as a sheet on this window and calls `on_response` with the pressed button;
-    /// without a window, calls it immediately with `NSModalResponseAbort`. The sheet is kept in
-    /// `sheets` until closed.
-    pub(crate) fn present_alert_sheet(
-        &self,
-        alert: &NSAlert,
-        on_response: impl Fn(NSModalResponse) + 'static,
-    ) {
-        let Some(window) = self.window() else {
-            on_response(NSModalResponseAbort);
-            return;
-        };
-        let sheet: Retained<NSWindow> = alert.window();
-        self.ivars().sheets.borrow_mut().push(sheet.clone());
-        let this = self.retain();
-        let handler = RcBlock::new(move |response: NSModalResponse| {
-            this.ivars()
-                .sheets
-                .borrow_mut()
-                .retain(|s| !std::ptr::eq(&raw const **s, &raw const *sheet));
-            on_response(response);
-        });
-        alert.beginSheetModalForWindow_completionHandler(window, Some(&handler));
     }
 
     pub(crate) fn new(mtm: MainThreadMarker, kind: WindowKind) -> Retained<Self> {

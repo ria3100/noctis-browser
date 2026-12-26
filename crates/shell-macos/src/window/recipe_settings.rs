@@ -9,23 +9,15 @@ use noctis_agent::adapter::AgentKind;
 use objc2::MainThreadOnly;
 use objc2::rc::Retained;
 use objc2::sel;
-use objc2_app_kit::{
-    NSAlert, NSAlertFirstButtonReturn, NSAlertStyle, NSModalResponse, NSPopUpButton, NSStackView,
-    NSTextAlignment, NSTextField, NSView,
-};
-use objc2_foundation::{NSPoint, NSRect, NSSize, NSString};
+use objc2_app_kit::{NSStackView, NSView};
 
 use super::WindowController;
-use super::agent_prompt_settings::{
-    EDITOR_FIELD_WIDTH, EDITOR_LABEL_WIDTH, EDITOR_ROW_HEIGHT, EDITOR_TEXT_HEIGHT, choice_popup,
-    truncate,
-};
+use super::agent_prompt_settings::truncate;
 use super::command::{Command, set_control_command};
 use super::recipes::recipes_changed;
 use super::settings_window::{Row, Section};
 use crate::agent::{self, SessionId};
 use crate::agent_recipes::{self, HOUR_INTERVALS, LocalNow, Recipe, Schedule};
-use crate::cocoa::TargetAction as _;
 use crate::space::SpaceId;
 use crate::ui::button::{Kind as ButtonKind, button as ui_button};
 use crate::ui::tokens::spacing;
@@ -39,35 +31,6 @@ const KINDS: [AgentKind; 2] = [AgentKind::ClaudeCode, AgentKind::Agy];
 
 /// Never, daily, weekly, plus one entry per hour interval.
 const SCHEDULE_CHOICES: usize = 3 + HOUR_INTERVALS.len();
-
-/// Tags of the editor's weekday, hour and minute pop-up buttons.
-const TAG_WEEKDAY: isize = 1;
-const TAG_HOUR: isize = 2;
-const TAG_MINUTE: isize = 3;
-
-/// In the editor, enables the weekday only for weekly runs and the time only for daily and
-/// weekly runs.
-pub(crate) fn schedule_changed(schedule: &NSPopUpButton) {
-    // SAFETY: Reads the superview of a view on the main thread.
-    let Some(form) = (unsafe { schedule.superview() }) else {
-        return;
-    };
-    let index = selected(schedule);
-    let weekly = schedule_index(Schedule::Weekly {
-        weekday: 0,
-        minute: 0,
-    });
-    let daily = schedule_index(Schedule::Daily { minute: 0 });
-    for view in &form.subviews() {
-        if let Some(popup) = view.downcast_ref::<NSPopUpButton>() {
-            match popup.tag() {
-                TAG_WEEKDAY => popup.setEnabled(index == weekly),
-                TAG_HOUR | TAG_MINUTE => popup.setEnabled(index == daily || index == weekly),
-                _ => {}
-            }
-        }
-    }
-}
 
 fn schedule_titles() -> Vec<String> {
     let mut titles = vec![
@@ -125,23 +88,6 @@ fn describe(recipe: &Recipe) -> String {
     )
 }
 
-/// A selection of -1 maps to 0.
-fn selected(popup: &NSPopUpButton) -> usize {
-    usize::try_from(popup.indexOfSelectedItem()).unwrap_or(0)
-}
-
-struct EditorFields {
-    form: Retained<NSView>,
-    name: Retained<NSTextField>,
-    prompt: Retained<NSTextField>,
-    space: Retained<NSPopUpButton>,
-    kind: Retained<NSPopUpButton>,
-    schedule: Retained<NSPopUpButton>,
-    weekday: Retained<NSPopUpButton>,
-    hour: Retained<NSPopUpButton>,
-    minute: Retained<NSPopUpButton>,
-}
-
 /// What the editor holds: the texts, and the chosen index of each pop-up button.
 struct RecipeForm {
     name: String,
@@ -188,21 +134,6 @@ fn recipe_from(base: &Recipe, form: &RecipeForm, spaces: &[SpaceId]) -> Option<R
         schedule,
         last_slot,
     })
-}
-
-impl EditorFields {
-    fn form(&self) -> RecipeForm {
-        RecipeForm {
-            name: self.name.stringValue().to_string(),
-            prompt: self.prompt.stringValue().to_string(),
-            space: selected(&self.space),
-            kind: selected(&self.kind),
-            schedule: selected(&self.schedule),
-            weekday: selected(&self.weekday),
-            hour: selected(&self.hour),
-            minute: selected(&self.minute),
-        }
-    }
 }
 
 /// `list` with `saved` added when `new`, else in place of the recipe with its ID; `None` if that
@@ -348,155 +279,6 @@ fn recipe_reply(reply: &crate::sheet::Reply) -> Option<RecipeForm> {
         hour,
         minute,
     })
-}
-
-fn add_label(form: &NSView, text: &str, y: f64) {
-    let label = NSTextField::labelWithString(&NSString::from_str(text), form.mtm());
-    label.setAlignment(NSTextAlignment::Right);
-    label.setFrame(NSRect::new(
-        NSPoint::new(0.0, y + 4.0),
-        NSSize::new(EDITOR_LABEL_WIDTH, 20.0),
-    ));
-    form.addSubview(&label);
-}
-
-fn add_text_fields(
-    form: &NSView,
-    recipe: &Recipe,
-    x: f64,
-    name_y: f64,
-    prompt_y: f64,
-) -> (Retained<NSTextField>, Retained<NSTextField>) {
-    let mtm = form.mtm();
-    let name = crate::ui::field::text_field(mtm, &recipe.name);
-    name.setPlaceholderString(Some(&NSString::from_str(&tr!("recipes-name-placeholder"))));
-    name.setFrame(NSRect::new(
-        NSPoint::new(x, name_y + 2.0),
-        NSSize::new(EDITOR_FIELD_WIDTH, 24.0),
-    ));
-    form.addSubview(&name);
-    let prompt = crate::ui::multiline_field::multiline_field(
-        mtm,
-        &recipe.prompt,
-        &tr!("recipes-prompt-placeholder"),
-    );
-    prompt.setFrame(NSRect::new(
-        NSPoint::new(x, prompt_y + 2.0),
-        NSSize::new(EDITOR_FIELD_WIDTH, EDITOR_TEXT_HEIGHT),
-    ));
-    form.addSubview(&prompt);
-    (name, prompt)
-}
-
-/// The weekday, hour and minute pop-up buttons, tagged for `schedule_changed`; `frame` gives
-/// the frame for a row, x offset and width.
-fn time_popups(
-    recipe: &Recipe,
-    popup_frame: &impl Fn(f64, f64, f64) -> NSRect,
-) -> [Retained<NSPopUpButton>; 3] {
-    let mtm = objc2::MainThreadMarker::new().expect("settings open on the main thread");
-    let full = EDITOR_FIELD_WIDTH + 6.0;
-    let (weekday_value, minute_value) = shown_time(recipe);
-    let weekdays = agent_recipes::weekday_names();
-    let weekdays: Vec<&str> = weekdays.iter().map(String::as_str).collect();
-    let weekday = choice_popup(
-        mtm,
-        &weekdays,
-        weekday_value as usize,
-        popup_frame(4.0, 0.0, full),
-    );
-    let hours = hour_titles();
-    let hours: Vec<&str> = hours.iter().map(String::as_str).collect();
-    let half = (full - 8.0) / 2.0;
-    let hour = choice_popup(
-        mtm,
-        &hours,
-        (minute_value / 60) as usize,
-        popup_frame(5.0, 0.0, half),
-    );
-    let minutes = minute_titles();
-    let minutes: Vec<&str> = minutes.iter().map(String::as_str).collect();
-    let minute = choice_popup(
-        mtm,
-        &minutes,
-        ((minute_value % 60) / MINUTE_STEP) as usize,
-        popup_frame(5.0, half + 8.0, half),
-    );
-    weekday.setTag(TAG_WEEKDAY);
-    hour.setTag(TAG_HOUR);
-    minute.setTag(TAG_MINUTE);
-    [weekday, hour, minute]
-}
-
-fn make_editor_fields(recipe: &Recipe, spaces: &[(SpaceId, String)]) -> EditorFields {
-    let mtm = objc2::MainThreadMarker::new().expect("settings open on the main thread");
-    let height = EDITOR_ROW_HEIGHT * 6.0 + EDITOR_TEXT_HEIGHT + 8.0;
-    let width = EDITOR_LABEL_WIDTH + 8.0 + EDITOR_FIELD_WIDTH;
-    let form = NSView::initWithFrame(
-        NSView::alloc(mtm),
-        NSRect::new(NSPoint::new(0.0, 0.0), NSSize::new(width, height)),
-    );
-    let x = EDITOR_LABEL_WIDTH + 8.0;
-    let name_y = height - EDITOR_ROW_HEIGHT;
-    let prompt_y = name_y - EDITOR_TEXT_HEIGHT - 8.0;
-    let row = |n: f64| prompt_y - EDITOR_ROW_HEIGHT * n;
-    add_label(&form, &tr!("recipes-field-name"), name_y);
-    add_label(
-        &form,
-        &tr!("recipes-field-prompt"),
-        prompt_y + EDITOR_TEXT_HEIGHT - 24.0,
-    );
-    for (n, text) in [
-        (1.0, tr!("recipes-field-space")),
-        (2.0, tr!("recipes-field-agent")),
-        (3.0, tr!("recipes-field-schedule")),
-        (4.0, tr!("recipes-field-weekday")),
-        (5.0, tr!("recipes-field-time")),
-    ] {
-        add_label(&form, &text, row(n));
-    }
-    let (name, prompt) = add_text_fields(&form, recipe, x, name_y, prompt_y);
-    let popup_frame = |n: f64, offset: f64, w: f64| {
-        NSRect::new(NSPoint::new(x - 3.0 + offset, row(n)), NSSize::new(w, 26.0))
-    };
-    let full = EDITOR_FIELD_WIDTH + 6.0;
-    let space_titles: Vec<&str> = spaces.iter().map(|(_, n)| n.as_str()).collect();
-    let space_index = spaces
-        .iter()
-        .position(|(id, _)| *id == recipe.space)
-        .unwrap_or(0);
-    let space = choice_popup(mtm, &space_titles, space_index, popup_frame(1.0, 0.0, full));
-    let kind_index = KINDS.iter().position(|k| *k == recipe.kind).unwrap_or(0);
-    let kind = choice_popup(
-        mtm,
-        &KINDS.map(AgentKind::title),
-        kind_index,
-        popup_frame(2.0, 0.0, full),
-    );
-    let titles = schedule_titles();
-    let titles: Vec<&str> = titles.iter().map(String::as_str).collect();
-    let schedule = choice_popup(
-        mtm,
-        &titles,
-        schedule_index(recipe.schedule),
-        popup_frame(3.0, 0.0, full),
-    );
-    let [weekday, hour, minute] = time_popups(recipe, &popup_frame);
-    for popup in [&space, &kind, &schedule, &weekday, &hour, &minute] {
-        form.addSubview(popup);
-    }
-    schedule_changed(&schedule);
-    EditorFields {
-        form,
-        name,
-        prompt,
-        space,
-        kind,
-        schedule,
-        weekday,
-        hour,
-        minute,
-    }
 }
 
 fn delete_recipe(id: &str) {
@@ -652,34 +434,10 @@ impl WindowController {
             .map(|s| (s.id.clone(), crate::space::space_label(&s)))
             .collect();
         let space_ids: Vec<SpaceId> = spaces.iter().map(|(id, _)| id.clone()).collect();
-        if crate::swift_ui::enabled() {
-            let confirmation = editor_confirmation(title, confirm, &recipe, &spaces);
-            self.confirm(&confirmation, move |reply| {
-                if let Some(form) = recipe_reply(&reply) {
-                    save_recipe(&recipe, &form, &space_ids, new);
-                }
-            });
-            return;
-        }
-        let alert = NSAlert::new(self.mtm());
-        alert.setAlertStyle(NSAlertStyle::Informational);
-        alert.setMessageText(&NSString::from_str(title));
-        alert.setInformativeText(&NSString::from_str(&tr!("recipes-editor-message")));
-        let confirm = alert.addButtonWithTitle(&NSString::from_str(confirm));
-        crate::ui::add_cancel_button(&alert, &tr!("recipes-cancel"));
-        let fields = make_editor_fields(&recipe, &spaces);
-        fields
-            .schedule
-            .set_target_action(self, sel!(recipeScheduleChanged:));
-        let watch =
-            crate::ui::enable_when_filled(&confirm, &[fields.name.clone(), fields.prompt.clone()]);
-        alert.setAccessoryView(Some(&fields.form));
-        alert.layout();
-        alert.window().setInitialFirstResponder(Some(&fields.name));
-        self.present_alert_sheet(&alert, move |response: NSModalResponse| {
-            let _ = &watch;
-            if response == NSAlertFirstButtonReturn {
-                save_recipe(&recipe, &fields.form(), &space_ids, new);
+        let confirmation = editor_confirmation(title, confirm, &recipe, &spaces);
+        self.confirm(&confirmation, move |reply| {
+            if let Some(form) = recipe_reply(&reply) {
+                save_recipe(&recipe, &form, &space_ids, new);
             }
         });
     }

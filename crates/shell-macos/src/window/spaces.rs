@@ -7,23 +7,16 @@
 mod deletion;
 mod editor_sheet;
 
-use std::cell::RefCell;
+use objc2::rc::Retained;
+use objc2::{DefinedClass, MainThreadMarker, MainThreadOnly, Message};
+use objc2_app_kit::{NSMenu, NSMenuItem, NSWorkspace};
+use objc2_foundation::{NSString, NSURL};
 
-use objc2::rc::{Retained, Weak};
-use objc2::runtime::ProtocolObject;
-use objc2::{DefinedClass, MainThreadMarker, MainThreadOnly, Message, sel};
-use objc2_app_kit::{
-    NSAlert, NSAlertFirstButtonReturn, NSAlertStyle, NSButton, NSControl, NSLineBreakMode, NSMenu,
-    NSMenuItem, NSModalResponse, NSPopUpButton, NSTextField, NSView, NSWorkspace,
-};
-use objc2_foundation::{NSPoint, NSRect, NSSize, NSString, NSURL};
-
-use crate::cocoa::{TargetAction, menu_item};
+use crate::cocoa::menu_item;
 use crate::library;
 use crate::space::{
     self, NewSpaceProfile, NewTabChoice, Profile, ProfileId, Scope, Space, SpaceId,
 };
-use crate::ui::is_same_object;
 use crate::ui::tokens::spacing;
 use crate::window::command::{Command, command_item, set_item_command};
 use crate::window::tabs::Teardown;
@@ -35,55 +28,6 @@ const FIRST_HEADER_TOP_GAP: f64 = spacing::TIGHT;
 const SPACE_GAP: f64 = spacing::SECTION;
 /// Spacing above a header right after a collapsed space's header.
 const COLLAPSED_SPACE_GAP: f64 = spacing::SMALL;
-
-/// Width of input fields in the create/edit sheets.
-const EDITOR_FIELD_WIDTH: f64 = 220.0;
-
-/// Minimum width of field labels in the create/edit sheets (wider labels widen the column).
-const EDITOR_LABEL_WIDTH: f64 = 70.0;
-
-/// Row height in the create/edit sheets.
-const EDITOR_ROW_HEIGHT: f64 = 30.0;
-
-/// Space between the note under a key field and the next row.
-const EDITOR_KEY_NOTE_GAP: f64 = spacing::SMALL;
-
-/// Size of the "?" button beside a key field, and its distance from the field.
-const EDITOR_HELP_SIZE: f64 = 16.0;
-const EDITOR_HELP_GAP: f64 = spacing::STANDARD;
-
-/// Name and key fields; while creating, the key follows the name until the key is edited.
-struct NamedKey {
-    name: Retained<NSTextField>,
-    key: Retained<NSTextField>,
-    /// A problem with the key, under its field; hidden while there is none.
-    note: Retained<NSTextField>,
-    /// The "?" beside the key field, explaining keys.
-    help: Retained<NSButton>,
-    key_follows_name: bool,
-}
-
-impl NamedKey {
-    fn has(&self, control: &NSControl) -> bool {
-        is_same_object(&*self.name, control) || is_same_object(&*self.key, control)
-    }
-
-    fn name(&self) -> String {
-        self.name.stringValue().to_string().trim().to_owned()
-    }
-
-    fn key(&self) -> String {
-        self.key.stringValue().to_string()
-    }
-
-    /// Shows `problem` in red under the key field; nothing while the key is empty.
-    fn show(&self, problem: Option<&String>) {
-        let problem = problem.filter(|_| !self.key.stringValue().is_empty());
-        self.note
-            .setStringValue(&NSString::from_str(problem.map_or("", String::as_str)));
-        crate::ui::field::set_error(&self.key, problem.is_some());
-    }
-}
 
 /// What an editor sheet edits.
 #[derive(Clone)]
@@ -145,330 +89,6 @@ struct Filled {
     /// The profile's name and key: the profile sheet's, or a new profile's.
     profile: Option<(String, String)>,
     new_tab_agent: NewTabChoice,
-}
-
-/// Controls of an open create/edit sheet.
-struct Editor {
-    alert: Weak<NSAlert>,
-    confirm: Weak<NSButton>,
-    edited: Edited,
-    /// Absent in the profile sheet.
-    space_fields: Option<NamedKey>,
-    /// The profile sheet's fields, or the New Space sheet's for a new profile.
-    profile_fields: Option<NamedKey>,
-    /// The New Space sheet's profile choice.
-    popup: Option<Retained<NSPopUpButton>>,
-    /// The space's choice of opening the agent in new tabs (`NewTabChoice::ALL` order).
-    new_tab_agent: Option<Retained<NSPopUpButton>>,
-    form: Form,
-}
-
-impl Editor {
-    fn new_tab_agent_choice(&self) -> NewTabChoice {
-        self.new_tab_agent
-            .as_ref()
-            .and_then(|popup| usize::try_from(popup.indexOfSelectedItem()).ok())
-            .and_then(|index| NewTabChoice::ALL.get(index).copied())
-            .unwrap_or_default()
-    }
-
-    /// The profile a space key must be unique in; `None` for a new profile, where any key fits.
-    fn space_profile(&self) -> Option<&ProfileId> {
-        match &self.edited {
-            Edited::NewSpace { profile } => profile.as_ref(),
-            Edited::Space(space) => Some(&space.profile),
-            Edited::Profile(_) => None,
-        }
-    }
-
-    fn uses_profile_fields(&self) -> bool {
-        matches!(
-            self.edited,
-            Edited::Profile(_) | Edited::NewSpace { profile: None }
-        )
-    }
-
-    fn space_key_problem(&self, key: &str) -> Option<String> {
-        space_key_problem(&self.edited, self.space_profile(), key)
-    }
-
-    fn profile_key_problem(&self, key: &str) -> Option<String> {
-        profile_key_problem(&self.edited, key)
-    }
-
-    /// Whether the sheet can be confirmed as filled in.
-    fn accepted(&self) -> bool {
-        let space_ok = self.space_fields.as_ref().is_none_or(|fields| {
-            !fields.name().is_empty() && self.space_key_problem(&fields.key()).is_none()
-        });
-        let profile_ok = !self.uses_profile_fields()
-            || self.profile_fields.as_ref().is_some_and(|fields| {
-                !fields.name().is_empty() && self.profile_key_problem(&fields.key()).is_none()
-            });
-        space_ok && profile_ok
-    }
-
-    /// Updates the key problems and the confirm button; returns whether the form's height changed,
-    /// so the sheet needs laying out again.
-    fn refresh(&self) -> bool {
-        if let Some(fields) = &self.space_fields {
-            let problem = self.space_key_problem(&fields.key());
-            fields.show(problem.as_ref());
-        }
-        if let Some(fields) = &self.profile_fields {
-            let problem = self.profile_key_problem(&fields.key());
-            fields.show(problem.as_ref());
-        }
-        if let Some(button) = self.confirm.load() {
-            button.setEnabled(self.accepted());
-        }
-        self.form
-            .arrange(matches!(self.edited, Edited::NewSpace { profile: None }))
-    }
-
-    /// Fills in a following space key again, as the choice of profile changes which keys are free.
-    fn suggest_space_key(&self) {
-        if let Some(fields) = self.space_fields.as_ref().filter(|f| f.key_follows_name) {
-            let suggested =
-                space::suggested_key(self.space_profile(), &fields.name()).unwrap_or_default();
-            fields.key.setStringValue(&NSString::from_str(&suggested));
-        }
-    }
-}
-
-/// What an editor sheet is built from.
-struct EditorParts {
-    rows: Vec<FormRow>,
-    popup: Option<Retained<NSPopUpButton>>,
-    profile_fields: Option<NamedKey>,
-    space_fields: Option<NamedKey>,
-    new_tab_agent: Option<Retained<NSPopUpButton>>,
-}
-
-/// How a form row's control is placed.
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum RowKind {
-    Field,
-    Popup,
-    Text,
-}
-
-struct FormRow {
-    label: Retained<NSTextField>,
-    control: Retained<NSView>,
-    kind: RowKind,
-    /// A note under the control, taking room only while it has text.
-    note: Option<Retained<NSTextField>>,
-    /// A button right of the control.
-    accessory: Option<Retained<NSButton>>,
-    /// Shown only while a new profile is chosen.
-    for_new_profile: bool,
-}
-
-impl FormRow {
-    fn new(mtm: MainThreadMarker, label: &str, control: &NSView, kind: RowKind) -> FormRow {
-        let label = NSTextField::labelWithString(&NSString::from_str(label), mtm);
-        label.setAlignment(objc2_app_kit::NSTextAlignment::Right);
-        FormRow {
-            label,
-            control: control.retain(),
-            kind,
-            note: None,
-            accessory: None,
-            for_new_profile: false,
-        }
-    }
-}
-
-/// Labeled rows of a sheet, laid out top to bottom with right-aligned labels.
-struct Form {
-    view: Retained<NSView>,
-    rows: Vec<FormRow>,
-    label_width: f64,
-}
-
-impl Form {
-    fn new(mtm: MainThreadMarker, rows: Vec<FormRow>) -> Form {
-        let label_width = rows
-            .iter()
-            .map(|row| row.label.fittingSize().width.ceil())
-            .fold(EDITOR_LABEL_WIDTH, f64::max);
-        let view = NSView::new(mtm);
-        for row in &rows {
-            view.addSubview(&row.label);
-            view.addSubview(&row.control);
-            if let Some(note) = &row.note {
-                view.addSubview(note);
-            }
-            if let Some(accessory) = &row.accessory {
-                view.addSubview(accessory);
-            }
-        }
-        Form {
-            view,
-            rows,
-            label_width,
-        }
-    }
-
-    /// Places the rows, hiding those for a new profile unless `new_profile`, and sizes the form;
-    /// returns whether its height changed.
-    fn arrange(&self, new_profile: bool) -> bool {
-        let shown = |row: &FormRow| !row.for_new_profile || new_profile;
-        let note_height = |row: &FormRow| row.note.as_ref().map_or(0.0, |note| note_height(note));
-        let height: f64 = self
-            .rows
-            .iter()
-            .filter(|row| shown(row))
-            .map(|row| EDITOR_ROW_HEIGHT + note_height(row))
-            .sum();
-        let field_x = self.label_width + 8.0;
-        let width = field_x + EDITOR_FIELD_WIDTH + EDITOR_HELP_GAP + EDITOR_HELP_SIZE;
-        let changed = (self.view.frame().size.height - height).abs() > f64::EPSILON;
-        self.view.setFrameSize(NSSize::new(width, height));
-        let mut top = height;
-        for row in &self.rows {
-            let visible = shown(row);
-            row.label.setHidden(!visible);
-            row.control.setHidden(!visible);
-            let note = row.note.as_ref().map(|note| (note, note_height(row)));
-            if let Some((note, height)) = note {
-                note.setHidden(!visible || height == 0.0);
-            }
-            if let Some(accessory) = &row.accessory {
-                accessory.setHidden(!visible);
-            }
-            if !visible {
-                continue;
-            }
-            let y = top - EDITOR_ROW_HEIGHT + 4.0;
-            row.label.setFrame(NSRect::new(
-                NSPoint::new(0.0, y + 2.0),
-                NSSize::new(self.label_width, 20.0),
-            ));
-            // Pop-up buttons extend past their visible bezel, so they get a slightly larger frame.
-            let (inset, offset, height) = match row.kind {
-                RowKind::Field => (0.0, 0.0, 24.0),
-                RowKind::Popup => (3.0, -2.0, 26.0),
-                RowKind::Text => (0.0, 2.0, 20.0),
-            };
-            row.control.setFrame(NSRect::new(
-                NSPoint::new(field_x - inset, y + offset),
-                NSSize::new(EDITOR_FIELD_WIDTH + inset * 2.0, height),
-            ));
-            if let Some(accessory) = &row.accessory {
-                accessory.setFrame(NSRect::new(
-                    NSPoint::new(
-                        field_x + EDITOR_FIELD_WIDTH + EDITOR_HELP_GAP,
-                        y + (height - EDITOR_HELP_SIZE) / 2.0,
-                    ),
-                    NSSize::new(EDITOR_HELP_SIZE, EDITOR_HELP_SIZE),
-                ));
-            }
-            top -= EDITOR_ROW_HEIGHT;
-            if let Some((note, note_height)) = note.filter(|(_, h)| *h > 0.0) {
-                note.setFrame(NSRect::new(
-                    NSPoint::new(field_x, y - note_height),
-                    NSSize::new(EDITOR_FIELD_WIDTH, note_height - 2.0),
-                ));
-                top -= note_height;
-            }
-        }
-        changed
-    }
-}
-
-thread_local! {
-    /// One per open create/edit sheet (each window can show one).
-    static EDITORS: RefCell<Vec<Editor>> = const { RefCell::new(Vec::new()) };
-}
-
-/// Called on text changes in controls of a window's sheets; updates the create/edit sheet whose
-/// name or key field is `control`.
-pub(super) fn editor_text_changed(control: &NSControl) {
-    let resized: Vec<Retained<NSAlert>> = EDITORS.with_borrow_mut(|editors| {
-        let mut resized = Vec::new();
-        for editor in editors.iter_mut() {
-            let profile = editor.space_profile().cloned();
-            let mut changed = false;
-            for (fields, is_space) in [
-                (editor.space_fields.as_mut(), true),
-                (editor.profile_fields.as_mut(), false),
-            ] {
-                let Some(fields) = fields.filter(|f| f.has(control)) else {
-                    continue;
-                };
-                changed = true;
-                if is_same_object(&*fields.key, control) {
-                    fields.key_follows_name = false;
-                } else if fields.key_follows_name {
-                    let name = fields.name();
-                    let suggested = if is_space {
-                        space::suggested_key(profile.as_ref(), &name)
-                    } else {
-                        space::suggested_profile_key(&name)
-                    };
-                    fields
-                        .key
-                        .setStringValue(&NSString::from_str(&suggested.unwrap_or_default()));
-                }
-            }
-            if changed && editor.refresh() {
-                resized.extend(editor.alert.load());
-            }
-        }
-        resized
-    });
-    // Laid out outside the borrow, as AppKit may report text changes while doing so.
-    for alert in resized {
-        alert.layout();
-    }
-}
-
-/// The New Space sheet's profile choice changed: shows or hides the new profile's fields.
-pub(super) fn editor_profile_changed(popup: &NSPopUpButton) {
-    let changed = EDITORS.with_borrow_mut(|editors| {
-        let editor = editors.iter_mut().find(|e| {
-            e.popup
-                .as_ref()
-                .is_some_and(|p| is_same_object(&**p, popup))
-        })?;
-        let profile = popup
-            .selectedItem()
-            .and_then(|item| item.representedObject())
-            .and_then(|object| object.downcast::<NSString>().ok())
-            .map(|id| ProfileId::new(id.to_string()))
-            .filter(|id| space::profile(id).is_some());
-        let new_profile = profile.is_none();
-        editor.edited = Edited::NewSpace { profile };
-        editor.suggest_space_key();
-        editor.refresh();
-        let first = editor
-            .profile_fields
-            .as_ref()
-            .filter(|_| new_profile)
-            .map(|fields| fields.name.clone());
-        Some((editor.alert.load(), first))
-    });
-    // Laid out outside the borrow, as AppKit may report text changes while doing so.
-    if let Some((Some(alert), first)) = changed {
-        alert.layout();
-        if let Some(field) = first {
-            alert.window().makeFirstResponder(Some(&field));
-        }
-    }
-}
-
-/// Removes and returns the editor of the sheet whose confirm button is `button`.
-fn take_editor(button: &NSButton) -> Option<Editor> {
-    EDITORS.with_borrow_mut(|editors| {
-        let index = editors.iter().position(|e| {
-            e.confirm
-                .load()
-                .is_some_and(|b| is_same_object(&*b, button))
-        })?;
-        Some(editors.remove(index))
-    })
 }
 
 impl WindowController {
@@ -612,16 +232,16 @@ impl WindowController {
                     .and_then(|space| space::profile_of(&space))
             })
             .or_else(|| space::profiles().into_iter().next());
-        self.present_editor(Edited::NewSpace { profile });
+        self.present_editor_sheet(&Edited::NewSpace { profile });
     }
 
     pub(crate) fn present_edit_space(&self, space: &Space) {
-        self.present_editor(Edited::Space(space.clone()));
+        self.present_editor_sheet(&Edited::Space(space.clone()));
     }
 
     pub(crate) fn present_edit_profile(&self, profile: &ProfileId) {
         if let Some(profile) = space::profile(profile) {
-            self.present_editor(Edited::Profile(profile));
+            self.present_editor_sheet(&Edited::Profile(profile));
         }
     }
 
@@ -642,194 +262,6 @@ impl WindowController {
         crate::cocoa::after(0.0, move || {
             this.notify(&tr!("spaces-key-change-failed"), &message);
         });
-    }
-
-    /// The New Space, Edit Space or Edit Profile sheet. Changes are applied only with non-empty
-    /// names and accepted keys.
-    fn present_editor(&self, edited: Edited) {
-        if crate::swift_ui::enabled() {
-            self.present_editor_sheet(&edited);
-            return;
-        }
-        let mtm = self.mtm();
-        let several = space::has_several_profiles();
-        let (title, confirm, description) = match &edited {
-            Edited::NewSpace { .. } => (
-                tr!("spaces-new-title"),
-                tr!("spaces-create"),
-                Some(tr!("spaces-editor-description")),
-            ),
-            Edited::Space(_) => (
-                tr!("spaces-edit-title"),
-                tr!("spaces-save"),
-                several.then(|| tr!("spaces-editor-description")),
-            ),
-            Edited::Profile(profile) => {
-                let names: Vec<String> = space::spaces_of(&profile.id)
-                    .into_iter()
-                    .map(|s| s.name)
-                    .collect();
-                (
-                    tr!("spaces-profile-edit-title"),
-                    tr!("spaces-save"),
-                    Some(tr!(
-                        "spaces-profile-editor-description",
-                        spaces = space::list_text(&names)
-                    )),
-                )
-            }
-        };
-        let alert = NSAlert::new(mtm);
-        alert.setAlertStyle(NSAlertStyle::Informational);
-        alert.setMessageText(&NSString::from_str(&title));
-        if let Some(description) = description {
-            alert.setInformativeText(&NSString::from_str(&description));
-        }
-        let confirm = alert.addButtonWithTitle(&NSString::from_str(&confirm));
-        crate::ui::add_cancel_button(&alert, &tr!("spaces-cancel"));
-
-        let EditorParts {
-            rows,
-            popup,
-            profile_fields,
-            space_fields,
-            new_tab_agent,
-        } = self.editor_parts(&edited, several);
-        let form = Form::new(mtm, rows);
-        form.arrange(matches!(edited, Edited::NewSpace { profile: None }));
-        alert.setAccessoryView(Some(&form.view));
-        let first = match (&edited, &profile_fields, &space_fields) {
-            (Edited::Profile(_), Some(fields), _) | (_, _, Some(fields)) => fields.name.clone(),
-            _ => return,
-        };
-        alert.window().setInitialFirstResponder(Some(&first));
-        // Tab follows the rows (the "?" buttons and pop-ups included), as rows appear and disappear.
-        alert.window().setAutorecalculatesKeyViewLoop(true);
-        let editor = Editor {
-            alert: Weak::from_retained(&alert),
-            confirm: Weak::from_retained(&confirm),
-            edited,
-            space_fields,
-            profile_fields,
-            popup,
-            new_tab_agent,
-            form,
-        };
-        editor.refresh();
-        alert.layout();
-        EDITORS.with_borrow_mut(|editors| editors.push(editor));
-
-        let this = self.retain();
-        self.present_alert_sheet(&alert, move |response: NSModalResponse| {
-            let Some(editor) = take_editor(&confirm) else {
-                return;
-            };
-            if response != NSAlertFirstButtonReturn || !editor.accepted() {
-                return;
-            }
-            this.apply_editor(&Filled {
-                space: editor.space_fields.as_ref().map(|f| (f.name(), f.key())),
-                profile: editor.profile_fields.as_ref().map(|f| (f.name(), f.key())),
-                new_tab_agent: editor.new_tab_agent_choice(),
-                edited: editor.edited,
-            });
-        });
-    }
-
-    /// The rows of an editor sheet for `edited`, with the controls read when it closes.
-    fn editor_parts(&self, edited: &Edited, several: bool) -> EditorParts {
-        let mtm = self.mtm();
-        let mut rows = Vec::new();
-        let mut popup = None;
-        let mut profile_fields = None;
-        let mut space_fields = None;
-        let mut new_tab_agent = None;
-        match edited {
-            Edited::NewSpace { profile } => {
-                let choice = self.profile_popup(profile.as_ref());
-                rows.push(FormRow::new(
-                    mtm,
-                    &tr!("spaces-profile-label"),
-                    &choice,
-                    RowKind::Popup,
-                ));
-                popup = Some(choice);
-                let placeholder = tr!("spaces-profile-name-placeholder");
-                let fields = self.named_key_fields("", "", &placeholder, true);
-                push_named_key(
-                    &mut rows,
-                    &fields,
-                    [
-                        tr!("spaces-profile-name-label"),
-                        tr!("spaces-profile-key-label"),
-                    ],
-                    true,
-                );
-                profile_fields = Some(fields);
-            }
-            Edited::Space(space) if several => {
-                let name = NSTextField::labelWithString(
-                    &NSString::from_str(&space::profile_name(&space.profile)),
-                    mtm,
-                );
-                name.setLineBreakMode(NSLineBreakMode::ByTruncatingTail);
-                rows.push(FormRow::new(
-                    mtm,
-                    &tr!("spaces-profile-label"),
-                    &name,
-                    RowKind::Text,
-                ));
-            }
-            Edited::Space(_) => {}
-            Edited::Profile(profile) => {
-                let mut fields = self.named_key_fields(&profile.name, &profile.key, "", true);
-                fields.key_follows_name = false;
-                push_named_key(
-                    &mut rows,
-                    &fields,
-                    [tr!("spaces-editor-name"), tr!("spaces-editor-key")],
-                    false,
-                );
-                profile_fields = Some(fields);
-            }
-        }
-        let new_space = matches!(edited, Edited::NewSpace { .. });
-        let space = match edited {
-            Edited::Space(space) => Some(space),
-            _ => None,
-        };
-        if new_space || space.is_some() {
-            let (name, key) = space.map_or_default(|s| (s.name.clone(), s.key.clone()));
-            let placeholder = tr!("spaces-editor-name-placeholder");
-            let mut fields = self.named_key_fields(&name, &key, &placeholder, false);
-            fields.key_follows_name = new_space;
-            push_named_key(
-                &mut rows,
-                &fields,
-                [tr!("spaces-editor-name"), tr!("spaces-editor-key")],
-                false,
-            );
-            space_fields = Some(fields);
-            let choice = new_tab_choice_popup(
-                mtm,
-                space.map_or_default(|s| s.new_tab_agent),
-                super::settings::new_tab_opens_agent(),
-            );
-            rows.push(FormRow::new(
-                mtm,
-                &tr!("spaces-editor-new-tab-agent"),
-                &choice,
-                RowKind::Popup,
-            ));
-            new_tab_agent = Some(choice);
-        }
-        EditorParts {
-            rows,
-            popup,
-            profile_fields,
-            space_fields,
-            new_tab_agent,
-        }
     }
 
     /// Saves what a confirmed editor sheet holds.
@@ -888,77 +320,6 @@ impl WindowController {
                 }
                 spaces_changed();
             }
-        }
-    }
-
-    /// The New Space sheet's profile choice: every profile, then New Profile.
-    fn profile_popup(&self, selected: Option<&ProfileId>) -> Retained<NSPopUpButton> {
-        let mtm = self.mtm();
-        let popup = NSPopUpButton::new(mtm);
-        let profiles = space::all_profiles();
-        // Items carry the profile's ID, so a profile added or removed meanwhile does not shift
-        // the choice; the new profile item carries none.
-        for profile in &profiles {
-            crate::cocoa::add_popup_item(&popup, &profile.name);
-            if let Some(item) = popup.lastItem() {
-                crate::cocoa::set_represented_object(
-                    &item,
-                    &NSString::from_str(profile.id.as_str()),
-                );
-                if selected == Some(&profile.id) {
-                    popup.selectItem(Some(&item));
-                }
-            }
-        }
-        if let Some(menu) = popup.menu() {
-            menu.addItem(&objc2_app_kit::NSMenuItem::separatorItem(mtm));
-        }
-        crate::cocoa::add_popup_item(&popup, &tr!("spaces-new-profile"));
-        if !selected.is_some_and(|id| profiles.iter().any(|p| p.id == *id))
-            && let Some(item) = popup.lastItem()
-        {
-            popup.selectItem(Some(&item));
-        }
-        popup.set_target_action(self, sel!(spaceEditorProfileChanged:));
-        popup
-    }
-
-    /// Name and key fields of an editor sheet, whose help explains profile keys if `profile`; their
-    /// text changes reach `editor_text_changed`.
-    fn named_key_fields(
-        &self,
-        name: &str,
-        key: &str,
-        placeholder: &str,
-        profile: bool,
-    ) -> NamedKey {
-        let mtm = self.mtm();
-        let name = crate::ui::field::text_field(mtm, name);
-        if !placeholder.is_empty() {
-            name.setPlaceholderString(Some(&NSString::from_str(placeholder)));
-        }
-        let key = crate::ui::field::text_field(mtm, key);
-        // SAFETY: The controller outlives its sheets; the delegate is weak.
-        unsafe {
-            name.setDelegate(Some(ProtocolObject::from_ref(self)));
-            key.setDelegate(Some(ProtocolObject::from_ref(self)));
-        }
-        let note = crate::ui::field::error_label(mtm);
-        let (label, help) = if profile {
-            (
-                tr!("spaces-profile-key-help"),
-                tr!("spaces-profile-key-note"),
-            )
-        } else {
-            (tr!("spaces-space-key-help"), tr!("spaces-editor-key-note"))
-        };
-        let help = crate::ui::help_button::help_button(mtm, &label, &help);
-        NamedKey {
-            name,
-            key,
-            note,
-            help,
-            key_follows_name: true,
         }
     }
 
@@ -1032,25 +393,6 @@ pub(super) fn gaps_after(views: &[(ListView, bool)]) -> Vec<Option<f64>> {
     gaps
 }
 
-/// Choices of a new tab setting for a space, in `NewTabChoice::ALL` order, with `choice` selected;
-/// the first names what the app-wide setting (`app_wide`) does.
-fn new_tab_choice_popup(
-    mtm: MainThreadMarker,
-    choice: NewTabChoice,
-    app_wide: bool,
-) -> Retained<NSPopUpButton> {
-    let popup = NSPopUpButton::new(mtm);
-    for title in new_tab_choice_titles(app_wide) {
-        crate::cocoa::add_popup_item(&popup, &title);
-    }
-    let index = NewTabChoice::ALL
-        .iter()
-        .position(|c| *c == choice)
-        .unwrap_or(0);
-    popup.selectItemAtIndex(isize::try_from(index).unwrap_or(0));
-    popup
-}
-
 /// The titles of the new tab choices, in `NewTabChoice::ALL` order.
 fn new_tab_choice_titles(app_wide: bool) -> Vec<String> {
     let app_wide = if app_wide { "open" } else { "dont-open" };
@@ -1072,28 +414,6 @@ pub(super) fn first_character(name: &str) -> String {
     }
     let range = name.rangeOfComposedCharacterSequenceAtIndex(0);
     name.substringWithRange(range).to_string()
-}
-
-/// Adds rows for `fields` labeled `labels` (name, key), with the key's problems under its field
-/// and its help button beside it.
-fn push_named_key(
-    rows: &mut Vec<FormRow>,
-    fields: &NamedKey,
-    labels: [String; 2],
-    for_new_profile: bool,
-) {
-    let mtm = fields.name.mtm();
-    let [name, key] = labels;
-    rows.push(FormRow {
-        for_new_profile,
-        ..FormRow::new(mtm, &name, &fields.name, RowKind::Field)
-    });
-    rows.push(FormRow {
-        for_new_profile,
-        note: Some(fields.note.clone()),
-        accessory: Some(fields.help.clone()),
-        ..FormRow::new(mtm, &key, &fields.key, RowKind::Field)
-    });
 }
 
 pub(crate) fn spaces_changed() {
@@ -1167,22 +487,6 @@ fn delete_space(mtm: MainThreadMarker, target: &Space) {
         crate::user_profile::remove_profile(mtm, &profile.id);
     }
     spaces_changed();
-}
-
-/// The height a note under a key field needs: none while empty, else its height at the field width
-/// plus the gap to the next row (the text's length varies by language).
-fn note_height(note: &NSTextField) -> f64 {
-    if note.stringValue().length() == 0 {
-        return 0.0;
-    }
-    let bounds = NSRect::new(
-        NSPoint::new(0.0, 0.0),
-        NSSize::new(EDITOR_FIELD_WIDTH, f64::MAX),
-    );
-    let text_height = note
-        .cell()
-        .map_or(0.0, |cell| cell.cellSizeForBounds(bounds).height);
-    text_height.ceil() + EDITOR_KEY_NOTE_GAP
 }
 
 /// Adds `groups` of (title, action) items to `menu`, separated by lines, each item tagged with `tag`.

@@ -3,7 +3,7 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 //! Confirmation sheets: what a sheet says and which keys answer it, decided here for every kind
-//! of sheet, and shown by the Swift UI or as an `NSAlert`.
+//! of sheet, and shown in Swift.
 //!
 //! - An action that cannot be undone: Return and Esc cancel, focus starts on Cancel, and the
 //!   confirm button has no key and is drawn as destructive.
@@ -16,15 +16,12 @@
 //! whose view goes away is cancelled. A key pressed before the sheet appeared does not answer it.
 //! When it closes, focus goes back to where it was in the window, as with any sheet.
 
-use std::cell::{Cell, RefCell};
+use std::cell::RefCell;
 use std::rc::Rc;
 
 use objc2::rc::Retained;
-use objc2::{DefinedClass, MainThreadMarker, MainThreadOnly};
-use objc2_app_kit::{
-    NSAlert, NSAlertFirstButtonReturn, NSAlertStyle, NSApplication, NSButton, NSWindow,
-};
-use objc2_foundation::NSString;
+use objc2::{DefinedClass, MainThreadMarker};
+use objc2_app_kit::{NSApplication, NSWindow};
 
 use crate::swift_ui::Answered;
 use crate::swift_ui::contract::{
@@ -40,14 +37,10 @@ const CANCEL: u32 = 0;
 const SHEET_MARGIN: f64 = 80.0;
 /// The room a sheet gets when there is no screen to measure.
 const MIN_ROOM: f64 = 400.0;
-/// The width of code shown in an alert.
-const CODE_WIDTH: f64 = 420.0;
 /// The icon beside a sheet's title, in pixels (two per point).
 const ICON_PIXELS: f64 = 128.0;
 /// A third button, between cancelling and confirming (keeping an extension's current version).
 const ALTERNATE: u32 = 2;
-/// The size of the alert's text field without the Swift UI.
-const FIELD_WIDTH: f64 = 260.0;
 const CONFIRM: u32 = 1;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -84,9 +77,9 @@ pub(crate) struct Confirmation {
     pub(crate) columns: bool,
     /// The field (counting fields only) focus starts in.
     pub(crate) focus_field: usize,
-    /// "?" buttons beside fields, as (item, label, text). The `NSAlert` form shows none.
+    /// "?" buttons beside fields, as (item, label, text).
     pub(crate) helps: Vec<(usize, String, String)>,
-    /// Checks the form as it is filled in; only the Swift sheet calls it.
+    /// Checks the form as it is filled in.
     pub(crate) live: Option<Live>,
     /// Shown beside the title (an extension's icon).
     pub(crate) icon: Option<Retained<objc2_app_kit::NSImage>>,
@@ -402,16 +395,12 @@ fn sheet_item(item: &Item) -> SheetItem {
 /// elsewhere; the reply is then a cancel.
 pub(crate) struct Shown {
     window: Retained<NSWindow>,
-    request: Option<u64>,
+    request: u64,
 }
 
 impl Shown {
     pub(crate) fn withdraw(&self) {
-        if let Some(request) = self.request {
-            crate::swift_ui::cancel(request);
-        } else if let Some(parent) = self.window.sheetParent() {
-            parent.endSheet_returnCode(&self.window, objc2_app_kit::NSModalResponseAbort);
-        }
+        crate::swift_ui::cancel(self.request);
     }
 }
 
@@ -812,21 +801,6 @@ pub(crate) fn present(
         on_reply(Reply::CANCELLED);
         return None;
     };
-    if crate::swift_ui::enabled() {
-        present_in_swift(parent, confirmation, on_reply)
-    } else {
-        Some(Rc::new(Shown {
-            window: present_alert(parent, confirmation, on_reply),
-            request: None,
-        }))
-    }
-}
-
-fn present_in_swift(
-    parent: &NSWindow,
-    confirmation: &Confirmation,
-    on_reply: impl FnOnce(Reply) + 'static,
-) -> Option<Rc<Shown>> {
     let shown: Rc<RefCell<Option<Retained<NSWindow>>>> = Rc::default();
     let live = confirmation.live.clone();
     let view = {
@@ -862,296 +836,13 @@ fn present_in_swift(
     parent.beginSheet_completionHandler(&sheet, None);
     Some(Rc::new(Shown {
         window: sheet,
-        request: Some(request),
+        request,
     }))
-}
-
-fn present_alert(
-    parent: &NSWindow,
-    confirmation: &Confirmation,
-    on_reply: impl FnOnce(Reply) + 'static,
-) -> Retained<NSWindow> {
-    let (alert, read) = build_alert(parent.mtm(), confirmation);
-    let on_reply = Cell::new(Some(on_reply));
-    let handler = block2::RcBlock::new(move |response: objc2_app_kit::NSModalResponse| {
-        if let Some(on_reply) = on_reply.take() {
-            on_reply(read(response));
-        }
-    });
-    alert.beginSheetModalForWindow_completionHandler(parent, Some(&handler));
-    alert.window()
-}
-
-/// An `NSAlert` for `confirmation`, and what turns its response into the reply (keep it until
-/// the alert is answered: it holds the alert's key monitor).
-fn build_alert(
-    mtm: MainThreadMarker,
-    confirmation: &Confirmation,
-) -> (
-    Retained<NSAlert>,
-    impl Fn(objc2_app_kit::NSModalResponse) -> Reply + 'static,
-) {
-    let alert = NSAlert::new(mtm);
-    alert.setMessageText(&NSString::from_str(&confirmation.title));
-    let mut text = confirmation.message.clone();
-    if !confirmation.code {
-        for line in &confirmation.lines {
-            if !text.is_empty() {
-                text.push('\n');
-            }
-            text.push_str(line);
-        }
-    }
-    alert.setInformativeText(&NSString::from_str(&text));
-    if confirmation.code {
-        alert.setAccessoryView(Some(&code_view(mtm, &confirmation.lines.join("\n"))));
-    }
-    if confirmation.kind == Kind::Destructive {
-        alert.setAlertStyle(NSAlertStyle::Warning);
-    }
-    if let Some(icon) = &confirmation.icon {
-        // SAFETY: The alert only retains the image to draw it.
-        unsafe { alert.setIcon(Some(icon)) };
-    }
-    let confirm = alert.addButtonWithTitle(&NSString::from_str(&confirmation.confirm));
-    let alternate = confirmation
-        .alternate
-        .as_ref()
-        .map(|title| alert.addButtonWithTitle(&NSString::from_str(title)));
-    let cancel = if confirmation.kind == Kind::Notice {
-        confirm.clone()
-    } else {
-        crate::ui::add_cancel_button(&alert, &confirmation.cancel)
-    };
-    // Only Return's and Esc's buttons have keys.
-    if let Some(alternate) = &alternate {
-        alternate.setKeyEquivalent(&NSString::from_str(""));
-    }
-    let has_alternate = alternate.is_some();
-    if let Some(checkbox) = &confirmation.checkbox {
-        alert.setShowsSuppressionButton(true);
-        if let Some(button) = alert.suppressionButton() {
-            button.setTitle(&NSString::from_str(checkbox));
-        }
-    }
-    let controls: Vec<Control> = confirmation
-        .items
-        .iter()
-        .map(|item| alert_control(mtm, item))
-        .collect();
-    if !controls.is_empty() {
-        let stack = objc2_app_kit::NSStackView::new(mtm);
-        stack.setOrientation(objc2_app_kit::NSUserInterfaceLayoutOrientation::Vertical);
-        stack.setAlignment(objc2_app_kit::NSLayoutAttribute::Leading);
-        stack.setSpacing(crate::ui::tokens::spacing::STANDARD);
-        for control in &controls {
-            stack.addArrangedSubview(control.view());
-        }
-        let height = stack.fittingSize().height;
-        stack.setFrame(objc2_foundation::NSRect::new(
-            objc2_foundation::NSPoint::new(0.0, 0.0),
-            objc2_foundation::NSSize::new(FIELD_WIDTH, height),
-        ));
-        alert.setAccessoryView(Some(&stack));
-        alert.layout();
-        let fields: Vec<&Retained<objc2_app_kit::NSTextField>> = controls
-            .iter()
-            .filter_map(|c| match c {
-                Control::Field(f, _) => Some(f),
-                _ => None,
-            })
-            .collect();
-        let focus = fields.get(confirmation.focus_field).or(fields.first());
-        alert
-            .window()
-            .setInitialFirstResponder(focus.map(|f| &***f as &objc2_app_kit::NSView));
-    }
-    let items = confirmation.items.clone();
-    let kind = confirmation.kind;
-    let monitor = alert_keys(&alert, kind, &confirm, &cancel);
-    let suppression = alert.suppressionButton();
-    let read = move |response: objc2_app_kit::NSModalResponse| {
-        let _ = &monitor;
-        let confirmed = response == NSAlertFirstButtonReturn && kind != Kind::Notice;
-        let mut reply = Reply {
-            confirmed,
-            alternate: has_alternate && response == objc2_app_kit::NSAlertSecondButtonReturn,
-            checked: suppression
-                .as_ref()
-                .is_some_and(|b| b.state() == objc2_app_kit::NSControlStateValueOn),
-            ..Reply::CANCELLED
-        };
-        if confirmed {
-            reply.read_values(&items, controls.iter().map(Control::value).collect());
-        }
-        reply
-    };
-    (alert, read)
-}
-
-/// A control of an alert's form.
-enum Control {
-    /// The field, and the view holding it with its title, if titled.
-    Field(
-        Retained<objc2_app_kit::NSTextField>,
-        Option<Retained<objc2_app_kit::NSStackView>>,
-    ),
-    Choice(
-        Retained<objc2_app_kit::NSStackView>,
-        Retained<objc2_app_kit::NSPopUpButton>,
-    ),
-    Toggle(Retained<NSButton>),
-    Heading(Retained<objc2_app_kit::NSTextField>),
-}
-
-impl Control {
-    fn view(&self) -> &objc2_app_kit::NSView {
-        match self {
-            Self::Field(_, Some(titled)) => titled,
-            Self::Field(f, None) | Self::Heading(f) => f,
-            Self::Choice(row, _) => row,
-            Self::Toggle(b) => b,
-        }
-    }
-
-    /// The value an answer carries for it (see `Action::Answer`).
-    fn value(&self) -> String {
-        match self {
-            Self::Field(f, _) => f.stringValue().to_string(),
-            Self::Choice(_, popup) => popup.indexOfSelectedItem().max(0).to_string(),
-            Self::Toggle(b) => {
-                if b.state() == objc2_app_kit::NSControlStateValueOn {
-                    "1".to_owned()
-                } else {
-                    "0".to_owned()
-                }
-            }
-            Self::Heading(_) => String::new(),
-        }
-    }
-}
-
-fn alert_control(mtm: MainThreadMarker, item: &Item) -> Control {
-    use objc2_app_kit::{NSPopUpButton, NSSecureTextField, NSStackView, NSTextField};
-    match item {
-        Item::Field(f) => {
-            let field: Retained<NSTextField> = if f.secure {
-                Retained::into_super(NSSecureTextField::new(mtm))
-            } else {
-                NSTextField::new(mtm)
-            };
-            field.setStringValue(&NSString::from_str(&f.text));
-            field.setPlaceholderString(Some(&NSString::from_str(&f.placeholder)));
-            objc2_app_kit::NSAccessibility::setAccessibilityLabel(
-                &*field,
-                Some(&NSString::from_str(&f.label)),
-            );
-            field
-                .widthAnchor()
-                .constraintEqualToConstant(FIELD_WIDTH)
-                .setActive(true);
-            let titled = f.titled.then(|| {
-                let stack = NSStackView::new(mtm);
-                stack.setOrientation(objc2_app_kit::NSUserInterfaceLayoutOrientation::Vertical);
-                stack.setAlignment(objc2_app_kit::NSLayoutAttribute::Leading);
-                stack.setSpacing(crate::ui::tokens::spacing::SMALL);
-                stack.addArrangedSubview(&NSTextField::labelWithString(
-                    &NSString::from_str(&f.label),
-                    mtm,
-                ));
-                stack.addArrangedSubview(&field);
-                stack
-            });
-            Control::Field(field, titled)
-        }
-        Item::Choice {
-            label,
-            options,
-            selected,
-            titled,
-            ..
-        } => {
-            let popup = NSPopUpButton::new(mtm);
-            objc2_app_kit::NSAccessibility::setAccessibilityLabel(
-                &*popup,
-                Some(&NSString::from_str(label)),
-            );
-            for option in options {
-                popup.addItemWithTitle(&NSString::from_str(option));
-            }
-            popup.selectItemAtIndex(isize::try_from(*selected).unwrap_or_default());
-            let row = NSStackView::new(mtm);
-            row.setSpacing(crate::ui::tokens::spacing::STANDARD);
-            if *titled {
-                row.addArrangedSubview(&NSTextField::labelWithString(
-                    &NSString::from_str(label),
-                    mtm,
-                ));
-            }
-            row.addArrangedSubview(&popup);
-            Control::Choice(row, popup)
-        }
-        Item::Toggle { title, on } => {
-            // SAFETY: A checkbox without a target or action.
-            let button = unsafe {
-                NSButton::checkboxWithTitle_target_action(
-                    &NSString::from_str(title),
-                    None,
-                    None,
-                    mtm,
-                )
-            };
-            button.setState(if *on {
-                objc2_app_kit::NSControlStateValueOn
-            } else {
-                objc2_app_kit::NSControlStateValueOff
-            });
-            Control::Toggle(button)
-        }
-        // Sheets with radio buttons build their own alert.
-        Item::Radios(_) => {
-            Control::Heading(NSTextField::labelWithString(&NSString::from_str(""), mtm))
-        }
-        Item::Text { label, text } => Control::Heading(NSTextField::labelWithString(
-            &NSString::from_str(&format!("{label} {text}")),
-            mtm,
-        )),
-        Item::Heading(text) => {
-            let heading = NSTextField::labelWithString(&NSString::from_str(text), mtm);
-            heading.setFont(Some(&objc2_app_kit::NSFont::boldSystemFontOfSize(
-                objc2_app_kit::NSFont::systemFontSize(),
-            )));
-            Control::Heading(heading)
-        }
-    }
-}
-
-/// Selectable fixed-width text for an alert's accessory.
-fn code_view(mtm: MainThreadMarker, text: &str) -> Retained<objc2_app_kit::NSView> {
-    use objc2_app_kit::{NSFont, NSTextField};
-    use objc2_foundation::{NSPoint, NSRect, NSSize};
-    let field = NSTextField::wrappingLabelWithString(&NSString::from_str(text), mtm);
-    field.setSelectable(true);
-    field.setFont(Some(&NSFont::monospacedSystemFontOfSize_weight(
-        NSFont::smallSystemFontSize(),
-        0.0,
-    )));
-    field.setPreferredMaxLayoutWidth(CODE_WIDTH);
-    let height = field.sizeThatFits(NSSize::new(CODE_WIDTH, f64::MAX)).height;
-    field.setFrame(NSRect::new(
-        NSPoint::new(0.0, 0.0),
-        NSSize::new(CODE_WIDTH, height),
-    ));
-    Retained::into_super(Retained::into_super(field))
 }
 
 /// Asks with `confirmation` in a window of its own, modal for the whole app, and returns the
 /// answer: for questions not tied to one window (quitting, a program connecting).
 pub(crate) fn ask_now(mtm: MainThreadMarker, confirmation: &Confirmation) -> Reply {
-    if !crate::swift_ui::enabled() {
-        let (alert, read) = build_alert(mtm, confirmation);
-        return read(alert.runModal());
-    }
     let answered: Rc<RefCell<Option<Answered>>> = Rc::default();
     let view = crate::swift_ui::register_view(crate::swift_ui::CommandOwner::nowhere(), |_| {});
     let request = {
@@ -1174,22 +865,6 @@ pub(crate) fn ask_now(mtm: MainThreadMarker, confirmation: &Confirmation) -> Rep
     NSApplication::sharedApplication(mtm).runModalForWindow(&window);
     window.orderOut(None);
     Reply::from_answer(answered.take(), &confirmation.items)
-}
-
-/// Sets the keys of an alert whose first button confirms and second cancels; keep the returned
-/// monitor until the alert is answered.
-fn alert_keys(
-    alert: &NSAlert,
-    kind: Kind,
-    confirm: &NSButton,
-    cancel: &NSButton,
-) -> Option<crate::ui::EscapeMonitor> {
-    match kind {
-        Kind::Destructive => Some(crate::ui::cancel_by_default(alert, confirm, cancel)),
-        Kind::Granting => Some(crate::ui::no_default_button(alert, confirm, cancel, cancel)),
-        Kind::Plain => None,
-        Kind::Notice => Some(crate::ui::close_on_escape(alert, confirm)),
-    }
 }
 
 #[cfg(test)]
