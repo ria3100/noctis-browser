@@ -289,6 +289,7 @@ private struct AddressIconButton: View {
         case .text: ColorRole.text
         case .accent: Color.accentColor
         case .yellow: Color(nsColor: .systemYellow)
+        case .warning: ColorRole.warning
         }
     }
 }

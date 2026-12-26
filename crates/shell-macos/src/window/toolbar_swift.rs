@@ -675,13 +675,17 @@ fn address_bar(snapshot: &ToolbarSnapshot) -> AddressBar {
         };
         buttons.push(icon("bookmark", symbol, label.clone(), label, tint));
     }
-    let security = snapshot.security.as_ref().map(|(symbol, label)| {
+    let security = snapshot.security.as_ref().map(|indicator| {
         icon(
             SECURITY_ID,
-            symbol,
-            label.clone(),
-            label.clone(),
-            AddressTint::Secondary,
+            indicator.symbol,
+            indicator.label.clone(),
+            indicator.label.clone(),
+            if indicator.warns {
+                AddressTint::Warning
+            } else {
+                AddressTint::Secondary
+            },
         )
     });
     AddressBar { security, buttons }

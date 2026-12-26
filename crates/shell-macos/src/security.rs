@@ -369,6 +369,12 @@ pub(crate) fn server_trust_credential(
     unsafe { msg_send![class, credentialForTrust: trust] }
 }
 
+/// The indicator for the page in `web_view`.
+pub(crate) fn page_indicator(web_view: &WKWebView) -> Option<Indicator> {
+    let url = current_url(web_view)?;
+    indicator(state(web_view), &url)
+}
+
 pub(crate) fn state(web_view: &WKWebView) -> State {
     let Some(url) = current_url(web_view) else {
         return State::None;
@@ -408,8 +414,51 @@ fn scheme_state(url: &str) -> Option<State> {
     }
 }
 
-/// Lock icon for the address bar: SF Symbol name and accessibility description.
-pub(crate) fn symbol(state: State) -> Option<(&'static str, String)> {
+/// The address bar's lock or warning triangle.
+#[derive(Clone, PartialEq, Eq)]
+pub(crate) struct Indicator {
+    pub(crate) symbol: &'static str,
+    /// Accessibility description.
+    pub(crate) label: String,
+    /// Drawn in the warning color.
+    pub(crate) warns: bool,
+}
+
+/// The indicator for the page at `url` in `state`.
+pub(crate) fn indicator(state: State, url: &str) -> Option<Indicator> {
+    let (symbol, label) = symbol(state)?;
+    let warns = match state {
+        State::None | State::Secure => false,
+        // Unencrypted traffic to this Mac itself does not cross a network.
+        State::NotEncrypted => !on_this_mac(url),
+        State::MixedContent | State::CertificateError => true,
+    };
+    Some(Indicator {
+        symbol,
+        label,
+        warns,
+    })
+}
+
+/// Whether the host of `url` is this Mac itself: `localhost`, a name under it, or a loopback
+/// address.
+fn on_this_mac(url: &str) -> bool {
+    let Ok(url) = url::Url::parse(url) else {
+        return false;
+    };
+    match url.host() {
+        Some(url::Host::Domain(name)) => {
+            let name = name.trim_end_matches('.');
+            name == "localhost" || name.ends_with(".localhost")
+        }
+        Some(url::Host::Ipv4(ip)) => ip.is_loopback(),
+        Some(url::Host::Ipv6(ip)) => ip.is_loopback(),
+        None => false,
+    }
+}
+
+/// SF Symbol name and accessibility description for `state`.
+fn symbol(state: State) -> Option<(&'static str, String)> {
     match state {
         State::None => None,
         State::Secure => Some(("lock.fill", tr!("privacy-connection-secure"))),
@@ -633,6 +682,39 @@ mod tests {
         );
         assert_eq!(scheme_state("https://example.com/"), None);
         assert!(symbol(State::None).is_none());
+    }
+
+    #[test]
+    fn unencrypted_pages_warn_unless_they_are_on_this_mac() {
+        let warns = |state, url| indicator(state, url).expect("a website").warns;
+        for url in [
+            "http://localhost/",
+            "http://LOCALHOST:3000/a",
+            "http://localhost./",
+            "http://app.localhost:8080/",
+            "http://127.0.0.1/",
+            "http://127.1.2.3:8000/",
+            "http://[::1]:3000/",
+        ] {
+            assert!(!warns(State::NotEncrypted, url), "{url}");
+            assert!(warns(State::MixedContent, url), "{url}");
+            assert!(warns(State::CertificateError, url), "{url}");
+        }
+        for url in [
+            "http://example.com/",
+            "http://localhost.example.com/",
+            "http://127.0.0.1.example.com/",
+            "http://notlocalhost/",
+            "http://localhost@example.com/",
+            "http://example.com/?http://localhost/",
+            "http://192.168.1.10/",
+            "http://0.0.0.0/",
+            "http://[::2]/",
+        ] {
+            assert!(warns(State::NotEncrypted, url), "{url}");
+        }
+        assert!(!warns(State::Secure, "https://example.com/"));
+        assert!(indicator(State::None, "about:blank").is_none());
     }
 
     #[test]

@@ -70,6 +70,8 @@ a rounded panel slightly smaller than the window, and one translucent material s
 - Icons at the trailing end, each hidden where it does not apply: Add to Noctis (extension store pages), blocked pop-ups,
   the key (pages with a password field; opens the Passwords app), translate (pages in another language, or while translated),
   the ad-block shield (after an ad was blocked on the page, or crossed out when blocking is off for the site), the star.
+- The lock, at the leading end, is a triangle where the connection is not secure, in the warning color except for
+  unencrypted `localhost` and loopback pages (`security::indicator`).
 - The lock opens the security sheet, which lists the site's permissions (`window/site_info.rs`). "Show anyway" on a certificate warning asks in a `Destructive` sheet that names the host.
 - **Split View** splits the address bar: the focused side has the real one, the other a capsule with its URL that focuses
   that side. Each is centered over its page as if the split were 50:50, with that page's back, forward and reload beside it, and

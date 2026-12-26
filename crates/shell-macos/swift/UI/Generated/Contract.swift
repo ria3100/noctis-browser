@@ -3366,6 +3366,7 @@ nonisolated public enum AddressTint: Codable, Hashable, Sendable {
     case text
     case accent
     case yellow
+    case warning
 
     private enum CodingKeys: String, CodingKey {
         case type
@@ -3382,6 +3383,8 @@ nonisolated public enum AddressTint: Codable, Hashable, Sendable {
             self = .accent
         case "yellow":
             self = .yellow
+        case "warning":
+            self = .warning
         case let other:
             throw DecodingError.dataCorruptedError(forKey: .type, in: container, debugDescription: "unknown \(other)")
         }
@@ -3398,6 +3401,8 @@ nonisolated public enum AddressTint: Codable, Hashable, Sendable {
             try container.encode("accent", forKey: .type)
         case .yellow:
             try container.encode("yellow", forKey: .type)
+        case .warning:
+            try container.encode("warning", forKey: .type)
         }
     }
 }

@@ -16,7 +16,7 @@ use crate::cocoa::WebViewExt;
 #[derive(Clone, PartialEq, Eq)]
 pub(super) struct ToolbarSnapshot {
     pub(super) title: String,
-    pub(super) security: Option<(&'static str, String)>,
+    pub(super) security: Option<crate::security::Indicator>,
     pub(super) translate: TranslateButton,
     pub(super) blocker: Option<BlockerButton>,
     pub(super) password: bool,

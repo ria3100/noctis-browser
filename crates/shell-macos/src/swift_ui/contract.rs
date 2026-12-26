@@ -1464,6 +1464,7 @@ contract! {
         Text,
         Accent,
         Yellow,
+        Warning,
     }
 
     enum PrivateNewTabAction {

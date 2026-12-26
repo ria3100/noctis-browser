@@ -318,11 +318,11 @@ impl WindowController {
             .is_some_and(|f| f.is_field(control))
     }
 
-    /// The lock's symbol and label, if shown (not while settings are shown).
-    pub(super) fn security_button_state(&self) -> Option<(&'static str, String)> {
+    /// The lock or warning triangle, if shown (not while settings are shown).
+    pub(super) fn security_button_state(&self) -> Option<security::Indicator> {
         self.active_web_view()
             .filter(|_| !self.settings_visible())
-            .and_then(|web_view| security::symbol(security::state(&web_view)))
+            .and_then(|web_view| security::page_indicator(&web_view))
     }
 }
 

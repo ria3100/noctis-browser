@@ -54,6 +54,7 @@ Use the roles of the design system. Colors with a meaning only in Noctis stay wh
 | Color | Use |
 |---|---|
 | Purple | private windows (the address bar) |
+| Warning (`ColorRole.warning`) | the address bar's triangle for a connection that is not secure; grey for unencrypted pages served by this Mac itself |
 | Yellow | the star of a bookmarked page, the dot of something working |
 | Accent | besides switches, focus and notification dots: the translate button while the page shows a translation, since what is on screen is not what the site sent; the downloads page (HTML, `AccentColor`) |
 | White / black | the address text in a dark window, screenshot overlays, the dim behind a link preview, fading masks |
