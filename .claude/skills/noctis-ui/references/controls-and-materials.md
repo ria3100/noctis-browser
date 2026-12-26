@@ -38,7 +38,7 @@ for confirming a sheet or panel, use text buttons. Emphasize at most one button 
 |---|---|---|
 | Single-line input in a custom screen | `NSTextField` with `ui::field::FieldCell` | `ui::field::text_field`; `set_error` and `error_label` for a reason below (space sheet key) |
 | Search in a custom screen | `NSSearchField` with `ui::field::SearchFieldCell` | `ui::field::search_field` (find bar, settings search) |
-| Address bar, large search, lists | `NSTextField` / `NSSearchField` | `window/address_bar.rs`, the new tab page's search (`ui::field::large_search_field`), `library.rs` |
+| Address bar, large search | `NSTextField` / `NSSearchField` | `window/address_bar.rs`, `ui::field::large_search_field` |
 
 - Enter commits, Esc cancels (or closes). In the address bar, Esc closes the suggestions and puts back the page's address, selected (`address_bar_command`). Receive suggestions while typing via `controlTextDidChange:`.
 - When a field is brought to the front, select all its text (`cocoa::select_all_text`) so it is easy to overwrite.

@@ -6,76 +6,36 @@
 //! sides of Split View can show one and keep what was typed there.
 //!
 //! A search field (default engine; URLs also accepted) above a grid of the space's shortcuts and
-//! the space's recently closed tabs. Built from AppKit views rather than a web page so pages
-//! cannot reach it.
+//! the space's recently closed tabs. Drawn natively rather than as a web page so pages cannot
+//! reach it.
 
 mod swift;
 
 use std::cell::{Cell, OnceCell, RefCell};
 
-use block2::RcBlock;
 use objc2::rc::Retained;
-use objc2::runtime::{Bool, Sel};
-use objc2::{
-    AllocAnyThread, DefinedClass, MainThreadMarker, MainThreadOnly, define_class, msg_send, sel,
-};
-use objc2_app_kit::{
-    NSBezierPath, NSButton, NSCellImagePosition, NSColor, NSControl, NSEvent, NSFont, NSImage,
-    NSImageScaling, NSLineBreakMode, NSMenu, NSResponder, NSScrollView, NSSearchField, NSTextField,
-    NSTrackingArea, NSTrackingAreaOptions, NSView, NSVisualEffectView,
-};
+use objc2::{DefinedClass, MainThreadMarker, MainThreadOnly, define_class, msg_send};
+use objc2_app_kit::{NSImage, NSTextField, NSView, NSVisualEffectView};
 use objc2_foundation::{
     NSCalendar, NSDate, NSDateFormatter, NSDateFormatterStyle, NSObject, NSObjectProtocol, NSPoint,
-    NSRect, NSSize, NSString,
+    NSRect,
 };
 use objc2_web_kit::WKWebView;
 
-use crate::cocoa::{TargetAction, WebViewExt, menu_item};
-use crate::shortcuts::{self, MAX_SHORTCUTS, Shortcut};
+use crate::cocoa::WebViewExt;
+use crate::shortcuts;
 use crate::space::SpaceId;
-use crate::ui::tokens::{color, fill, radius, spacing, text};
-use crate::ui::{FlippedView, field, list_row, symbol_image};
+use crate::ui::tokens::radius;
 use crate::window::{Tab, TabId, WindowController, all_controllers, controller_for_view};
 
 const FIELD_RETRIES: u8 = 20;
 const FIELD_RETRY_SECONDS: f64 = 0.05;
-
-/// Width of the search field and the recently closed tabs.
-const CONTENT_MAX_WIDTH: f64 = 640.0;
-/// Least space beside the content.
-const SIDE_INSET: f64 = spacing::SECTION;
-
-/// Shortcut tile size and gap, in points.
-const TILE_WIDTH: f64 = 120.0;
-const TILE_HEIGHT: f64 = 100.0;
-const TILE_GAP: f64 = spacing::STANDARD;
-
-const TILE_COLUMNS: usize = 5;
-
-/// Icon size and the favicon size inside it, in points.
-const TILE_ICON_SIZE: f64 = 56.0;
-const TILE_FAVICON_SIZE: f64 = 32.0;
-
-const TILE_CORNER_RADIUS: f64 = radius::PANEL;
-
-const SEARCH_TO_GRID: f64 = spacing::SECTION;
-const GRID_TO_RECENT: f64 = spacing::SECTION * 1.5;
-const HEADING_TO_ROWS: f64 = spacing::SMALL;
-
-/// Top of the content as a fraction of the page height, and the least top and bottom margins
-/// when the page is too short for it.
-const CONTENT_TOP_RATIO: f64 = 0.18;
-const CONTENT_MIN_TOP: f64 = spacing::SECTION * 2.0;
-const CONTENT_BOTTOM: f64 = spacing::SECTION * 2.0;
 
 /// Recently closed tabs listed.
 pub(crate) const MAX_RECENT: usize = 3;
 
 /// Pages a window keeps for its empty tabs, shown or not.
 const MAX_PAGES: usize = 4;
-
-/// Distinguishes the add button from shortcut indices.
-const ADD_TAG: isize = -1;
 
 /// A recently closed tab listed on the page.
 pub(crate) struct RecentTab {
@@ -91,85 +51,21 @@ pub(crate) struct RecentTab {
 pub(crate) struct NewTabPageIvars {
     tab: Cell<TabId>,
     root: OnceCell<Retained<NSVisualEffectView>>,
-    scroll: OnceCell<Retained<NSScrollView>>,
-    content: OnceCell<Retained<FlippedView>>,
-    field: OnceCell<Retained<NSSearchField>>,
-    grid: OnceCell<Retained<FlippedView>>,
-    recent_heading: OnceCell<Retained<NSTextField>>,
-    recent: OnceCell<Retained<FlippedView>>,
-    /// The ID of each listed closed tab, by the row's tag.
-    recent_tabs: RefCell<Vec<u64>>,
     time_formatter: OnceCell<Retained<NSDateFormatter>>,
     /// `None` in private windows, which show no shortcuts.
     space: RefCell<Option<SpaceId>>,
-    /// Number of shortcuts, excluding the add button.
-    count: Cell<usize>,
-    /// The Swift screen, which then fills the page instead of the AppKit views.
+    /// The screen that fills the page.
     swift: OnceCell<crate::swift_ui::SwiftView>,
     /// What the page shows.
     shown: RefCell<Option<crate::swift_ui::contract::NewTabSnapshot>>,
 }
 
 define_class!(
-    /// Target of the page's buttons and search field.
     #[unsafe(super(NSObject))]
     #[thread_kind = MainThreadOnly]
     #[name = "NoctisNewTabPage"]
     #[ivars = NewTabPageIvars]
     pub(crate) struct NewTabPage;
-
-    impl NewTabPage {
-        #[unsafe(method(search:))]
-        fn search(&self, sender: &NSTextField) {
-            if self.submit(&sender.stringValue().to_string()) {
-                sender.setStringValue(&NSString::from_str(""));
-            }
-        }
-
-        #[unsafe(method(openShortcut:))]
-        fn open_shortcut(&self, sender: &NSButton) {
-            let tag = sender.tag();
-            if tag == ADD_TAG {
-                self.edit(None);
-                return;
-            }
-            let Some(space) = self.ivars().space.borrow().clone() else {
-                return;
-            };
-            if let Some(shortcut) = usize::try_from(tag)
-                .ok()
-                .and_then(|index| shortcuts::list(&space).into_iter().nth(index))
-            {
-                self.open_url(&shortcut.url);
-            }
-        }
-
-        #[unsafe(method(reopenClosedTab:))]
-        fn reopen_closed_tab(&self, sender: &NSButton) {
-            let id = usize::try_from(sender.tag())
-                .ok()
-                .and_then(|index| self.ivars().recent_tabs.borrow().get(index).copied());
-            if let Some(id) = id
-                && let Some(controller) = controller_for_view(self.view())
-            {
-                controller.reopen_closed_tab_from_new_tab_page(self.tab(), id);
-            }
-        }
-
-        #[unsafe(method(editShortcut:))]
-        fn edit_shortcut(&self, sender: &objc2_app_kit::NSMenuItem) {
-            if let Some((_, index)) = self.menu_shortcut(sender) {
-                self.edit(Some(index));
-            }
-        }
-
-        #[unsafe(method(removeShortcut:))]
-        fn remove_shortcut(&self, sender: &objc2_app_kit::NSMenuItem) {
-            if let Some((space, index)) = self.menu_shortcut(sender) {
-                shortcuts::remove(&space, index);
-            }
-        }
-    }
 
     unsafe impl NSObjectProtocol for NewTabPage {}
 );
@@ -195,21 +91,12 @@ impl NewTabPage {
 
     /// The search field, where the keyboard enters the page.
     fn entry(&self) -> Option<Retained<NSView>> {
-        if let Some(field) = self.ivars().field.get() {
-            return Some(Retained::into_super(Retained::into_super(
-                Retained::into_super(field.clone()),
-            )));
-        }
         text_field_in(self.view())
     }
 
-    /// Makes this the page of `tab`; what was typed for another tab goes.
+    /// Makes this the page of `tab`; the screen drops what was typed for another tab.
     fn stand_for(&self, tab: TabId) {
-        if self.ivars().tab.replace(tab) != tab
-            && let Some(field) = self.ivars().field.get()
-        {
-            field.setStringValue(&NSString::new());
-        }
+        self.ivars().tab.set(tab);
     }
 
     /// Opens what was typed in the search field; false if it is neither a location nor a search.
@@ -237,50 +124,13 @@ impl NewTabPage {
     }
 
     fn build(&self) {
-        let mtm = self.mtm();
         // Same backdrop as the chat column: tinted desktop blur whose density follows the window's active state.
-        let root = crate::ui::chrome_backdrop(mtm);
+        let root = crate::ui::chrome_backdrop(self.mtm());
         crate::ui::round_corners(&root, radius::PANEL);
-        if crate::swift_ui::enabled() && self.build_swift(&root) {
-            let _ = self.ivars().root.set(root);
-            return;
+        if !self.build_swift(&root) {
+            eprintln!("noctis: could not make the new tab page");
         }
-        // Scrolls when the page is too short for its content.
-        let scroll = NSScrollView::new(mtm);
-        scroll.setDrawsBackground(false);
-        scroll.setHasVerticalScroller(true);
-        scroll.setAutohidesScrollers(true);
-        let content = flipped_view(mtm);
-        scroll.setDocumentView(Some(&content));
-        root.addSubview(&scroll);
-
-        let field = field::large_search_field(mtm);
-        field.setSendsWholeSearchString(true);
-        field.set_target_action(self, sel!(search:));
-        content.addSubview(&field);
-
-        let grid = flipped_view(mtm);
-        content.addSubview(&grid);
-
-        let heading = NSTextField::labelWithString(
-            &NSString::from_str(&tr!("window-new-tab-page-recently-closed")),
-            mtm,
-        );
-        heading.setFont(Some(&NSFont::systemFontOfSize(text::caption())));
-        heading.setTextColor(Some(&color::secondary_text()));
-        content.addSubview(&heading);
-
-        let recent = flipped_view(mtm);
-        content.addSubview(&recent);
-
-        let ivars = self.ivars();
-        let _ = ivars.root.set(root);
-        let _ = ivars.scroll.set(scroll);
-        let _ = ivars.content.set(content);
-        let _ = ivars.field.set(field);
-        let _ = ivars.grid.set(grid);
-        let _ = ivars.recent_heading.set(heading);
-        let _ = ivars.recent.set(recent);
+        let _ = self.ivars().root.set(root);
     }
 
     /// Shows the shortcuts of `space` (`None` shows none) and lists `recent`. Nothing is rebuilt
@@ -295,61 +145,6 @@ impl NewTabPage {
             swift.update(&snapshot);
         }
         self.ivars().shown.replace(Some(snapshot));
-        if self.ivars().swift.get().is_some() {
-            self.remember_recent(recent);
-            return;
-        }
-        self.show_recent(recent);
-        self.rebuild();
-    }
-
-    fn remember_recent(&self, recent: &[RecentTab]) {
-        self.ivars()
-            .recent_tabs
-            .replace(recent.iter().take(MAX_RECENT).map(|tab| tab.id).collect());
-    }
-
-    fn show_recent(&self, recent: &[RecentTab]) {
-        let ivars = self.ivars();
-        let Some(list) = ivars.recent.get() else {
-            return;
-        };
-        for view in list.subviews() {
-            view.removeFromSuperview();
-        }
-        let mtm = self.mtm();
-        for (index, tab) in recent.iter().take(MAX_RECENT).enumerate() {
-            let icon = tab
-                .favicon
-                .clone()
-                .unwrap_or_else(super::sidebar::default_favicon);
-            let title = crate::ui::display_text(if tab.title.trim().is_empty() {
-                tab.url.as_str()
-            } else {
-                tab.title.as_str()
-            });
-            let title = title.as_ref();
-            let time = self.closed_time(&tab.closed_at);
-            let row = list_row::list_row(
-                mtm,
-                &icon,
-                title,
-                &time,
-                &tr!(
-                    "window-new-tab-page-closed-tab",
-                    title = title,
-                    time = time.as_str()
-                ),
-                self,
-                sel!(reopenClosedTab:),
-            );
-            row.setTag(isize::try_from(index).unwrap_or(-1));
-            row.setToolTip(Some(&NSString::from_str(&crate::ui::display_text(
-                &tab.url,
-            ))));
-            list.addSubview(&row);
-        }
-        self.remember_recent(recent);
     }
 
     /// The time alone for today, else the day and the time.
@@ -368,196 +163,6 @@ impl NewTabPage {
         });
         formatter.setTimeStyle(NSDateFormatterStyle::ShortStyle);
         formatter.stringFromDate(date).to_string()
-    }
-
-    fn rebuild(&self) {
-        let ivars = self.ivars();
-        if let Some(field) = ivars.field.get() {
-            field.setPlaceholderString(Some(&NSString::from_str(&tr!(
-                "window-new-tab-page-placeholder",
-                engine = crate::window::search_engine().name()
-            ))));
-        }
-        let Some(grid) = ivars.grid.get() else {
-            return;
-        };
-        for view in grid.subviews() {
-            view.removeFromSuperview();
-        }
-        let space = ivars.space.borrow().clone();
-        let Some(space) = space else {
-            ivars.count.set(0);
-            self.layout();
-            return;
-        };
-        let list = shortcuts::list(&space);
-        ivars.count.set(list.len());
-        for (index, shortcut) in list.iter().enumerate() {
-            let tile = self.make_tile(
-                &shortcut.title,
-                &shortcut_icon(shortcut),
-                isize::try_from(index).unwrap_or(0),
-            );
-            tile.setToolTip(Some(&NSString::from_str(&shortcut.url)));
-            // SAFETY: The button retains the menu; its items target this page, which outlives the button.
-            unsafe { tile.setMenu(Some(&self.tile_menu(index, &shortcut.url))) };
-            grid.addSubview(&tile);
-        }
-        if list.len() < MAX_SHORTCUTS {
-            let icon = composed_icon(None, "plus");
-            let name = tr!("window-new-tab-page-add-shortcut");
-            let tile = self.make_tile(&name, &icon, ADD_TAG);
-            // The name can be cut off in a tile.
-            tile.setToolTip(Some(&NSString::from_str(&name)));
-            grid.addSubview(&tile);
-        }
-        self.layout();
-    }
-
-    fn make_tile(&self, title: &str, icon: &NSImage, tag: isize) -> Retained<TileButton> {
-        let button = TileButton::new(self.mtm());
-        button.setTitle(&NSString::from_str(title));
-        button.setImage(Some(icon));
-        button.setImagePosition(NSCellImagePosition::ImageAbove);
-        button.setFont(Some(&NSFont::systemFontOfSize(text::caption())));
-        button.setLineBreakMode(NSLineBreakMode::ByTruncatingTail);
-        button.setTag(tag);
-        button.set_target_action(self, sel!(openShortcut:));
-        button
-    }
-
-    /// Items carry the shortcut's index as their tag and its URL as their representedObject.
-    fn tile_menu(&self, index: usize, url: &str) -> Retained<NSMenu> {
-        let mtm = self.mtm();
-        let menu = NSMenu::new(mtm);
-        let entries: [(String, Sel); 2] = [
-            (
-                tr!("window-new-tab-page-edit-shortcut-menu"),
-                sel!(editShortcut:),
-            ),
-            (tr!("window-new-tab-page-delete"), sel!(removeShortcut:)),
-        ];
-        for (title, action) in entries {
-            let item = menu_item(mtm, &title, Some(action), "");
-            item.set_target_action(self, action);
-            item.setTag(isize::try_from(index).unwrap_or(-1));
-            crate::cocoa::set_represented_object(&item, &NSString::from_str(url));
-            menu.addItem(&item);
-        }
-        menu
-    }
-
-    /// The space and index of the shortcut a `tile_menu` item is for, if it is still there.
-    fn menu_shortcut(&self, item: &objc2_app_kit::NSMenuItem) -> Option<(SpaceId, usize)> {
-        let space = self.ivars().space.borrow().clone()?;
-        let index = usize::try_from(item.tag()).ok()?;
-        let url = item.representedObject()?.downcast::<NSString>().ok()?;
-        shortcuts::list(&space)
-            .get(index)
-            .is_some_and(|s| s.url == url.to_string())
-            .then_some((space, index))
-    }
-
-    pub(crate) fn layout(&self) {
-        let ivars = self.ivars();
-        let (Some(root), Some(scroll), Some(content), Some(field), Some(grid)) = (
-            ivars.root.get(),
-            ivars.scroll.get(),
-            ivars.content.get(),
-            ivars.field.get(),
-            ivars.grid.get(),
-        ) else {
-            return;
-        };
-        let (Some(heading), Some(recent)) = (ivars.recent_heading.get(), ivars.recent.get()) else {
-            return;
-        };
-        scroll.setFrame(root.bounds());
-        let page = scroll.contentSize();
-        let width = (page.width - SIDE_INSET * 2.0).clamp(0.0, CONTENT_MAX_WIDTH);
-        let x = ((page.width - width) / 2.0).round();
-
-        // Reduce columns when the tiles don't fit.
-        let tiles = grid.subviews();
-        let count = tiles.len();
-        #[expect(
-            clippy::cast_possible_truncation,
-            clippy::cast_sign_loss,
-            reason = "the column count derived from the width is a small positive number"
-        )]
-        let fit = ((page.width - SIDE_INSET * 2.0 + TILE_GAP) / (TILE_WIDTH + TILE_GAP))
-            .floor()
-            .max(1.0) as usize;
-        let columns = TILE_COLUMNS.min(fit).min(count.max(1));
-        let rows = count.div_ceil(columns);
-        #[expect(
-            clippy::cast_precision_loss,
-            reason = "column and row counts are small"
-        )]
-        let (grid_width, grid_height) = (
-            columns as f64 * (TILE_WIDTH + TILE_GAP) - TILE_GAP,
-            (rows as f64 * (TILE_HEIGHT + TILE_GAP) - TILE_GAP).max(0.0),
-        );
-        let recent_rows = recent.subviews();
-        let has_recent = !recent_rows.is_empty();
-        #[expect(clippy::cast_precision_loss, reason = "at most MAX_RECENT rows")]
-        let recent_height = recent_rows.len() as f64 * list_row::HEIGHT;
-        let heading_height = heading.intrinsicContentSize().height;
-        let below_grid = if has_recent {
-            GRID_TO_RECENT + heading_height + HEADING_TO_ROWS + recent_height
-        } else {
-            0.0
-        };
-        let block = field::LARGE_HEIGHT + SEARCH_TO_GRID + grid_height + below_grid;
-        let top = (page.height * CONTENT_TOP_RATIO)
-            .round()
-            .min(page.height - block - CONTENT_BOTTOM)
-            .max(CONTENT_MIN_TOP);
-        content.setFrame(NSRect::new(
-            NSPoint::new(0.0, 0.0),
-            NSSize::new(page.width, page.height.max(top + block + CONTENT_BOTTOM)),
-        ));
-
-        field.setFrame(NSRect::new(
-            NSPoint::new(x, top),
-            NSSize::new(width, field::LARGE_HEIGHT),
-        ));
-        let grid_top = top + field::LARGE_HEIGHT + SEARCH_TO_GRID;
-        grid.setFrame(NSRect::new(
-            NSPoint::new(((page.width - grid_width) / 2.0).round(), grid_top),
-            NSSize::new(grid_width.max(0.0), grid_height),
-        ));
-        for (index, tile) in tiles.iter().enumerate() {
-            #[expect(clippy::cast_precision_loss, reason = "positions are small")]
-            let (column, row) = ((index % columns) as f64, (index / columns) as f64);
-            tile.setFrame(NSRect::new(
-                NSPoint::new(
-                    column * (TILE_WIDTH + TILE_GAP),
-                    row * (TILE_HEIGHT + TILE_GAP),
-                ),
-                NSSize::new(TILE_WIDTH, TILE_HEIGHT),
-            ));
-        }
-
-        heading.setHidden(!has_recent);
-        recent.setHidden(!has_recent);
-        let heading_top = grid_top + grid_height + GRID_TO_RECENT;
-        heading.setFrame(NSRect::new(
-            NSPoint::new(x + spacing::STANDARD, heading_top),
-            NSSize::new((width - spacing::STANDARD * 2.0).max(0.0), heading_height),
-        ));
-        recent.setFrame(NSRect::new(
-            NSPoint::new(x, heading_top + heading_height + HEADING_TO_ROWS),
-            NSSize::new(width, recent_height),
-        ));
-        for (index, row) in recent_rows.iter().enumerate() {
-            #[expect(clippy::cast_precision_loss, reason = "at most MAX_RECENT rows")]
-            let y = index as f64 * list_row::HEIGHT;
-            row.setFrame(NSRect::new(
-                NSPoint::new(0.0, y),
-                NSSize::new(width, list_row::HEIGHT),
-            ));
-        }
     }
 
     /// Sheet for adding (`index` is `None`) or editing a shortcut.
@@ -613,175 +218,6 @@ fn text_field_in(view: &NSView) -> Option<Retained<NSView>> {
             text_field_in(&child)
         }
     })
-}
-
-fn flipped_view(mtm: MainThreadMarker) -> Retained<FlippedView> {
-    // SAFETY: FlippedView subclasses NSView and is usable after `init`.
-    unsafe { msg_send![FlippedView::alloc(mtm), init] }
-}
-
-/// Falls back to a globe symbol when the site has no icon.
-fn shortcut_icon(shortcut: &Shortcut) -> Retained<NSImage> {
-    let favicon = shortcut
-        .icon
-        .as_ref()
-        .and_then(|data| NSImage::initWithData(NSImage::alloc(), data));
-    composed_icon(favicon, "globe")
-}
-
-/// The favicon (or SF Symbol `symbol`) drawn inside a circle.
-fn composed_icon(favicon: Option<Retained<NSImage>>, symbol: &str) -> Retained<NSImage> {
-    let symbol = symbol_image(symbol, "").map(|image| {
-        let configuration =
-            objc2_app_kit::NSImageSymbolConfiguration::configurationWithPointSize_weight(
-                18.0,
-                // SAFETY: Reads an immutable AppKit-defined constant.
-                unsafe { objc2_app_kit::NSFontWeightRegular },
-            );
-        image
-            .imageWithSymbolConfiguration(&configuration)
-            .unwrap_or(image)
-    });
-    let handler = RcBlock::new(move |rect: NSRect| -> Bool {
-        // Resolved with the drawing appearance, so it follows light/dark.
-        fill::color(fill::HOVER).setFill();
-        NSBezierPath::bezierPathWithRoundedRect_xRadius_yRadius(
-            rect,
-            TILE_CORNER_RADIUS,
-            TILE_CORNER_RADIUS,
-        )
-        .fill();
-        let inner = |size: NSSize| {
-            NSRect::new(
-                NSPoint::new(
-                    rect.origin.x + (rect.size.width - size.width) / 2.0,
-                    rect.origin.y + (rect.size.height - size.height) / 2.0,
-                ),
-                size,
-            )
-        };
-        if let Some(favicon) = &favicon {
-            favicon.drawInRect(inner(NSSize::new(TILE_FAVICON_SIZE, TILE_FAVICON_SIZE)));
-        } else if let Some(symbol) = &symbol {
-            // SF Symbols are template images; tint with the label color before drawing.
-            let tinted = tinted(symbol, &color::secondary_text());
-            tinted.drawInRect(inner(symbol.size()));
-        }
-        Bool::YES
-    });
-    NSImage::imageWithSize_flipped_drawingHandler(
-        NSSize::new(TILE_ICON_SIZE, TILE_ICON_SIZE),
-        false,
-        &handler,
-    )
-}
-
-fn tinted(image: &NSImage, color: &NSColor) -> Retained<NSImage> {
-    let image = image.retain_image();
-    let color = color.retain_color();
-    let size = image.size();
-    let handler = RcBlock::new(move |rect: NSRect| -> Bool {
-        image.drawInRect(rect);
-        color.setFill();
-        objc2_app_kit::NSRectFillUsingOperation(
-            rect,
-            objc2_app_kit::NSCompositingOperation::SourceAtop,
-        );
-        Bool::YES
-    });
-    NSImage::imageWithSize_flipped_drawingHandler(size, false, &handler)
-}
-
-trait RetainImage {
-    fn retain_image(&self) -> Retained<NSImage>;
-}
-impl RetainImage for NSImage {
-    fn retain_image(&self) -> Retained<NSImage> {
-        objc2::Message::retain(self)
-    }
-}
-trait RetainColor {
-    fn retain_color(&self) -> Retained<NSColor>;
-}
-impl RetainColor for NSColor {
-    fn retain_color(&self) -> Retained<NSColor> {
-        objc2::Message::retain(self)
-    }
-}
-
-define_class!(
-    /// Shortcut button with a rounded hover background; ivars track whether the cursor is over it.
-    #[unsafe(super(NSButton, NSControl, NSView, NSResponder, NSObject))]
-    #[thread_kind = MainThreadOnly]
-    #[name = "NoctisShortcutTile"]
-    #[ivars = Cell<bool>]
-    pub(crate) struct TileButton;
-
-    impl TileButton {
-        #[unsafe(method(updateTrackingAreas))]
-        fn update_tracking_areas(&self) {
-            for area in self.trackingAreas() {
-                self.removeTrackingArea(&area);
-            }
-            let options = NSTrackingAreaOptions::MouseEnteredAndExited
-                | NSTrackingAreaOptions::ActiveInActiveApp
-                | NSTrackingAreaOptions::InVisibleRect;
-            // SAFETY: The owner is self, which outlives the tracking area and removes it; no userInfo.
-            let area = unsafe {
-                NSTrackingArea::initWithRect_options_owner_userInfo(
-                    NSTrackingArea::alloc(),
-                    NSRect::ZERO,
-                    options,
-                    Some(self),
-                    None,
-                )
-            };
-            self.addTrackingArea(&area);
-            // SAFETY: Calls NSView's implementation of the same method.
-            let _: () = unsafe { msg_send![super(self), updateTrackingAreas] };
-        }
-
-        #[unsafe(method(mouseEntered:))]
-        fn mouse_entered(&self, _event: &NSEvent) {
-            self.ivars().set(true);
-            NSView::setNeedsDisplay(self, true);
-        }
-
-        #[unsafe(method(mouseExited:))]
-        fn mouse_exited(&self, _event: &NSEvent) {
-            self.ivars().set(false);
-            NSView::setNeedsDisplay(self, true);
-        }
-
-        #[unsafe(method(drawRect:))]
-        fn draw_rect(&self, rect: NSRect) {
-            if self.ivars().get() || self.isHighlighted() {
-                fill::color(fill::HOVER).setFill();
-                NSBezierPath::bezierPathWithRoundedRect_xRadius_yRadius(
-                    self.bounds(),
-                    TILE_CORNER_RADIUS,
-                    TILE_CORNER_RADIUS,
-                )
-                .fill();
-            }
-            // SAFETY: Calls NSButton's implementation, which draws the icon and title.
-            let _: () = unsafe { msg_send![super(self), drawRect: rect] };
-        }
-    }
-);
-
-impl TileButton {
-    fn new(mtm: MainThreadMarker) -> Retained<Self> {
-        let this = Self::alloc(mtm).set_ivars(Cell::new(false));
-        // SAFETY: Calls NSButton's designated initializer (inherited from NSView).
-        let this: Retained<Self> = unsafe { msg_send![super(this), initWithFrame: NSRect::ZERO] };
-        // Keeps the visible rect, and with it the tracked area, inside the bounds.
-        this.setClipsToBounds(true);
-        this.setBordered(false);
-        this.setImageScaling(NSImageScaling::ScaleNone);
-        this.setContentTintColor(Some(&color::text()));
-        this
-    }
 }
 
 impl WindowController {
@@ -1080,7 +516,6 @@ impl WindowController {
             });
             if page.view().frame() != frame {
                 page.view().setFrame(frame);
-                page.layout();
             }
         }
     }

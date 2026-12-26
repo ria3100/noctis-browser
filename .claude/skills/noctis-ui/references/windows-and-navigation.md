@@ -203,7 +203,7 @@ check that the address bar does not drop below `ADDRESS_BAR_MIN_WIDTH` (240pt) i
 - Context menus list frequent items first, then editing and organizing, then closing and deleting (an irreversible delete last), separated by lines when they have three or more items
   (`spaces::add_groups` builds grouped menus). The same action uses the same `menu-*` string as the menu bar and the "…" menu.
 - Tab row context menu (`tab_context_menu`, `window/split.rs`): page items first (`add_tab_page_items`, `window/tab_menu.rs`: reload, duplicate, copy page URL, add/remove bookmark, mute/unmute) and Split View | pin, folder, sleep | close.
-  A site group header: Move to New Folder, Never Group This Site | Close All. History and bookmark lists (`library.rs`): open, copy URL | delete (history) or rename | delete (bookmarks).
+  A site group header: Move to New Folder, Never Group This Site | Close All. History and bookmark lists (`swift/UI/Sources/Library.swift`): open, copy URL | delete (history) or rename | delete (bookmarks).
 - Split View (`window/split.rs`; a window has any number of pairs, kept in `noctis_core::split_pairs`, and shows the active tab's): starting it (View > Split View, ⌃⌘V, which also ends it; View > Exit Split View) opens a new tab to the right of the current tab and pairs them (the new tab page overlays only the right side). Dragging a sidebar tab onto the outer `PAGE_EDGE_FRACTION` of the page (`window/tab_drag.rs`) highlights the half it will take with an `NSBox` at the selected fill and pairs it with the tab shown before the drag.
   Each tab's web view lives in a per-tab container (`tab_host` in `tabs.rs`) placed on the panel; in Split View the containers occupy the left and right halves of the panel
   (because the Web Inspector is positioned to match the web view's parent size; show/hide and corner rounding are also applied to the container).
@@ -364,19 +364,19 @@ check that the address bar does not drop below `ADDRESS_BAR_MIN_WIDTH` (240pt) i
 ### New tab page (`window/new_tab_page/`)
 
 - Overlays tabs with nothing loaded (no URL or about:blank, not loading, not awaiting restore).
-  Built from AppKit components rather than a web page (so page scripts cannot touch it).
-- The background is `ui::chrome_backdrop`, same as the chat column, and its active/inactive opacity is matched via `set_work_area_backdrop_active`.
-- From the top, centered in a column up to 640pt wide (`CONTENT_MAX_WIDTH`): the search field (`ui::field::large_search_field`, searching on Return;
-  `noctis_core::resolve_location` decides URL vs. search) at 18% of the page height (`CONTENT_TOP_RATIO`, less when the page is short),
-  the space's shortcuts (`shortcuts.rs`; up to 10, in up to 5 columns of 120 × 108pt tiles with a 56pt rounded icon; fewer columns when narrow),
-  then "Recently Closed Tabs" (「最近閉じたタブ」): up to 3 of the window's closed tabs of the same space, newest first (`ui::list_row`: favicon, title, the time closed, with the day when not today).
-  Pressing one reopens it as History > Recently Closed does and closes the empty tab that showed the page (kept when it is in Split View); the heading is hidden when the list is empty.
-  The list follows `closed_tabs`, so tabs removed by clearing history are not shown, and it is rebuilt when a tab closes (`close_tab_by_id`) or history is cleared (`recently_closed::forget`).
-  The content sits in a transparent `NSScrollView`, so it scrolls when the page is too short (a short window, one side of Split View, beside the agent column).
-  Shortcuts are edited or deleted via the context menu and added with the final "Add Shortcut" (「ショートカットを追加」). Icons are the site's
-  apple-touch-icon or favicon.ico, fetched in a session that keeps no cookies, falling back to a globe symbol.
+  Drawn natively rather than as a web page (so page scripts cannot touch it).
+- The content is SwiftUI (`swift/UI/Sources/NewTab.swift`) on the page surface; the backdrop (`ui::chrome_backdrop`, same
+  opacity as the agent column), placement, opening, the shortcut sheet and the checks that a shortcut or closed tab is
+  still there are in Rust (`new_tab_page/swift.rs`). It never takes the focus by itself.
+- A search field (searching on Return; `noctis_core::resolve_location` decides URL vs. search), the space's shortcuts
+  (`shortcuts.rs`; up to 10), then "Recently Closed Tabs" (「最近閉じたタブ」): up to 3 of the window's closed tabs of the
+  same space, newest first, with the time closed. Pressing one reopens it as History > Recently Closed does and closes
+  the empty tab that showed the page (kept when it is in Split View); the heading is hidden when the list is empty.
+  The list follows `closed_tabs`, so tabs removed by clearing history are not shown, and it is rebuilt when a tab closes
+  (`close_tab_by_id`) or history is cleared (`recently_closed::forget`).
+  Shortcuts are edited or deleted via the context menu and added with "Add Shortcut" (「ショートカットを追加」). Icons are
+  the site's apple-touch-icon or favicon.ico, fetched in a session that keeps no cookies, falling back to a globe symbol.
 - Private windows show only the search field.
-- With `NOCTIS_SWIFT_UI=1` the content is the Swift screen (`new_tab_page/swift.rs`, `swift/UI/Sources/NewTab.swift`) on the page surface; the backdrop, placement, opening, the shortcut sheet and the checks that a shortcut or closed tab is still there stay in Rust. It never takes the focus, so ⌘T leaves it in the address bar.
 - Opening a new tab focuses the address bar, not this field, so typing at once goes there.
 
 ## 6. Auxiliary windows, sheets, and popovers

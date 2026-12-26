@@ -62,7 +62,7 @@ Use the existing functions before writing new ones.
 | Confirmations, notices and small forms | `sheet::Confirmation` with `WindowController::confirm` (`sheet::present`, `sheet::ask_now`) |
 | Settings-style forms (a heading above a bordered card of rows) | `ui::form::group`, `ui::form::text_inset` (text outside a card lined up with the row titles), `ui::form::row_with_help` (a "?" beside the name), `ui::form::description_label`, `ui::form::switch`, `ui::form::popup` |
 | "?" with a longer explanation | `ui::help_button::help_button` |
-| Large search field (the new tab page) | `ui::field::large_search_field` (placed by frame, `LARGE_HEIGHT` tall) |
+| Large search field | `ui::field::large_search_field` (placed by frame, `LARGE_HEIGHT` tall) |
 | Clickable list row with an icon, a title and a trailing detail | `ui::list_row::list_row` |
 | List rows whose buttons show under the pointer or with the focus | `ui::reveal::reveal_row` |
 | Multi-line input field | `ui::field::multiline_text_field` (`ui::multiline_field` adds the editing behavior) |

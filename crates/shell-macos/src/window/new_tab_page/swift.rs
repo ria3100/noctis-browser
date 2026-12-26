@@ -2,9 +2,8 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-//! The new tab page's content drawn in Swift (`NOCTIS_SWIFT_UI=1`). The backdrop, where the page
-//! sits, opening, the shortcut sheet and the checks that a shortcut or closed tab is still there
-//! stay here.
+//! The new tab page's content. The backdrop, where the page sits, opening, the shortcut sheet and
+//! the checks that a shortcut or closed tab is still there are here.
 
 use objc2::rc::Weak;
 use objc2::{DefinedClass, Message};
@@ -21,7 +20,7 @@ use crate::swift_ui::contract::{
 const FAVICON_PIXELS: f64 = 32.0;
 
 impl NewTabPage {
-    /// Puts the Swift screen over `root`; false if it could not be made.
+    /// Puts the screen over `root`; false if it could not be made.
     pub(super) fn build_swift(&self, root: &NSView) -> bool {
         let page = Weak::from_retained(&self.retain());
         let Some(swift) = crate::swift_ui::make_new_tab_view(&self.snapshot(&[]), move |action| {
