@@ -19,9 +19,11 @@ public struct DesignGallery: View {
             }
             .navigationSplitViewColumnWidth(min: 180, ideal: 200)
         } detail: {
-            ScrollView {
+            ScrollView([.vertical, .horizontal]) {
                 GalleryPageView(page: page, settings: settings)
+                    .frame(width: GalleryWindowController.exportWidth)
             }
+            .defaultScrollAnchor(.topLeading)
             .toolbar {
                 ToolbarItemGroup {
                     Toggle("Increase Contrast", isOn: $settings.increaseContrast)
