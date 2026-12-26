@@ -1212,7 +1212,7 @@ define_class!(
                     let event = if web_view.is_loading() {
                         crate::page_backdrop::Event::Loading
                     } else {
-                        crate::page_backdrop::Event::Stopped
+                        crate::page_backdrop::Event::Idle
                     };
                     crate::page_backdrop::notify(&web_view, event);
                 }

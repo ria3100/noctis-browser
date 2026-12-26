@@ -7,8 +7,8 @@
 //!
 //! WebKit keeps the previous page on screen until the next one draws, so nothing is done while
 //! a page is shown. The web view stops drawing its white background, over the backdrop, while a
-//! load runs before the first page has drawn, and while a page that finished loading is still
-//! empty. It draws the background again as soon as the page draws, because a page without a
+//! load runs before the first page has drawn, and while a page that finished or stopped loading is
+//! still empty. It draws the background again as soon as the page draws, because a page without a
 //! background of its own relies on it.
 //!
 //! An empty page is watched by a script, which knows at once about most of what can be added to
@@ -52,8 +52,10 @@ pub(crate) enum Event {
     /// The page's first layout with something to draw.
     Drew,
     Finished,
-    /// The load failed or stopped, or never began.
+    /// The load failed or was stopped.
     Stopped,
+    /// The web view is no longer busy, or a load never began.
+    Idle,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -77,6 +79,8 @@ enum Backdrop {
 struct Page {
     shown: Shown,
     backdrop: Backdrop,
+    /// Whether a page was committed that has not drawn since.
+    undrawn: bool,
     /// Counts loads, so answers about an earlier page are ignored.
     load: u64,
 }
@@ -104,28 +108,32 @@ impl Page {
                 }
             }
             Event::Committed => {
+                self.undrawn = !own;
                 if own {
                     self.shown = Shown::Nothing;
                 }
             }
             Event::Drew => {
+                self.undrawn = false;
                 // WebKit also reports this for an empty page that ended.
                 if self.backdrop != Backdrop::UntilFilled {
                     self.end(own);
                 }
             }
-            Event::Finished => match self.backdrop {
+            // An undrawn page is empty, and takes the place of the page before it now.
+            Event::Stopped if self.undrawn && !own => {
+                self.undrawn = false;
+                self.shown = Shown::Nothing;
+                self.backdrop = Backdrop::UntilFilled;
+            }
+            Event::Finished | Event::Stopped | Event::Idle => match self.backdrop {
                 Backdrop::Ready | Backdrop::UntilDrawn if !own => {
                     self.backdrop = Backdrop::UntilFilled;
                 }
-                Backdrop::UntilFilled => {}
-                _ => self.end(own),
+                Backdrop::Ready | Backdrop::UntilDrawn => self.backdrop = Backdrop::Ready,
+                Backdrop::Off if matches!(event, Event::Finished) => self.end(own),
+                Backdrop::Off | Backdrop::UntilFilled => {}
             },
-            Event::Stopped => {
-                if matches!(self.backdrop, Backdrop::Ready | Backdrop::UntilDrawn) {
-                    self.backdrop = if own { Backdrop::Ready } else { Backdrop::Off };
-                }
-            }
         }
         self
     }
@@ -294,7 +302,7 @@ fn stop_waiting_for_load(web_view: &WKWebView, load: u64) {
         if let Some(web_view) = web_view.load().filter(|w| !w.is_loading())
             && with_state(&web_view, |state| state.page.load) == load
         {
-            notify(&web_view, Event::Stopped);
+            notify(&web_view, Event::Idle);
         }
     });
 }
@@ -438,30 +446,48 @@ mod tests {
     }
 
     #[test]
-    fn a_first_page_that_finishes_without_drawing_keeps_the_backdrop() {
-        use Event::{Drew, Finished, LoadStarted};
-        for events in [&[LoadStarted, Finished][..], &[LoadStarted, Finished, Drew]] {
-            let page = run(events);
-            assert_eq!(page.backdrop, Backdrop::UntilFilled, "{events:?}");
-            assert_eq!(page.filled(page.load).backdrop, Backdrop::Off);
-        }
-    }
-
-    #[test]
-    fn the_background_returns_when_a_load_ends_without_a_page() {
-        use Event::{Committed, Emptied, LoadStarted, Stopped};
+    fn a_first_page_that_ends_without_drawing_keeps_the_backdrop() {
+        use Event::{Committed, Drew, Emptied, Finished, Idle, LoadStarted, Stopped};
         for events in [
             &[LoadStarted, Stopped][..],
             &[LoadStarted, Committed, Stopped],
-            &[Emptied, Stopped],
+            &[LoadStarted, Finished],
+            &[LoadStarted, Committed, Idle, Finished, Drew],
+            &[Emptied, Idle],
         ] {
-            assert_eq!(run(events).backdrop, Backdrop::Off, "{events:?}");
+            let page = run(events);
+            assert_eq!(page.backdrop, Backdrop::UntilFilled, "{events:?}");
+            assert_eq!(page.filled(page.load).backdrop, Backdrop::Off);
         }
         assert_eq!(
             run(&[LoadStarted, Stopped, LoadStarted]).backdrop,
             Backdrop::UntilDrawn,
             "the error page or the next address"
         );
+    }
+
+    #[test]
+    fn a_page_stopped_after_it_drew_keeps_its_background() {
+        use Event::{Committed, Drew, LoadStarted, Stopped};
+        let page = run(&[LoadStarted, Committed, Drew, Stopped]);
+        assert_eq!(page.backdrop, Backdrop::Off);
+        assert_eq!(page.shown, Shown::Page);
+    }
+
+    #[test]
+    fn a_page_stopped_while_empty_has_the_backdrop_instead_of_the_page_before() {
+        use Event::{Committed, Drew, Idle, LoadStarted, Stopped};
+        let next = run(&[LoadStarted, Committed, Drew, LoadStarted]);
+        assert_eq!(
+            next.after(Stopped, false).backdrop,
+            Backdrop::Off,
+            "the previous page is still there"
+        );
+        let next = next.after(Committed, false);
+        assert_eq!(next.after(Idle, false).backdrop, Backdrop::Off);
+        assert_eq!(next.after(Stopped, false).backdrop, Backdrop::UntilFilled);
+        let drawn = next.after(Drew, false);
+        assert_eq!(drawn.after(Stopped, false).backdrop, Backdrop::Off);
     }
 
     #[test]
@@ -474,16 +500,16 @@ mod tests {
 
     #[test]
     fn a_new_web_view_is_ready_before_its_first_load() {
-        use Event::{Created, LoadStarted, Loading, Stopped};
+        use Event::{Created, Idle, LoadStarted, Loading};
         let page = run(&[Created]);
         assert_eq!(page.backdrop, Backdrop::Ready);
         assert_eq!(page.after(Loading, true).backdrop, Backdrop::UntilDrawn);
         assert_eq!(page.after(LoadStarted, true).backdrop, Backdrop::UntilDrawn);
-        assert_eq!(page.after(Stopped, true).backdrop, Backdrop::Ready);
+        assert_eq!(page.after(Idle, true).backdrop, Backdrop::Ready);
         assert_eq!(
-            page.after(Stopped, false).backdrop,
-            Backdrop::Off,
-            "another page may have written into it"
+            page.after(Idle, false).backdrop,
+            Backdrop::UntilFilled,
+            "another page may write into it"
         );
     }
 
