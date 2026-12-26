@@ -59,7 +59,6 @@ mod sidebar;
 mod sidebar_hover;
 mod sidebar_order;
 mod sidebar_swift;
-mod sidebar_widgets;
 pub(crate) mod site_info;
 pub(crate) mod site_permissions_settings;
 pub(crate) mod site_stacks;
@@ -96,7 +95,6 @@ mod toolbar_state;
 mod toolbar_swift;
 mod translation;
 pub(crate) mod user_activity;
-mod widget_drag;
 
 pub(crate) use address_bar::{HostElidingLabel, elide_host};
 pub(crate) use browser_import::{
@@ -428,8 +426,11 @@ pub(crate) struct Ivars {
     sidebar_width: Cell<f64>,
     sidebar_divider: OnceCell<Retained<NSView>>,
     chat_panel: OnceCell<Retained<crate::chat::ChatPanel>>,
-    /// Overlaid on tabs that have loaded nothing.
-    new_tab_page: OnceCell<Retained<new_tab_page::NewTabPage>>,
+    /// Overlaid on tabs that have loaded nothing, one per tab.
+    new_tab_pages: RefCell<Vec<Retained<new_tab_page::NewTabPage>>>,
+    /// Tries left to link the new tab pages' search fields that are not made yet.
+    new_tab_field_retries: Cell<u8>,
+    new_tab_field_waiting: Cell<bool>,
     responsive_bar: OnceCell<responsive::Bar>,
     palette: OnceCell<Retained<palette::Palette>>,
     /// Ad-block and translation button inside the address bar.
@@ -454,16 +455,12 @@ pub(crate) struct Ivars {
     downloads_ring_swift: OnceCell<crate::swift_ui::SwiftView>,
     downloads_panel: RefCell<Option<downloads_button::Panel>>,
     /// The (left, right) tabs in Split View.
-    split: Cell<Option<(TabId, TabId)>>,
+    splits: RefCell<noctis_core::split_pairs::Pairs<TabId>>,
     /// Background and border drawn behind the two Split View rows in the sidebar.
-    split_group: OnceCell<Retained<NSBox>>,
-    /// Recreated when the pair changes.
+    split_groups: RefCell<Vec<Retained<NSBox>>>,
+    /// Recreated when the pairs change.
     split_group_constraints: RefCell<Vec<Retained<NSLayoutConstraint>>>,
-    /// In Split View this may be the inactive side.
-    new_tab_page_tab: Cell<Option<TabId>>,
     split_divider: OnceCell<Retained<NSView>>,
-    /// Fraction of the width taken by the left pane (0-1).
-    split_ratio: Cell<f64>,
     split_drag: Cell<split::SplitDrag>,
     peek: RefCell<Option<peek::Peek>>,
     /// The link the context menu was last opened on.
@@ -477,7 +474,6 @@ pub(crate) struct Ivars {
     /// The focus before the user opened the agent column.
     chat_focus: RefCell<Option<focus_return::FocusReturn>>,
     chat_width: Cell<f64>,
-    sidebar_widgets: OnceCell<sidebar_widgets::SidebarWidgets>,
     settings_visible: Cell<bool>,
     settings_focus: RefCell<Option<focus_return::FocusReturn>>,
     settings_ui: OnceCell<settings_window::SettingsUi>,
@@ -1235,7 +1231,11 @@ define_class!(
             if self.ivars().window.get().is_some_and(|w| {
                 is_same_object(&**w, object)
             }) {
-                self.layout_content();
+                if key_path.is_some_and(|k| k.to_string() == "firstResponder") {
+                    self.activate_focused_new_tab_page();
+                } else {
+                    self.layout_content();
+                }
                 return;
             }
             let tab = self
@@ -1310,6 +1310,9 @@ define_class!(
             }
             if owed.active_tab {
                 self.refresh_active_tab_info(AddressText::KeepWhileEditing);
+            } else if owed.tab_order {
+                // The other side of Split View started or left a page.
+                self.refresh_new_tab_page();
             }
         }
 
@@ -1858,8 +1861,16 @@ define_class!(
         }
 
         #[unsafe(method(unsplitTabs:))]
-        fn unsplit_tabs(&self, _sender: Option<&AnyObject>) {
-            self.unsplit();
+        fn unsplit_tabs(&self, sender: Option<&AnyObject>) {
+            // A tab's menu names the tab; the View menu means the active one.
+            let tab = sender
+                .and_then(|s| s.downcast_ref::<NSMenuItem>())
+                .and_then(|item| TabId::from_tag(item.tag()))
+                .filter(|tab| self.split_partner_of(*tab).is_some())
+                .or_else(|| self.active_tab());
+            if let Some(tab) = tab {
+                self.unsplit(tab);
+            }
         }
 
         #[unsafe(method(toggleSplitView:))]
@@ -1981,82 +1992,6 @@ define_class!(
             if let Some(command) = command::command_of(sender) {
                 self.perform(command);
             }
-        }
-
-        #[unsafe(method(sidebarWidgetRowClicked:))]
-        fn sidebar_widget_row_clicked_action(&self, sender: &NSButton) {
-            self.sidebar_widget_row_clicked(sender.tag());
-        }
-
-        #[unsafe(method(sidebarMediaPlayPause:))]
-        fn sidebar_media_play_pause_action(&self, sender: &NSButton) {
-            self.sidebar_media_play_pause(sender.tag());
-        }
-
-        #[unsafe(method(sidebarMediaMute:))]
-        fn sidebar_media_mute_action(&self, sender: &NSButton) {
-            self.sidebar_media_mute(sender.tag());
-        }
-
-        #[unsafe(method(sidebarWidgetMenuToggled:))]
-        fn sidebar_widget_menu_toggled(&self, sender: &NSMenuItem) {
-            if let Some(kind) = sidebar_widgets::WidgetKind::from_tag(sender.tag()) {
-                sidebar_widgets::toggle_widget(kind);
-            }
-        }
-
-        #[unsafe(method(showWidgetSettings:))]
-        fn show_widget_settings(&self, _sender: Option<&AnyObject>) {
-            self.open_settings_at(settings_window::Pane::Appearance, Some("widgets"));
-        }
-
-        #[unsafe(method(sidebarWidgetSwitched:))]
-        fn sidebar_widget_switched(&self, sender: &objc2_app_kit::NSSwitch) {
-            if let Some(kind) = sidebar_widgets::WidgetKind::from_tag(sender.tag()) {
-                sidebar_widgets::set_widget_enabled(
-                    kind,
-                    sender.state() == objc2_app_kit::NSControlStateValueOn,
-                );
-            }
-        }
-
-        #[unsafe(method(sidebarWidgetMoveUp:))]
-        fn sidebar_widget_move_up(&self, sender: &NSButton) {
-            if let Some(kind) = sidebar_widgets::WidgetKind::from_tag(sender.tag()) {
-                sidebar_widgets::move_widget(kind, true);
-            }
-        }
-
-        #[unsafe(method(sidebarWidgetMoveDown:))]
-        fn sidebar_widget_move_down(&self, sender: &NSButton) {
-            if let Some(kind) = sidebar_widgets::WidgetKind::from_tag(sender.tag()) {
-                sidebar_widgets::move_widget(kind, false);
-            }
-        }
-
-        #[unsafe(method(clockFormatChanged:))]
-        fn clock_format_changed(&self, sender: &NSTextField) {
-            sidebar_widgets::set_clock_format(sender.tag(), &sender.stringValue().to_string());
-        }
-
-        #[unsafe(method(clockSizeChanged:))]
-        fn clock_size_changed(&self, sender: &objc2_app_kit::NSPopUpButton) {
-            sidebar_widgets::set_clock_size(sender.tag(), sender.selectedTag());
-        }
-
-        #[unsafe(method(clockWeightChanged:))]
-        fn clock_weight_changed(&self, sender: &objc2_app_kit::NSPopUpButton) {
-            sidebar_widgets::set_clock_weight(sender.tag(), sender.selectedTag());
-        }
-
-        #[unsafe(method(clockDesignChanged:))]
-        fn clock_design_changed(&self, sender: &objc2_app_kit::NSPopUpButton) {
-            sidebar_widgets::set_clock_design(sender.selectedTag());
-        }
-
-        #[unsafe(method(clockAlignmentChanged:))]
-        fn clock_alignment_changed(&self, sender: &objc2_app_kit::NSPopUpButton) {
-            sidebar_widgets::set_clock_alignment(sender.selectedTag());
         }
 
         #[unsafe(method(closeSettings:))]
@@ -2990,7 +2925,6 @@ impl WindowController {
         let this = Self::alloc(mtm).set_ivars(Ivars {
             kind,
             tabs: RefCell::new(tab_list::TabList::new(kind)),
-            split_ratio: Cell::new(split::DEFAULT_SPLIT_RATIO),
             ..Ivars::default()
         });
         // SAFETY: Calls NSObject's init exactly once, right after setting the ivars.
@@ -3076,6 +3010,16 @@ impl WindowController {
                 std::ptr::null_mut(),
             );
         }
+        // A field of the new tab page on the other side of Split View took the focus.
+        // SAFETY: Removed in window_closed with the same self and key; context is unused (null).
+        unsafe {
+            window.addObserver_forKeyPath_options_context(
+                self,
+                &NSString::from_str("firstResponder"),
+                NSKeyValueObservingOptions::New,
+                std::ptr::null_mut(),
+            );
+        }
         let _ = ivars.container.set(container);
         // Private windows get a configuration that shares no cookies etc. with other windows;
         // normal windows use per-profile configurations.
@@ -3091,7 +3035,7 @@ impl WindowController {
         // (sync_tab_panels).
         self.restore_tabs(saved, url);
         // On a new tab page, focus the address bar as when opening a new tab.
-        if self.new_tab_page_shown() {
+        if self.new_tab_page_active() {
             self.select_address_bar();
         } else if let Some(web_view) = self.active_web_view() {
             window.makeFirstResponder(Some(&web_view));
@@ -3220,9 +3164,7 @@ impl WindowController {
         let tabs = ivars.tabs.borrow();
         let mut saved = Vec::new();
         let mut selected = Vec::new();
-        // Indexes of the Split View tabs among the saved tabs.
-        let pair = ivars.split.get();
-        let (mut split_left, mut split_right) = (None, None);
+        let mut indices = std::collections::HashMap::new();
         for tab in tabs.iter().filter(|t| !t.hidden) {
             let Some(entry) = snapshot_tab(tab) else {
                 continue;
@@ -3230,17 +3172,23 @@ impl WindowController {
             if tabs.layout().selected_in(&tab.scope) == Some(tab.id) {
                 selected.push(saved.len());
             }
-            if let Some((left, right)) = pair {
-                if tab.id == left {
-                    split_left = Some(saved.len());
-                } else if tab.id == right {
-                    split_right = Some(saved.len());
-                }
-            }
+            indices.insert(tab.id, saved.len());
             saved.push(entry);
         }
-        // Drop the pair if either side isn't saved (empty page).
-        let split = split_left.zip(split_right);
+        // A pair is dropped if either side isn't saved (empty page).
+        let splits = ivars
+            .splits
+            .borrow()
+            .all()
+            .iter()
+            .filter_map(|pair| {
+                Some(noctis_core::split_pairs::Pair {
+                    left: *indices.get(&pair.left)?,
+                    right: *indices.get(&pair.right)?,
+                    ratio: pair.ratio,
+                })
+            })
+            .collect();
         let collapsed = ivars.tabs.borrow().collapsed();
         let frame = ivars
             .window
@@ -3256,8 +3204,7 @@ impl WindowController {
             sidebar_hidden: Some(ivars.sidebar_hidden.get()),
             chat_width: Some(ivars.chat_width.get()),
             terminal_height: Some(ivars.terminal_height.get()),
-            split,
-            split_ratio: split.map(|_| self.split_ratio()),
+            splits,
             terminals: self.saved_terminals(),
             open_terminals: self.open_terminal_spaces(),
         })
@@ -3283,9 +3230,10 @@ impl WindowController {
         }
         self.hide_suggestions();
         if let Some(window) = self.ivars().window.get() {
-            // SAFETY: Removes the observer added in open_window with the same self and key.
+            // SAFETY: Removes the observers added in open_window with the same self and keys.
             unsafe {
                 window.removeObserver_forKeyPath(self, &NSString::from_str("contentLayoutRect"));
+                window.removeObserver_forKeyPath(self, &NSString::from_str("firstResponder"));
             }
             window.setDelegate(None);
         }

@@ -42,7 +42,6 @@ settings-translation-model-description = I modelli più grandi traducono più le
 
 settings-theme = Tema
 settings-theme-description = Le finestre private sono sempre scure.
-settings-sidebar-widgets = Widget della barra laterale
 
 settings-tab-sleep = Sospendi i pannelli inutilizzati
 settings-tab-sleep-description = Chiude le pagine dei pannelli non mostrati per questo tempo per liberare memoria (si ricaricano quando vengono mostrati). I pannelli che riproducono audio, usano fotocamera, microfono o condivisione schermo, o sono in Picture in Picture non vengono sospesi.

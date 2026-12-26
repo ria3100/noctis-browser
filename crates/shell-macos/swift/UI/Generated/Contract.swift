@@ -619,13 +619,15 @@ nonisolated public struct SheetState: Codable, Hashable, Sendable {
 }
 
 nonisolated public struct NewTabSnapshot: Codable, Hashable, Sendable {
+    public var tab: UInt64
     public var engine: String
     public var hasSpace: Bool
     public var shortcuts: [NewTabShortcut]
     public var canAdd: Bool
     public var closed: [NewTabClosedTab]
 
-    public init(engine: String, hasSpace: Bool, shortcuts: [NewTabShortcut], canAdd: Bool, closed: [NewTabClosedTab]) {
+    public init(tab: UInt64, engine: String, hasSpace: Bool, shortcuts: [NewTabShortcut], canAdd: Bool, closed: [NewTabClosedTab]) {
+        self.tab = tab
         self.engine = engine
         self.hasSpace = hasSpace
         self.shortcuts = shortcuts
@@ -2760,7 +2762,7 @@ nonisolated public enum SidebarRow: Codable, Hashable, Sendable {
     case space(space: String, name: String, initial: String, collapsible: Bool, collapsed: Bool, current: Bool, dot: SidebarDot, mark: SidebarDot, hidden: Bool, gap: Double, profile: String)
     case folder(space: String, folder: String, name: String, collapsed: Bool, hidden: Bool)
     case group(space: String, host: String, name: String, count: UInt32, icon: UInt64, collapsed: Bool, hidden: Bool)
-    case tab(id: UInt64, hidden: Bool, split: UInt32)
+    case tab(id: UInt64, hidden: Bool, split: UInt32, folder: String)
     case newTab(space: String, name: String, hidden: Bool)
 
     private enum CodingKeys: String, CodingKey {
@@ -2777,7 +2779,7 @@ nonisolated public enum SidebarRow: Codable, Hashable, Sendable {
         case "group":
             self = .group(space: try container.decode(String.self, forKey: .space), host: try container.decode(String.self, forKey: .host), name: try container.decode(String.self, forKey: .name), count: try container.decode(UInt32.self, forKey: .count), icon: try container.decode(UInt64.self, forKey: .icon), collapsed: try container.decode(Bool.self, forKey: .collapsed), hidden: try container.decode(Bool.self, forKey: .hidden))
         case "tab":
-            self = .tab(id: try container.decode(UInt64.self, forKey: .id), hidden: try container.decode(Bool.self, forKey: .hidden), split: try container.decode(UInt32.self, forKey: .split))
+            self = .tab(id: try container.decode(UInt64.self, forKey: .id), hidden: try container.decode(Bool.self, forKey: .hidden), split: try container.decode(UInt32.self, forKey: .split), folder: try container.decode(String.self, forKey: .folder))
         case "newTab":
             self = .newTab(space: try container.decode(String.self, forKey: .space), name: try container.decode(String.self, forKey: .name), hidden: try container.decode(Bool.self, forKey: .hidden))
         case let other:
@@ -2817,11 +2819,12 @@ nonisolated public enum SidebarRow: Codable, Hashable, Sendable {
             try container.encode(icon, forKey: .icon)
             try container.encode(collapsed, forKey: .collapsed)
             try container.encode(hidden, forKey: .hidden)
-        case let .tab(id, hidden, split):
+        case let .tab(id, hidden, split, folder):
             try container.encode("tab", forKey: .type)
             try container.encode(id, forKey: .id)
             try container.encode(hidden, forKey: .hidden)
             try container.encode(split, forKey: .split)
+            try container.encode(folder, forKey: .folder)
         case let .newTab(space, name, hidden):
             try container.encode("newTab", forKey: .type)
             try container.encode(space, forKey: .space)
@@ -2840,9 +2843,10 @@ nonisolated public enum SidebarUpdate: Codable, Hashable, Sendable {
     case slideShort(old: SidebarSnapshot, top: Double, sign: Double, distance: Double, duration: Double)
     case slideEnd
     case revealSpace(space: String)
+    case editFolderName(space: String, folder: String)
 
     private enum CodingKeys: String, CodingKey {
-        case type, change, distance, duration, from, next, nextTop, offset, old, previous, previousTop, sign, snapshot, space, to, top, width
+        case type, change, distance, duration, folder, from, next, nextTop, offset, old, previous, previousTop, sign, snapshot, space, to, top, width
     }
 
     public init(from decoder: any Decoder) throws {
@@ -2864,6 +2868,8 @@ nonisolated public enum SidebarUpdate: Codable, Hashable, Sendable {
             self = .slideEnd
         case "revealSpace":
             self = .revealSpace(space: try container.decode(String.self, forKey: .space))
+        case "editFolderName":
+            self = .editFolderName(space: try container.decode(String.self, forKey: .space), folder: try container.decode(String.self, forKey: .folder))
         case let other:
             throw DecodingError.dataCorruptedError(forKey: .type, in: container, debugDescription: "unknown \(other)")
         }
@@ -2907,6 +2913,10 @@ nonisolated public enum SidebarUpdate: Codable, Hashable, Sendable {
         case let .revealSpace(space):
             try container.encode("revealSpace", forKey: .type)
             try container.encode(space, forKey: .space)
+        case let .editFolderName(space, folder):
+            try container.encode("editFolderName", forKey: .type)
+            try container.encode(space, forKey: .space)
+            try container.encode(folder, forKey: .folder)
         }
     }
 }
@@ -3022,13 +3032,15 @@ nonisolated public enum SidebarAction: Codable, Hashable, Sendable {
     case menu(target: SidebarTarget, x: Double, y: Double)
     case moveTab(id: UInt64, target: SidebarDrop)
     case dragTabOutside(id: UInt64, x: Double, y: Double)
-    case dropTab(id: UInt64, merge: UInt64, outside: Bool, x: Double, y: Double)
+    case dropTab(id: UInt64, onto: TabDrop)
     case moveSpace(space: String, position: UInt32, order: [String])
     case beginTabDrag(id: UInt64, previous: UInt64)
     case cancelTabDrag(id: UInt64)
+    case revertTabDrag(id: UInt64)
+    case renameFolder(space: String, folder: String, name: String)
 
     private enum CodingKeys: String, CodingKey {
-        case type, folder, host, id, merge, order, outside, position, previous, space, target, x, y
+        case type, folder, host, id, name, onto, order, position, previous, space, target, x, y
     }
 
     public init(from decoder: any Decoder) throws {
@@ -3057,13 +3069,17 @@ nonisolated public enum SidebarAction: Codable, Hashable, Sendable {
         case "dragTabOutside":
             self = .dragTabOutside(id: try container.decode(UInt64.self, forKey: .id), x: try container.decode(Double.self, forKey: .x), y: try container.decode(Double.self, forKey: .y))
         case "dropTab":
-            self = .dropTab(id: try container.decode(UInt64.self, forKey: .id), merge: try container.decode(UInt64.self, forKey: .merge), outside: try container.decode(Bool.self, forKey: .outside), x: try container.decode(Double.self, forKey: .x), y: try container.decode(Double.self, forKey: .y))
+            self = .dropTab(id: try container.decode(UInt64.self, forKey: .id), onto: try container.decode(TabDrop.self, forKey: .onto))
         case "moveSpace":
             self = .moveSpace(space: try container.decode(String.self, forKey: .space), position: try container.decode(UInt32.self, forKey: .position), order: try container.decode([String].self, forKey: .order))
         case "beginTabDrag":
             self = .beginTabDrag(id: try container.decode(UInt64.self, forKey: .id), previous: try container.decode(UInt64.self, forKey: .previous))
         case "cancelTabDrag":
             self = .cancelTabDrag(id: try container.decode(UInt64.self, forKey: .id))
+        case "revertTabDrag":
+            self = .revertTabDrag(id: try container.decode(UInt64.self, forKey: .id))
+        case "renameFolder":
+            self = .renameFolder(space: try container.decode(String.self, forKey: .space), folder: try container.decode(String.self, forKey: .folder), name: try container.decode(String.self, forKey: .name))
         case let other:
             throw DecodingError.dataCorruptedError(forKey: .type, in: container, debugDescription: "unknown \(other)")
         }
@@ -3112,13 +3128,10 @@ nonisolated public enum SidebarAction: Codable, Hashable, Sendable {
             try container.encode(id, forKey: .id)
             try container.encode(x, forKey: .x)
             try container.encode(y, forKey: .y)
-        case let .dropTab(id, merge, outside, x, y):
+        case let .dropTab(id, onto):
             try container.encode("dropTab", forKey: .type)
             try container.encode(id, forKey: .id)
-            try container.encode(merge, forKey: .merge)
-            try container.encode(outside, forKey: .outside)
-            try container.encode(x, forKey: .x)
-            try container.encode(y, forKey: .y)
+            try container.encode(onto, forKey: .onto)
         case let .moveSpace(space, position, order):
             try container.encode("moveSpace", forKey: .type)
             try container.encode(space, forKey: .space)
@@ -3131,6 +3144,59 @@ nonisolated public enum SidebarAction: Codable, Hashable, Sendable {
         case let .cancelTabDrag(id):
             try container.encode("cancelTabDrag", forKey: .type)
             try container.encode(id, forKey: .id)
+        case let .revertTabDrag(id):
+            try container.encode("revertTabDrag", forKey: .type)
+            try container.encode(id, forKey: .id)
+        case let .renameFolder(space, folder, name):
+            try container.encode("renameFolder", forKey: .type)
+            try container.encode(space, forKey: .space)
+            try container.encode(folder, forKey: .folder)
+            try container.encode(name, forKey: .name)
+        }
+    }
+}
+
+nonisolated public enum TabDrop: Codable, Hashable, Sendable {
+    case inPlace
+    case splitView(tab: UInt64)
+    case folder(tab: UInt64)
+    case outside(x: Double, y: Double)
+
+    private enum CodingKeys: String, CodingKey {
+        case type, tab, x, y
+    }
+
+    public init(from decoder: any Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        switch try container.decode(String.self, forKey: .type) {
+        case "inPlace":
+            self = .inPlace
+        case "splitView":
+            self = .splitView(tab: try container.decode(UInt64.self, forKey: .tab))
+        case "folder":
+            self = .folder(tab: try container.decode(UInt64.self, forKey: .tab))
+        case "outside":
+            self = .outside(x: try container.decode(Double.self, forKey: .x), y: try container.decode(Double.self, forKey: .y))
+        case let other:
+            throw DecodingError.dataCorruptedError(forKey: .type, in: container, debugDescription: "unknown \(other)")
+        }
+    }
+
+    public func encode(to encoder: any Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        switch self {
+        case .inPlace:
+            try container.encode("inPlace", forKey: .type)
+        case let .splitView(tab):
+            try container.encode("splitView", forKey: .type)
+            try container.encode(tab, forKey: .tab)
+        case let .folder(tab):
+            try container.encode("folder", forKey: .type)
+            try container.encode(tab, forKey: .tab)
+        case let .outside(x, y):
+            try container.encode("outside", forKey: .type)
+            try container.encode(x, forKey: .x)
+            try container.encode(y, forKey: .y)
         }
     }
 }

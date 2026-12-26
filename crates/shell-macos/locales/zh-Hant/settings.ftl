@@ -42,7 +42,6 @@ settings-translation-model-description = 模型越大，翻譯越慢，費用也
 
 settings-theme = 主題
 settings-theme-description = 私密視窗一律為深色。
-settings-sidebar-widgets = 側邊欄小工具
 
 settings-tab-sleep = 讓未使用的標籤頁進入睡眠
 settings-tab-sleep-description = 關閉在這段時間內未顯示的標籤頁的頁面以釋放記憶體（顯示時重新載入）。正在播放音訊、使用相機、麥克風或螢幕共享，或處於子母畫面的標籤頁不會進入睡眠。

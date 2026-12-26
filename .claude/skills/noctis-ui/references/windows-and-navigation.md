@@ -83,11 +83,6 @@ check that the address bar does not drop below `ADDRESS_BAR_MIN_WIDTH` (240pt) i
 - Width changes by dragging the right edge (`SidebarDivider`) within `SIDEBAR_MIN_WIDTH`–`SIDEBAR_MAX_WIDTH` (160–480pt, default 240pt).
   Narrower than `SIDEBAR_COMPACT_THRESHOLD` (110pt), it becomes compact (`SIDEBAR_COMPACT_WIDTH` 52pt, icons only).
   Width is saved in NSUserDefaults `SidebarWidth` (not exposed in Settings).
-- Sidebar widgets are turned off for now (`WIDGETS_ENABLED`): the sidebar gets an empty container and Appearance has no `widgets` section. When on, the widgets at the bottom (`window/sidebar_widgets.rs`) are untitled rounded cards stacked below the tab list (fill at 6% of the label color, 10pt corners,
-  8pt spacing). Except for the clock, each appears only when it has content; all are hidden in compact mode or when the sidebar is hidden.
-  Content is checked by a 1-second timer (shared by all windows), and rows are rebuilt only when the summary changes. Each row is a fully clickable transparent button,
-  with media play/mute buttons placed on top. Order and visibility are saved in `SidebarWidgets` ("agents,-media,…"),
-  the clock style in `SidebarClock` (JSON); both are changed in the "Appearance" settings pane (「外観」) and the context menu.
   Show, hide, and compact transitions animate over `SIDEBAR_ANIMATION_DURATION` (0.25 s).
 - Rows are `TAB_ROW_HEIGHT` (32pt). The selected row is filled with `fill::SELECTED` (`fill::color` follows the theme; the Split View group background uses `fill::HOVER`).
   The close button (× at `TAB_CLOSE_SYMBOL_SIZE` 14pt in an `IconButton`; terminal strip items use 10pt) appears only on the hovered row (`NSTrackingArea` with `InVisibleRect`, `hovered_tab`) (`refresh_row_close`). The audio button left of it is an `IconButton` too.
@@ -122,7 +117,7 @@ check that the address bar does not drop below `ADDRESS_BAR_MIN_WIDTH` (240pt) i
   whole in the tooltip; `PROFILE_NAME_HEIGHT` 16pt, or 0 and hidden with one profile, in the compact sidebar and in private windows. It sits outside
   the tab list (the list ends above it), so it neither scrolls nor slides with swipes, and is updated with the dots by `refresh_space_strip`.
   Right-click gives `profile_context_menu`; VoiceOver reads it as static text, `spaces-profile-name-accessibility` ("Main, profile").
-- Space dots (`window/space_strip.rs`, `SPACE_STRIP_HEIGHT` 30pt) sit between the tab list and the widgets: a horizontal NSScrollView of
+- Space dots (`window/space_strip.rs`, `SPACE_STRIP_HEIGHT` 30pt) sit below the tab list: a horizontal NSScrollView of
   `SpaceDot`s (`window/space_dot.rs`: a dot `NSBox` centered in an `IconButton` as tall as the row) with `PROFILE_GAP` (8pt) more between
   profiles. What it lists is `space_nav::strip_entries` (core), and nothing when that is one dot (`shown_entries`): a profile in the
   all-spaces view with more than one space is one dot. Pressing it goes to the current space if it is in the profile, else
@@ -176,6 +171,9 @@ check that the address bar does not drop below `ADDRESS_BAR_MIN_WIDTH` (240pt) i
   indented by `FOLDER_INDENT` (16pt) (no indent in compact mode). The folder list is in the space's folder (`spaces/<id>/tab-folders.json`).
   Dragging (`window/tab_drag.rs`) moves to the target closest to the drag image's center (`DropTarget`: a tab row, a folder header, or the list end):
   onto a row puts it in that row's folder, onto a header at the top of that folder, at the end outside any folder (pinned tabs reorder only among pinned tabs).
+  The Swift sidebar (`swift/UI/Sources/Sidebar.swift`) adds a folder drop: resting on a row for `folderDwell` (0.3 s, within `dwellSlop`) shows `DropCue` (outline and caption) and the drop
+  makes a folder or moves into the row's one (`SidebarAction::DropTab`, `folder_dropped_tab` in `tab_groups.rs`). Folder names are edited in the header (`FolderNameField`, started by
+  `SidebarUpdate::EditFolderName`, a double click or Rename…); in compact mode Rename… uses the sheet.
 - Sleep (`window/tab_sleep.rs`): unloaded tabs (`pending`) show their titles at the same intensity as other tabs.
 - Same-site stacks (`window/site_stacks.rs`): tabs outside pinned and folders are grouped by host name when there are 3 or more (once grouped, kept down to 2).
   Collapsing or expanding from a header (space, folder or site stack; `toggle_with_motion` in `window/list_motion.rs`) lays the list out in its new state at once and moves only layers for `motion::SHORT` (`ui::animation_duration`): the rows below slide by the part's height, at most to the bottom of the visible list; images of the part's top (and, when opening, of what showed below the header, which AppKit does not draw where it is now laid out off screen) slide in an overlay clipped below the header; the part's image fades with how much of it shows (`fade_opacity`, `FADE_START`..`FADE_END`, in step with the slide), while the rows below and the header stay opaque; the chevron turns a quarter. A press on the same header mid-way turns the slide back from where it is; any other change to the list (`stop_list_motion_if_rearranged` after `arrange_tab_list`), a drag, a swipe or a resize ends it at once. Only header presses use it.
@@ -206,7 +204,7 @@ check that the address bar does not drop below `ADDRESS_BAR_MIN_WIDTH` (240pt) i
   (`spaces::add_groups` builds grouped menus). The same action uses the same `menu-*` string as the menu bar and the "…" menu.
 - Tab row context menu (`tab_context_menu`, `window/split.rs`): page items first (`add_tab_page_items`, `window/tab_menu.rs`: reload, duplicate, copy page URL, add/remove bookmark, mute/unmute) and Split View | pin, folder, sleep | close.
   A site group header: Move to New Folder, Never Group This Site | Close All. History and bookmark lists (`library.rs`): open, copy URL | delete (history) or rename | delete (bookmarks).
-- Split View (`window/split.rs`): starting it (View > Split View, ⌃⌘V, which also ends it; View > Exit Split View) opens a new tab to the right of the current tab and pairs them (the new tab page overlays only the right side). Dragging a sidebar tab onto the outer `PAGE_EDGE_FRACTION` of the page (`window/tab_drag.rs`) highlights the half it will take with an `NSBox` at the selected fill and pairs it with the tab shown before the drag.
+- Split View (`window/split.rs`; a window has any number of pairs, kept in `noctis_core::split_pairs`, and shows the active tab's): starting it (View > Split View, ⌃⌘V, which also ends it; View > Exit Split View) opens a new tab to the right of the current tab and pairs them (the new tab page overlays only the right side). Dragging a sidebar tab onto the outer `PAGE_EDGE_FRACTION` of the page (`window/tab_drag.rs`) highlights the half it will take with an `NSBox` at the selected fill and pairs it with the tab shown before the drag.
   Each tab's web view lives in a per-tab container (`tab_host` in `tabs.rs`) placed on the panel; in Split View the containers occupy the left and right halves of the panel
   (because the Web Inspector is positioned to match the web view's parent size; show/hide and corner rounding are also applied to the container).
   The docked Web Inspector resizes an empty `InspectorSlot` in the container instead of the web view (private `_setInspectorAttachmentView:`),
@@ -214,11 +212,11 @@ check that the address bar does not drop below `ADDRESS_BAR_MIN_WIDTH` (240pt) i
   Reader mode (`window/reader.rs`, content in `reader/mod.rs`) displays its view (`ReaderWebView`) over the page inside this container as well
   (a WKWebView with JavaScript disabled; links and "Save"/"Close" (「保存」「閉じる」) are received in `decidePolicyForNavigationAction`).
   In the sidebar, the right tab is listed directly below the left tab (`split_ordered` in `spaces.rs`; left on top, right below), and one
-  background-and-border is laid behind the two rows so they read as a single group (`refresh_split_group` in `split_sidebar.rs`; an `NSBox` outside the list's
+  background-and-border is laid behind the two rows so they read as a single group (`refresh_split_groups` in `split_sidebar.rs`; an `NSBox` outside the list's
   arranged views sits behind the rows and is constrained to the two rows). No header or indent, and it does not collapse.
   Dragging one row onto the other swaps left and right (`swap_split_by_drag` in `tab_drag.rs`).
-  Dragging outside the pair (another row, a folder header, the list end) ends Split View and moves the tab there (`move_dragged_tab`).
-  Dropping onto the middle of another tab row (within `TAB_MERGE_ZONE` of its center) pairs that tab (left) with the dragged tab (right).
+  Dragging outside the pair (another row, a folder header, the list end) ends that pair and moves the tab there (`move_dragged_tab`).
+  Dropping onto the middle of another tab row (within `TAB_MERGE_ZONE` of its center) pairs that tab (left) with the dragged tab (right); in the Swift sidebar the Split View button of `DropCue` at the row's trailing edge does this instead.
   While hovering, the row gets an outline in the text color (`mark_merge_target`); other rows only shift once the drag image's center passes their middle. Switching to a paired tab
   inside a collapsed folder expands the folder (`reveal_tab_group`). Split View is ended from the row context menu. The toolbar address bar is split
   left/right inside a container (`AddressHolder` in `split_address.rs`) (treating the pages as 50:50, each placed directly above its page; if they overlap the toolbar's left or right buttons, they shrink while staying centered),
@@ -229,7 +227,7 @@ check that the address bar does not drop below `ADDRESS_BAR_MIN_WIDTH` (240pt) i
   There is no outline marking the active side (the target of actions is indicated by which side has the address field).
   The divider is a `SplitDivider` placed on the panel (grab width `DIVIDER_GRAB_WIDTH`, left-right arrow cursor); dragging changes the left ratio.
   Each side is at least `MIN_PANE_WIDTH` (200pt), and it snaps to 50:50 within `SNAP_DISTANCE` (20pt) of center.
-  Double-click resets to 50:50. The ratio is saved in the session.
+  Double-click resets to 50:50. Each pair has its own ratio, saved in the session.
 - Tab switcher (`window/tab_switcher.rs`, ⌃⇥ / ⌃⇧⇥): a `FloatingGlass` list (420pt wide, 28pt rows, up to 12) centered on the page while ⌃ is held; the selected row has the same fill as the sidebar's active tab. An app-wide local key monitor handles Tab, Esc and the ⌃ release. It does nothing while a terminal is the first responder; `TerminalView` takes ⌃⇥ / ⌃⇧⇥ in `performKeyEquivalent:` because AppKit never sends them to `keyDown:`.
 - Agent confirmation bar (`window/approval_bar.rs`): a `FloatingGlass` capsule (40pt high for one line of text, taller for up to three wrapped lines; up to 640pt wide) centered 12pt below the page's top edge, with an orange `hand.raised.fill`, a label wrapping to up to three lines (full text in the tooltip), and Don't Allow / Allow buttons. When the whole text does not fit in three lines (line breaks included), Allow becomes Read in Agent Column, which reveals the confirmation in the column instead of allowing. In the column's card (`chat/chat.html`), a text taller than 16em is set apart with a faint background and border and keeps its scroll bar visible; shorter texts look as before. Shown while the active tab has a pending agent confirmation; it disappears when answered here, in the agent column, or on timeout.
 - Command palette (`window/palette.rs`, ⌘K): a borderless panel floating near the top of the window (`Menu` material, `radius::PANEL` corners). A leading `:` `>` `@` `#` `/` limits the results to commands, a terminal command, tabs, bookmarks or history; the field icon changes to show the scope. While results open pages, a centered 11pt secondary label at the bottom lists the modifiers (↩ new tab, ⇧↩ this tab, ⌥↩ Split View, ⌘↩ preview; `open_page`).
@@ -360,7 +358,7 @@ check that the address bar does not drop below `ADDRESS_BAR_MIN_WIDTH` (240pt) i
   (HTML in `downloads_page.html` with the bundled `scripts::DOWNLOADS_PAGE` inlined; file icons at `noctis://downloads/icon/<id>`).
   Rust sends the whole list as `scripts::DownloadsPage` on every change; the page posts `DownloadsMessage` to `noctisDownloads`,
   which only accepts the main frame of a `noctis://downloads` page. `noctis:` URLs never load in subframes and are not recorded in history.
-- View > Show Downloads, the sidebar widget and the toolbar panel switch to an existing downloads tab in the current space or open one.
+- View > Show Downloads and the toolbar panel switch to an existing downloads tab in the current space or open one.
 - Row links: Pause / Stop while running, Resume / Stop while paused, Retry when failed, Show in Finder when finished.
 
 ### New tab page (`window/new_tab_page/`)
@@ -430,7 +428,7 @@ active tab (`close_front_item`), and nothing while one of its panels (the comman
   | Category | Slug | Sections |
   |---|---|---|
   | General | `general` | `system` (default browser, language), `shortcuts` (⇧⌘W, tour) |
-  | Appearance | `appearance` | `colors` (theme), `widgets` (sidebar widgets; the clock's rows nested under the Clock row) |
+  | Appearance | `appearance` | `colors` (theme) |
   | Tabs | `tabs` | `behavior` (tab sleep, site stacks), `new-tab` |
   | Browsing | `browsing` | `search`, `downloads`, `translation`, `zoom`, `video` |
   | Terminal | `terminal` | `terminal` (Use terminal), `appearance`, `behavior`, `new-tab` |
@@ -451,12 +449,11 @@ active tab (`close_front_item`), and nothing while one of its panels (the comman
   `Row::help` puts the text behind a "?" beside the title (`form::row_with_help`, VoiceOver name `settings-help-label`); search matches it too.
   `Row::reveal` makes the row a `ui::reveal::reveal_row`: the control (edit, delete, reorder, Revoke, Reset, Block Again) is transparent until the pointer is over the row or it has the focus, and stays in the key loop and for VoiceOver.
   On/off uses `form::switch`, choices use `form::popup` (200pt wide; `settings_popup` widens it to its longest choice up to 300pt, and it narrows back before the row title is cut off), and actions use `ui::button::button` (`Kind::Normal`, `Kind::Destructive` for Clear… and Delete…).
-  `form::row` gives a row's switch or pop-up button (also a switch inside a stack) the row title as its accessibility label; controls without a row title of their own (the clock's line fields, the filter list disclosure) get `setAccessibilityLabel`.
+  `form::row` gives a row's switch or pop-up button (also a switch inside a stack) the row title as its accessibility label; controls without a row title of their own (the filter list disclosure) get `setAccessibilityLabel`.
   Descriptions: none when the name says it all; one short line when useful; longer explanations in `help`. What deletes data, sends data outside, costs or risks keeps a short note on screen (`*-note` keys) with the full text in `help`.
-  Rows that only apply in some state are hidden (clock rows when the clock widget is off) or disabled (a recipe's weekday and time when the schedule does not use them).
+  Rows that only apply in some state are hidden or disabled (a recipe's weekday and time when the schedule does not use them).
   Long or rarely needed status goes behind a disclosure (`NSBezelStyle::Disclosure`, filter list details).
   Deleting an item from a list asks first (`confirm_delete`, Cancel is the default); an editing sheet keeps Add / Save disabled until the required fields are filled (`ui::enable_when_filled`).
-  Reordering a list uses a grip (`widget_drag.rs`) for dragging, and keeps the ↑↓ buttons for keyboard and VoiceOver; the grip itself is hidden from accessibility.
 - Wording in Settings:
   - Switch titles say what turning it on does, as an action phrase (ja 「広告とトラッカーをブロックする」, en "Block ads and trackers"). Pop-up rows are named by the setting (「翻訳エンジン」).
   - Descriptions and help texts are full sentences ending with 「。」 / "." in every language; Japanese descriptions use です・ます.
@@ -465,13 +462,13 @@ active tab (`close_front_item`), and nothing while one of its panels (the comman
   - Theme choices are ordered System, Light, Dark everywhere.
   - Use 「拡張機能」 (not 「拡張」) and 「選択…」 for choosing a file or folder.
   - Buttons that open a confirmation or ask for more input end with "…" (Register…, Revoke…, Delete…, Run… for a recipe with variables, Choose…); buttons that act at once do not (Update Now), nor does the button inside the confirmation sheet (Delete).
-- Form values (`ui/form.rs`, measured against the system's settings on macOS 26) are shared by Settings, the tour and the sidebar widget settings:
+- Form values (`ui/form.rs`, measured against the system's settings on macOS 26) are shared by Settings and the tour:
 
   | Item | Value |
   |---|---|
   | Settings group | heading 13pt semibold, text color, inset `TEXT_INSET` (16pt), 8pt above the card; 24pt between groups |
   | Settings card | `radius::PANEL`, 1pt border `fill::border()`, fill `fill::CARD`, separators from edge to edge |
-  | Card (tour, widgets) | `radius::PANEL`, fill `fill::HOVER` |
+  | Card (tour) | `radius::PANEL`, fill `fill::HOVER` |
   | Card heading | 13pt bold, secondary label color, 8pt above the card |
   | Row | min height 44pt, insets 12pt (top/bottom and left/right; left/right 16pt in Settings), 16pt between labels and control |
   | Row text | title 13pt regular, description 11pt secondary, 2pt apart |

@@ -19,6 +19,7 @@
 //! Dragging a tab onto the left or right edge of the page forms a Split View with the tab that was
 //! shown before the drag, the dragged tab on that side.
 
+use noctis_core::split_pairs::Pair;
 use noctis_core::tab_layout::{Placement, Section};
 use std::ptr::NonNull;
 
@@ -29,11 +30,11 @@ use objc2_app_kit::{NSAnimationContext, NSBox, NSBoxType, NSEvent, NSImage, NSIm
 use objc2_foundation::{NSPoint, NSRect, NSSize};
 
 use crate::app::save_all_sessions;
-use crate::swift_ui::contract::SidebarDrop;
+use crate::swift_ui::contract::{SidebarDrop, TabDrop};
 use crate::ui::animation_duration;
 use crate::ui::tokens::{color, fill, motion, radius};
 use crate::window::sidebar::{TAB_ROW_HEIGHT, TabRowView};
-use crate::window::sidebar_swift::tab_key;
+use crate::window::sidebar_swift::{tab_key, tab_of_key};
 use crate::window::{TabId, WindowController};
 
 #[derive(Clone, PartialEq, Debug)]
@@ -57,6 +58,14 @@ pub(crate) struct TabDrag {
     pub(crate) previous: Option<TabId>,
     /// Page edge under the cursor (`true` for the right), with the highlight shown over that half.
     pub(crate) edge: Option<(bool, Retained<NSBox>)>,
+    /// How the tabs were when a drag in the Swift list began, to go back to with Esc.
+    origin: Option<Origin>,
+}
+
+struct Origin {
+    arrangement: Vec<(TabId, Section)>,
+    /// The pair the dragged tab was in.
+    pair: Option<Pair<TabId>>,
 }
 
 /// Vertical movement (pt) after which a press becomes a drag.
@@ -95,6 +104,7 @@ impl WindowController {
             merge: None,
             previous: self.active_tab().filter(|active| *active != id),
             edge: None,
+            origin: None,
         }));
         self.activate_tab(id);
     }
@@ -298,12 +308,12 @@ impl WindowController {
         {
             return true;
         }
-        // Moving a paired tab outside the pair ends Split View, keeping only the active tab.
+        // Moving a paired tab outside its pair ends that pair.
         let leaves_split = self.split_partner_of(id).is_some() && *target != DropTarget::Row(from);
         if leaves_split {
-            self.unsplit();
+            self.unsplit(id);
         }
-        let split = self.ivars().split.get();
+        let splits = self.split_sides();
         let (section, placement) = {
             let tabs = self.ivars().tabs.borrow();
             let Some(dragged) = tabs.get(from) else {
@@ -315,9 +325,10 @@ impl WindowController {
             }
             // Section a row is shown in; the right tab of a Split View is shown with the left tab.
             let shown_section = |tab: &super::Tab| {
-                let lead = split
-                    .filter(|(_, right)| *right == tab.id)
-                    .and_then(|(left, _)| tabs.find(left))
+                let lead = splits
+                    .iter()
+                    .find(|(_, right)| *right == tab.id)
+                    .and_then(|(left, _)| tabs.find(*left))
                     .unwrap_or(tab);
                 match &lead.folder {
                     Some(folder) if !lead.pinned => Section::Folder(folder.clone()),
@@ -373,14 +384,7 @@ impl WindowController {
     /// Swaps left and right when a Split View tab is dropped on its partner's row. Positions and
     /// folders are swapped too, so the pair stays in place. Returns true if swapped.
     fn swap_split_by_drag(&self, id: TabId, from: usize, to: usize) -> bool {
-        let Some((left, right)) = self.ivars().split.get() else {
-            return false;
-        };
-        let partner = if id == left {
-            right
-        } else if id == right {
-            left
-        } else {
+        let Some(partner) = self.split_partner_of(id) else {
             return false;
         };
         {
@@ -396,7 +400,7 @@ impl WindowController {
                 rows.swap(from, to);
             }
         }
-        self.ivars().split.set(Some((right, left)));
+        self.ivars().splits.borrow_mut().swap(id);
         self.layout_content();
         // The terminal and agent columns follow the left tab, which has changed.
         self.sync_tab_panels();
@@ -473,15 +477,24 @@ impl WindowController {
         } else {
             (drag.id, previous)
         };
-        self.ivars().split.set(Some(pair));
-        self.activate_tab(drag.id);
-        self.refresh_tab_list();
+        self.pair_dropped_tab(pair, drag.id);
         true
+    }
+
+    /// Pairs the dragged tab `dragged` as `(left, right)` and shows the pair.
+    fn pair_dropped_tab(&self, (left, right): (TabId, TabId), dragged: TabId) {
+        self.ivars().splits.borrow_mut().join(left, right);
+        self.activate_tab(dragged);
+        self.refresh_tab_list();
     }
 
     /// A drag of tab `id` began in the Swift list; on a page edge it pairs with `previous`, the
     /// tab shown when it was pressed.
     pub(crate) fn begin_swift_tab_drag(&self, id: TabId, previous: Option<TabId>) {
+        let origin = Origin {
+            arrangement: self.ivars().tabs.borrow().layout().arrangement(id),
+            pair: self.ivars().splits.borrow().of(id),
+        };
         let old = self.ivars().tab_drag.replace(Some(TabDrag {
             id,
             start_y: 0.0,
@@ -490,6 +503,7 @@ impl WindowController {
             merge: None,
             previous: previous.filter(|previous| *previous != id),
             edge: None,
+            origin: Some(origin),
         }));
         if let Some((_, highlight)) = old.and_then(|old| old.edge) {
             highlight.removeFromSuperview();
@@ -498,6 +512,39 @@ impl WindowController {
 
     /// The drag of the tab Swift knows as `key` ended without a drop.
     pub(crate) fn cancel_swift_tab_drag(&self, key: u64) {
+        let Some(drag) = self.end_swift_tab_drag(key) else {
+            return;
+        };
+        let now = self.ivars().tabs.borrow().layout().arrangement(drag.id);
+        if drag.origin.is_some_and(|origin| origin.arrangement != now) {
+            save_all_sessions();
+        }
+    }
+
+    /// Ends the drag of the tab Swift knows as `key` and undoes what it moved.
+    pub(crate) fn revert_swift_tab_drag(&self, key: u64) {
+        let Some(origin) = self.end_swift_tab_drag(key).and_then(|drag| drag.origin) else {
+            return;
+        };
+        self.ivars()
+            .tabs
+            .borrow_mut()
+            .rearrange(&origin.arrangement);
+        let pair = origin
+            .pair
+            .filter(|pair| self.can_pair(pair.left, pair.right));
+        if let Some(pair) = pair {
+            self.ivars().splits.borrow_mut().join(pair.left, pair.right);
+            self.set_split_ratio(pair.left, pair.ratio);
+            if let Some(active) = self.active_tab() {
+                self.activate_tab(active);
+            }
+        }
+        self.refresh_tab_list();
+        save_all_sessions();
+    }
+
+    fn end_swift_tab_drag(&self, key: u64) -> Option<TabDrag> {
         let drag = {
             let mut guard = self.ivars().tab_drag.borrow_mut();
             if guard.as_ref().is_some_and(|d| tab_key(d.id) == key) {
@@ -506,9 +553,11 @@ impl WindowController {
                 None
             }
         };
-        if let Some((_, highlight)) = drag.and_then(|drag| drag.edge) {
+        let mut drag = drag?;
+        if let Some((_, highlight)) = drag.edge.take() {
             highlight.removeFromSuperview();
         }
+        Some(drag)
     }
 
     /// Moves a tab dragged in the Swift list, after checking the target is one the drag allows.
@@ -571,21 +620,29 @@ impl WindowController {
         }
     }
 
-    /// Ends a drag in the Swift list: on a page edge or onto another row's middle it forms a Split
-    /// View.
-    pub(crate) fn drop_swift_tab(&self, id: TabId, merge: Option<TabId>, outside: Option<NSPoint>) {
-        if let Some(point) = outside {
-            self.drag_swift_tab_outside(id, point);
+    /// Ends a drag in the Swift list, forming a Split View or a folder where it was dropped.
+    pub(crate) fn drop_swift_tab(&self, id: TabId, onto: &TabDrop) {
+        if let TabDrop::Outside { x, y } = onto {
+            self.drag_swift_tab_outside(id, NSPoint::new(*x, *y));
         }
         let Some(mut drag) = self.ivars().tab_drag.replace(None).filter(|d| d.id == id) else {
             return;
         };
-        if !(outside.is_some() && self.split_at_page_edge(&mut drag))
-            && let Some(target) = merge.filter(|target| self.can_pair(*target, id))
-        {
-            self.ivars().split.set(Some((target, id)));
-            self.activate_tab(id);
-            self.refresh_tab_list();
+        match onto {
+            TabDrop::InPlace => {}
+            TabDrop::SplitView { tab } => {
+                if let Some(target) = tab_of_key(*tab).filter(|target| self.can_pair(*target, id)) {
+                    self.pair_dropped_tab((target, id), id);
+                }
+            }
+            TabDrop::Folder { tab } => {
+                if let Some(target) = tab_of_key(*tab) {
+                    self.folder_dropped_tab(target, id);
+                }
+            }
+            TabDrop::Outside { .. } => {
+                self.split_at_page_edge(&mut drag);
+            }
         }
         if let Some((_, highlight)) = drag.edge.take() {
             highlight.removeFromSuperview();
@@ -603,9 +660,7 @@ impl WindowController {
         // Dropped on a row's middle: Split View with that tab left, the dragged tab right.
         if let Some(target) = drag.merge {
             self.mark_merge_target(Some(target), false);
-            self.ivars().split.set(Some((target, drag.id)));
-            self.activate_tab(drag.id);
-            self.refresh_tab_list();
+            self.pair_dropped_tab((target, drag.id), drag.id);
             if let Some(tab_list) = self.ivars().tab_list.get() {
                 tab_list.layoutSubtreeIfNeeded();
             }

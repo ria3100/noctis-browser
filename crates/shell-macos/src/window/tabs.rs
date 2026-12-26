@@ -22,7 +22,7 @@ use url::Url;
 use crate::app::save_all_sessions;
 use crate::space::{DataScope, ProfileId, Scope, SpaceId, data_scope};
 use crate::ui::tokens::radius;
-use crate::webkit::{private_configuration, show_error_page, space_configuration};
+use crate::webkit::{private_configuration, show_error_page, space_configuration, tab_label};
 use crate::window::page_web_view::PageWebView;
 use crate::window::{OBSERVED_KEYS, Tab, TabId, WindowController};
 use crate::{notifications, session, space};
@@ -97,6 +97,14 @@ pub(crate) struct AgentTab {
 /// Number of closed tabs kept for ⌘⇧T.
 pub(crate) const MAX_CLOSED_TABS: usize = 20;
 
+/// The page's title, or the saved one of an unloaded tab.
+pub(super) fn tab_title(tab: &Tab) -> String {
+    match &tab.pending {
+        Some(pending) => pending.title.clone(),
+        None => tab_label(&tab.web_view),
+    }
+}
+
 /// Saveable form of a tab; `None` for a tab with nothing open.
 pub(crate) fn snapshot_tab(tab: &Tab) -> Option<session::SavedTab> {
     if let Some(pending) = &tab.pending {
@@ -158,10 +166,7 @@ pub(crate) fn snapshot_tab(tab: &Tab) -> Option<session::SavedTab> {
 impl WindowController {
     pub(super) fn restore_tabs(&self, saved: Option<session::SavedWindow>, url: Option<Url>) {
         if let Some(saved) = saved {
-            let split = saved.split;
-            if let Some(ratio) = saved.split_ratio {
-                self.set_split_ratio(ratio);
-            }
+            let splits = saved.splits;
             for space in &saved.collapsed {
                 self.ivars().tabs.borrow_mut().set_collapsed(space, true);
             }
@@ -187,11 +192,14 @@ impl WindowController {
                     .0
                 })
                 .collect();
-            // Restore the Split View pair; it appears when one of its tabs becomes active.
-            if let Some((left, right)) = split
-                && let (Some(left), Some(right)) = (ids.get(left), ids.get(right))
-            {
-                self.ivars().split.set(Some((*left, *right)));
+            // A Split View pair appears when one of its tabs becomes active.
+            for pair in splits {
+                if let (Some(left), Some(right)) = (ids.get(pair.left), ids.get(pair.right))
+                    && self.can_pair(*left, *right)
+                {
+                    self.ivars().splits.borrow_mut().join(*left, *right);
+                    self.set_split_ratio(*left, pair.ratio);
+                }
             }
             let current = Scope::Space(
                 saved
@@ -868,7 +876,7 @@ impl WindowController {
         self.sync_tab_panels();
         self.refresh_tab_list();
         self.refresh_active_tab_info(AddressText::Replace);
-        if self.ivars().split.get().is_some() {
+        if !self.ivars().splits.borrow().all().is_empty() {
             self.layout_content();
         }
         self.present_held_dialogs();
@@ -1016,9 +1024,10 @@ fn set_draws_background(web_view: &WKWebView, draws: bool) {
     }
 }
 
-/// A tab loading its saved page (restored at launch, woken from sleep) shows the new tab page's
-/// backdrop instead of a white page until the page draws something, in the dark appearance.
-fn hide_background_until_drawn(web_view: &WKWebView) {
+/// A tab loading its saved page (restored at launch, woken from sleep) or leaving the new tab page
+/// shows that page's backdrop instead of a white page until its page draws something, in the
+/// dark appearance.
+pub(super) fn hide_background_until_drawn(web_view: &WKWebView) {
     // SAFETY: Only reads the parent view.
     let Some(host) = (unsafe { web_view.superview() }) else {
         return;

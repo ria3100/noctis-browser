@@ -68,12 +68,12 @@ pub enum Row<Id> {
 /// The rows for `spaces`, each space's starting with its header. In each space, pinned tabs come first, then each folder with its tabs,
 /// then the other tabs, where tabs from a site in `grouped` are listed under one group at the
 /// first one's position, then "New Tab" (spaces only, hidden with the space's tabs). The right
-/// tab of the Split View pair `split` follows the left one and shares its place. `grouped` gets
+/// tab of each Split View pair in `splits` follows the left one and shares its place. `grouped` gets
 /// a space and the sites of its tabs that can be grouped (in order, repeated per tab) and returns
 /// the sites to group.
 pub fn rows<Id: Copy + Eq>(
     spaces: &[SidebarSpace<Id>],
-    split: Option<(Id, Id)>,
+    splits: &[(Id, Id)],
     mut grouped: impl FnMut(&SpaceId, &[&str]) -> HashSet<String>,
 ) -> Vec<Row<Id>> {
     let mut rows = Vec::new();
@@ -85,7 +85,7 @@ pub fn rows<Id: Copy + Eq>(
                 hidden: !space.listed,
             });
         }
-        let tabs = split_ordered(&space.tabs, split);
+        let tabs = split_ordered(&space.tabs, splits);
         let in_folder = |tab: &SidebarTab<Id>, folder: &str| {
             !tab.pinned && tab.folder.as_deref() == Some(folder)
         };
@@ -162,32 +162,31 @@ pub fn visible_tabs<Id: Copy>(rows: &[Row<Id>]) -> Vec<Id> {
         .collect()
 }
 
-/// `tabs` with the right tab of `split` moved after the left one, taking its section; neither is
-/// grouped by site.
+/// `tabs` with the right tab of each pair in `splits` moved after its left one, taking its
+/// section; neither is grouped by site.
 fn split_ordered<Id: Copy + Eq>(
     tabs: &[SidebarTab<Id>],
-    split: Option<(Id, Id)>,
+    splits: &[(Id, Id)],
 ) -> Vec<SidebarTab<Id>> {
     let mut tabs = tabs.to_vec();
-    let Some((left, right)) = split else {
-        return tabs;
-    };
-    let (Some(l), Some(r)) = (
-        tabs.iter().position(|t| t.id == left),
-        tabs.iter().position(|t| t.id == right),
-    ) else {
-        return tabs;
-    };
-    let right_tab = tabs.remove(r);
-    let l = if r < l { l - 1 } else { l };
-    tabs[l].host = None;
-    let paired = SidebarTab {
-        id: right_tab.id,
-        pinned: tabs[l].pinned,
-        folder: tabs[l].folder.clone(),
-        host: None,
-    };
-    tabs.insert(l + 1, paired);
+    for (left, right) in splits {
+        let (Some(l), Some(r)) = (
+            tabs.iter().position(|t| t.id == *left),
+            tabs.iter().position(|t| t.id == *right),
+        ) else {
+            continue;
+        };
+        let right_tab = tabs.remove(r);
+        let l = if r < l { l - 1 } else { l };
+        tabs[l].host = None;
+        let paired = SidebarTab {
+            id: right_tab.id,
+            pinned: tabs[l].pinned,
+            folder: tabs[l].folder.clone(),
+            host: None,
+        };
+        tabs.insert(l + 1, paired);
+    }
     tabs
 }
 
@@ -234,7 +233,7 @@ mod tests {
     #[test]
     fn groups_list_their_tabs_at_the_first_ones_place() {
         let tabs = vec![on(1, "a"), on(2, "b"), on(3, "a"), tab(4), on(5, "a")];
-        let rows = rows(&[space("s", tabs)], None, three_or_more);
+        let rows = rows(&[space("s", tabs)], &[], three_or_more);
         assert_eq!(visible_tabs(&rows), [1, 3, 5, 2, 4]);
         assert!(
             matches!(&rows[1], Row::Group { host, members, .. } if host == "a" && *members == [1, 3, 5])
@@ -260,7 +259,7 @@ mod tests {
         collapsed.collapsed = true;
         let mut unlisted = space("v", vec![tab(8)]);
         unlisted.listed = false;
-        let rows = rows(&[grouped, folder, collapsed, unlisted], None, three_or_more);
+        let rows = rows(&[grouped, folder, collapsed, unlisted], &[], three_or_more);
         assert_eq!(visible_tabs(&rows), [4, 6]);
         assert!(rows.contains(&Row::Space {
             space: SpaceId::new("u"),
@@ -293,7 +292,7 @@ mod tests {
             ],
         );
         s.folders = vec![("f".into(), false)];
-        assert_eq!(visible_tabs(&rows(&[s], None, three_or_more)), [3, 2, 1, 4]);
+        assert_eq!(visible_tabs(&rows(&[s], &[], three_or_more)), [3, 2, 1, 4]);
     }
 
     #[test]
@@ -308,8 +307,22 @@ mod tests {
             on(4, "a"),
             on(5, "a"),
         ];
-        let rows = rows(&[space("s", tabs)], Some((2, 3)), three_or_more);
+        let rows = rows(&[space("s", tabs)], &[(2, 3)], three_or_more);
         assert_eq!(visible_tabs(&rows), [2, 3, 1, 4, 5]);
+    }
+
+    #[test]
+    fn several_pairs_each_stay_together() {
+        let in_folder = SidebarTab {
+            folder: Some("f".into()),
+            ..tab(3)
+        };
+        let tabs = vec![tab(1), tab(2), in_folder, tab(4), tab(5), tab(6), tab(7)];
+        let mut s = space("s", tabs);
+        s.folders = vec![("f".into(), false)];
+        // One pair in the folder, two next to each other below it.
+        let rows = rows(&[s], &[(3, 6), (5, 1), (7, 2)], three_or_more);
+        assert_eq!(visible_tabs(&rows), [3, 6, 4, 5, 1, 7, 2]);
     }
 
     #[test]
@@ -332,7 +345,7 @@ mod tests {
         unlisted.listed = false;
         let rows = rows(
             &[folder_last, empty, collapsed, unlisted],
-            None,
+            &[],
             three_or_more,
         );
         let new_tab = |id: &str, hidden| Row::NewTab {
@@ -357,7 +370,7 @@ mod tests {
     #[test]
     fn new_tab_follows_groups_and_the_split_pair() {
         let tabs = vec![on(1, "a"), on(2, "a"), on(3, "a"), tab(4), tab(5)];
-        let rows = rows(&[space("s", tabs)], Some((4, 5)), three_or_more);
+        let rows = rows(&[space("s", tabs)], &[(4, 5)], three_or_more);
         assert!(matches!(
             rows.last(),
             Some(Row::NewTab { hidden: false, .. })
@@ -371,7 +384,7 @@ mod tests {
             space: None,
             ..space("x", vec![on(1, "a"), on(2, "a"), on(3, "a")])
         };
-        let rows = rows(&[private], None, three_or_more);
+        let rows = rows(&[private], &[], three_or_more);
         assert_eq!(rows.len(), 3);
         assert_eq!(visible_tabs(&rows), [1, 2, 3]);
     }

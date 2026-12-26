@@ -11,7 +11,8 @@ use std::sync::OnceLock;
 
 use fluent_bundle::concurrent::FluentBundle;
 use fluent_bundle::{FluentArgs, FluentResource};
-use objc2_foundation::{NSBundle, NSString};
+use objc2::rc::Retained;
+use objc2_foundation::{NSBundle, NSLocale, NSString};
 
 include!(concat!(env!("OUT_DIR"), "/locales.rs"));
 
@@ -73,6 +74,11 @@ fn supported(code: &str) -> Option<&'static str> {
             .find(|(c, _)| c.eq_ignore_ascii_case(prefix))
     };
     exact.or_else(base).map(|(c, _)| *c)
+}
+
+/// The UI language's locale, so weekday and month names match the UI.
+pub(crate) fn locale() -> Retained<NSLocale> {
+    NSLocale::localeWithLocaleIdentifier(&NSString::from_str(&language().replace('-', "_")))
 }
 
 pub(crate) fn text(key: &str, args: Option<&FluentArgs<'_>>) -> String {

@@ -2,7 +2,8 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-//! Split View: two paired tabs shown side by side while either is active; the clicked one is active.
+//! Split View: two paired tabs shown side by side while either is active; the clicked one is
+//! active. A window can have any number of pairs.
 //! Sidebar: `split_sidebar.rs`; address bar: `split_address.rs`.
 
 use objc2::rc::Retained;
@@ -14,6 +15,8 @@ use objc2_app_kit::{
 use objc2_foundation::{NSObject, NSPoint, NSRect, NSSize, NSString};
 use objc2_web_kit::WKWebView;
 
+use noctis_core::split_pairs::DEFAULT_RATIO;
+
 use super::layout::PAGE_MARGIN;
 use super::{AddressText, TabId, WindowController, controller_for_view, save_all_sessions};
 use crate::cocoa::menu_item;
@@ -21,8 +24,6 @@ use crate::ui::tokens::radius;
 use crate::ui::{is_same_object, round_corners};
 
 pub(super) const SPLIT_GAP: f64 = PAGE_MARGIN;
-
-pub(crate) const DEFAULT_SPLIT_RATIO: f64 = 0.5;
 
 const MIN_PANE_WIDTH: f64 = 200.0;
 
@@ -94,11 +95,11 @@ define_class!(
 fn ratio_for(x: f64, width: f64) -> f64 {
     let usable = width - SPLIT_GAP;
     if usable <= MIN_PANE_WIDTH * 2.0 {
-        return DEFAULT_SPLIT_RATIO;
+        return DEFAULT_RATIO;
     }
     let left = (x - SPLIT_GAP / 2.0).clamp(MIN_PANE_WIDTH, usable - MIN_PANE_WIDTH);
     if (left - usable / 2.0).abs() <= SNAP_DISTANCE {
-        DEFAULT_SPLIT_RATIO
+        DEFAULT_RATIO
     } else {
         left / usable
     }
@@ -132,27 +133,30 @@ fn set_corner_radius(web_view: &WKWebView, rounded: bool) {
 }
 
 impl WindowController {
+    /// The tab shown beside the active one.
     pub(crate) fn split_partner(&self) -> Option<TabId> {
-        let (left, right) = self.ivars().split.get()?;
-        let active = self.active_tab()?;
-        if active == left {
-            Some(right)
-        } else if active == right {
-            Some(left)
-        } else {
-            None
-        }
+        self.split_partner_of(self.active_tab()?)
     }
 
     pub(super) fn split_partner_of(&self, id: TabId) -> Option<TabId> {
-        let (left, right) = self.ivars().split.get()?;
-        if id == left {
-            Some(right)
-        } else if id == right {
-            Some(left)
-        } else {
-            None
-        }
+        self.ivars().splits.borrow().of(id)?.partner(id)
+    }
+
+    /// The left and right tab of each pair.
+    pub(super) fn split_sides(&self) -> Vec<(TabId, TabId)> {
+        let splits = self.ivars().splits.borrow();
+        splits.all().iter().map(|p| (p.left, p.right)).collect()
+    }
+
+    /// The left and right tab on screen in Split View.
+    pub(super) fn shown_split(&self) -> Option<(TabId, TabId)> {
+        let pair = self.ivars().splits.borrow().of(self.active_tab()?)?;
+        Some((pair.left, pair.right))
+    }
+
+    /// The left tab of the pair `id` is in, else `id`.
+    pub(super) fn split_lead(&self, id: TabId) -> TabId {
+        self.ivars().splits.borrow().of(id).map_or(id, |p| p.left)
     }
 
     /// Split View pairs only tabs of the same space: the sidebar shows them as one group.
@@ -169,21 +173,34 @@ impl WindowController {
         if !self.can_pair(active, id) {
             return;
         }
-        self.ivars().split.set(Some((active, id)));
+        self.ivars().splits.borrow_mut().join(active, id);
         self.activate_tab(active);
     }
 
-    pub(crate) fn unsplit(&self) {
-        self.ivars().split.set(None);
-        if let Some(active) = self.active_tab() {
-            self.activate_tab(active);
+    /// Ends the pair `id` is in, showing the active tab alone if it was in it.
+    pub(crate) fn unsplit(&self, id: TabId) {
+        let shown = self.shown_split();
+        if !self.ivars().splits.borrow_mut().dissolve(id) {
+            return;
+        }
+        match self.active_tab() {
+            Some(active) if shown.is_some_and(|(left, right)| id == left || id == right) => {
+                self.activate_tab(active);
+                self.layout_content();
+            }
+            _ => {
+                self.refresh_tab_list();
+                save_all_sessions();
+            }
         }
     }
 
-    /// Ends the split, or opens a new tab to the right of the active tab and pairs them.
+    /// Ends the active tab's pair, or opens a new tab to the right of the active tab and pairs them.
     pub(crate) fn toggle_split_view(&self) {
-        if self.split_partner().is_some() {
-            self.unsplit();
+        if let Some(active) = self.active_tab()
+            && self.split_partner().is_some()
+        {
+            self.unsplit(active);
             return;
         }
         if self.split_new_tab().is_some() {
@@ -191,9 +208,8 @@ impl WindowController {
         }
     }
 
-    /// Opens `url` in a new tab paired to the right of the active tab, ending any current split.
+    /// Opens `url` in a new tab paired to the right of the active tab, ending the pair it was in.
     pub(crate) fn split_with_url(&self, url: &url::Url) {
-        self.unsplit();
         if let Some(web_view) = self.split_new_tab() {
             crate::webkit::load_for_user(&web_view, url);
         }
@@ -216,7 +232,7 @@ impl WindowController {
             super::tabs::Activation::Background,
         );
         let right = self.tab_of(&web_view)?;
-        self.ivars().split.set(Some((left, right)));
+        self.ivars().splits.borrow_mut().join(left, right);
         self.activate_tab(right);
         Some(web_view)
     }
@@ -248,16 +264,13 @@ impl WindowController {
     }
 
     pub(super) fn forget_split_tab(&self, id: TabId) {
-        if self.split_partner_of(id).is_some() {
-            self.ivars().split.set(None);
-        }
+        self.ivars().splits.borrow_mut().dissolve(id);
     }
 
-    /// Frame of tab `id`'s web view within the page area while split; `None` for unpaired tabs.
+    /// Frame of tab `id`'s web view within the page area in Split View; `None` for unpaired tabs.
     pub(super) fn split_frame(&self, id: TabId, size: NSSize) -> Option<NSRect> {
-        let (left, right) = self.ivars().split.get()?;
-        self.split_partner()?;
-        let left_w = left_width(self.ivars().split_ratio.get(), size.width);
+        let pair = self.ivars().splits.borrow().of(id)?;
+        let left_w = left_width(pair.ratio, size.width);
         let right_w = size.width - SPLIT_GAP - left_w;
         let pane = |x: f64, w: f64| {
             Some(NSRect::new(
@@ -265,12 +278,10 @@ impl WindowController {
                 NSSize::new(w, size.height),
             ))
         };
-        if id == left {
+        if id == pair.left {
             pane(0.0, left_w)
-        } else if id == right {
-            pane(size.width - right_w, right_w)
         } else {
-            None
+            pane(size.width - right_w, right_w)
         }
     }
 
@@ -281,12 +292,19 @@ impl WindowController {
         self.refresh_split_address();
     }
 
-    pub(crate) fn split_ratio(&self) -> f64 {
-        self.ivars().split_ratio.get()
+    /// The left tab's share of the width in the pair `id` is in.
+    pub(crate) fn set_split_ratio(&self, id: TabId, ratio: f64) {
+        self.ivars()
+            .splits
+            .borrow_mut()
+            .set_ratio(id, ratio.clamp(0.05, 0.95));
     }
 
-    pub(crate) fn set_split_ratio(&self, ratio: f64) {
-        self.ivars().split_ratio.set(ratio.clamp(0.05, 0.95));
+    fn set_shown_split_ratio(&self, ratio: f64) {
+        if let Some(active) = self.active_tab() {
+            self.set_split_ratio(active, ratio);
+        }
+        self.layout_content();
     }
 
     fn drag_split_divider(&self, event: &NSEvent) {
@@ -303,18 +321,19 @@ impl WindowController {
         }
         let point = container.convertPoint_fromView(location, None);
         let width = container.frame().size.width;
-        self.ivars().split_ratio.set(ratio_for(point.x, width));
-        self.layout_content();
+        self.set_shown_split_ratio(ratio_for(point.x, width));
     }
 
     fn reset_split_ratio(&self) {
-        self.ivars().split_ratio.set(DEFAULT_SPLIT_RATIO);
-        self.layout_content();
+        self.set_shown_split_ratio(DEFAULT_RATIO);
         save_all_sessions();
     }
 
     fn layout_split_divider(&self, page: NSRect) {
-        let shown = self.split_partner().is_some();
+        let pair = self
+            .active_tab()
+            .and_then(|active| self.ivars().splits.borrow().of(active));
+        let shown = pair.is_some();
         let divider = match self.ivars().split_divider.get() {
             Some(divider) => divider,
             None if !shown => return,
@@ -348,8 +367,8 @@ impl WindowController {
             }
         };
         divider.setHidden(!shown);
-        if shown {
-            let left_w = left_width(self.ivars().split_ratio.get(), page.size.width);
+        if let Some(pair) = pair {
+            let left_w = left_width(pair.ratio, page.size.width);
             let center = page.origin.x + left_w + SPLIT_GAP / 2.0;
             divider.setFrame(NSRect::new(
                 NSPoint::new(center - DIVIDER_GRAB_WIDTH / 2.0, page.origin.y),
@@ -363,7 +382,7 @@ impl WindowController {
 
     fn apply_split_corners(&self) {
         for tab in self.ivars().tabs.borrow().iter() {
-            let split = self.split_partner_of(tab.id).is_some() && self.split_partner().is_some();
+            let split = self.split_partner_of(tab.id).is_some();
             set_corner_radius(&tab.web_view, split);
         }
     }
@@ -381,6 +400,7 @@ impl WindowController {
                 "",
             );
             crate::cocoa::TargetAction::set_target_action(&*item, self, objc2::sel!(unsplitTabs:));
+            item.setTag(id.tag());
             menu.addItem(&item);
         } else if active == Some(id) {
             let item = menu_item(mtm, &tr!("menu-split-view"), None, "");

@@ -45,9 +45,22 @@ enum SidebarLayout {
     static let clickSlop: CGFloat = 4
     /// Vertical movement after which a press on a tab becomes a drag.
     static let dragThreshold: CGFloat = 4
-    /// The dragged row's center this close to another row's center drops onto it (Split View).
+    /// The dragged row's center this close to another row's center is over that row.
     static let mergeZone: CGFloat = tabRowHeight / 4
-    static let mergeBorderWidth: CGFloat = 2
+    /// Seconds a dragged tab rests over a row before dropping it there makes a folder, and how far
+    /// the pointer may move meanwhile.
+    static let folderDwell: TimeInterval = 0.3
+    static let dwellSlop: CGFloat = 4
+    /// The width at a row's trailing edge where a dragged tab is on its Split View button.
+    static let splitZone: CGFloat = closeTrailing + Sizing.iconButton + Spacing.small
+    static let dropBorderWidth: CGFloat = 2
+    /// Opacity of the dragged copy over a row it can be dropped on, whose title shows through.
+    static let copyOpacityOnTarget: Double = 0.2
+    /// Seconds a dropped tab waits for the list with its new folder before it settles anyway.
+    static let settleLimit: TimeInterval = 1
+    static let nameFieldHeight: CGFloat = 22
+    /// Rows below a folder's header that are scrolled into view with it.
+    static let revealedRows: CGFloat = 2
     /// Opacity of the header being dragged, left in its place, and of its copy while releasing
     /// would cancel.
     static let draggedHeaderOpacity: Double = 0.4
@@ -71,6 +84,10 @@ enum SidebarText {
     static let expand = L10n.sidebarExpand
     static let newTab = L10n.spacesNewTabRow
     static let webPage = L10n.sidebarWebPage
+    static let splitView = L10n.menuSplitView
+    static let createFolder = L10n.sidebarFolderCreate
+    static let moveIntoFolder = L10n.sidebarFolderMoveInto
+    static let renameFolder = L10n.sidebarFolderRenameTitle
 }
 
 /// A row's identity across snapshots.
@@ -86,7 +103,7 @@ enum SidebarKey: Hashable {
         case let .space(space, _, _, _, _, _, _, _, _, _, _): self = .space(space)
         case let .folder(space, folder, _, _, _): self = .folder(space, folder)
         case let .group(space, host, _, _, _, _, _): self = .group(space, host)
-        case let .tab(id, _, _): self = .tab(id)
+        case let .tab(id, _, _, _): self = .tab(id)
         case let .newTab(space, _, _): self = .newTab(space)
         }
     }
@@ -109,8 +126,38 @@ final class SidebarRowState {
     var hovered = false
     /// The row is being dragged; its copy follows the pointer.
     var dragged = false
-    /// A dragged tab is over the row's middle: dropping forms a Split View with it.
-    var mergeTarget = false
+    /// A dragged tab can be dropped on it: its own buttons make room for the drop's.
+    var dropTarget = false
+    /// Just moved to a new folder with Reduce Motion on, about to fade in.
+    var faded = false
+}
+
+/// What dropping the dragged tab now would do besides leaving it where it is, read only by the
+/// cue drawn over the list.
+@MainActor @Observable
+final class SidebarDropCue {
+    enum Kind: Equatable {
+        case none
+        case splitView
+        case newFolder
+        case intoFolder
+    }
+
+    var kind: Kind = .none
+    /// The row (or the pair's two) the cue is on.
+    var frame: CGRect = .zero
+    /// The Split View button shows.
+    var button = false
+}
+
+/// A folder's name being edited in its header.
+struct SidebarFolderEdit {
+    let space: String
+    let folder: String
+    let original: String
+    var text: String
+
+    var key: SidebarKey { .folder(space, folder) }
 }
 
 /// Where the dragged row's copy is, read only by the copy.
@@ -305,9 +352,25 @@ final class SidebarModel {
     /// Each tab's space ("" in a window without spaces) and Split View partner.
     @ObservationIgnored private var spaceOfTab: [UInt64: String] = [:]
     @ObservationIgnored private var partnerOfTab: [UInt64: UInt64] = [:]
+    /// The folder each tab in one is listed in.
+    @ObservationIgnored private var folderOfTab: [UInt64: String] = [:]
     let drag = SidebarDragState()
     @ObservationIgnored private var dragGrab: CGFloat = 0
-    @ObservationIgnored private var dragMerge: UInt64?
+    let cue = SidebarDropCue()
+    /// The row the cue is on.
+    @ObservationIgnored private var cueTab: UInt64?
+    /// The row the dragged tab rests over, since when the pointer was at `rest`.
+    @ObservationIgnored private var dwellTab: UInt64?
+    @ObservationIgnored private var dwellRest: CGPoint = .zero
+    @ObservationIgnored private var dwell: Timer?
+    @ObservationIgnored private var dragPoint: CGPoint = .zero
+    @ObservationIgnored private var dragWidth: CGFloat = 0
+    /// Dropped into a folder: the copy settles once the list with the tab there comes.
+    @ObservationIgnored private var settling = false
+    private(set) var editing: SidebarFolderEdit?
+    @ObservationIgnored private weak var nameField: NSTextField?
+    /// Tells the hosting view that a name's editing began or ended.
+    @ObservationIgnored var onEditing: () -> Void = {}
     /// The drag was dropped, so Rust has already ended it.
     @ObservationIgnored private var dropped = false
     /// A move was sent and its list has not come back yet.
@@ -352,7 +415,12 @@ final class SidebarModel {
             animatesUntil = 0
             movePending = false
             let animation: Animation? = animates ? .easeInOut(duration: Motion.short) : nil
-            withAnimation(animation) { applyFull(snapshot) }
+            if settling, let id = drag.id, snapshot.rows.contains(where: { Self.puts($0, id, inFolderOtherThan: folderOfTab[id]) }) {
+                settle(id, in: snapshot, animation)
+            } else {
+                withAnimation(animation) { applyFull(snapshot) }
+            }
+            refreshCue()
         case let .tabs(change):
             guard change.seq > seq else { return }
             seq = change.seq
@@ -374,6 +442,8 @@ final class SidebarModel {
             slide.end()
         case .revealSpace:
             break
+        case let .editFolderName(space, folder):
+            beginEdit(space: space, folder: folder)
         }
     }
 
@@ -393,6 +463,7 @@ final class SidebarModel {
         var space = ""
         var spaces: [UInt64: String] = [:]
         var partners: [UInt64: UInt64] = [:]
+        var folders: [UInt64: String] = [:]
         var profiles: [String: String] = [:]
         var order: [String] = []
         var left: UInt64?
@@ -402,8 +473,9 @@ final class SidebarModel {
                 space = id
                 profiles[id] = profile
                 order.append(id)
-            case let .tab(id, _, split):
+            case let .tab(id, _, split, folder):
                 spaces[id] = space
+                if !folder.isEmpty { folders[id] = folder }
                 if split == 1 { left = id }
                 if split == 2, let left {
                     partners[left] = id
@@ -414,6 +486,7 @@ final class SidebarModel {
         }
         spaceOfTab = spaces
         partnerOfTab = partners
+        folderOfTab = folders
         profileOfSpace = profiles
         spaceOrder = order
         if let space = header.space, spacesOfProfile(of: space) != headerOrder { cancelHeaderDrag() }
@@ -425,6 +498,7 @@ final class SidebarModel {
         let shown = snapshot.rows.filter { !Self.hidden($0, compact: snapshot.compact) }
         let keys = Set(shown.map(SidebarKey.init))
         states = states.filter { keys.contains($0.key) }
+        if let editing, !keys.contains(editing.key) || snapshot.compact { endEdit(commit: true) }
         if compact != snapshot.compact { compact = snapshot.compact }
         let items = Self.items(shown)
         if items != self.items {
@@ -465,7 +539,7 @@ final class SidebarModel {
         case let .space(_, _, _, _, _, _, _, _, hidden, _, _): hidden
         case let .folder(_, _, _, _, hidden): hidden
         case let .group(_, _, _, _, _, _, hidden): hidden
-        case let .tab(_, hidden, _): hidden
+        case let .tab(_, hidden, _, _): hidden
         // The narrow sidebar has no room for it.
         case let .newTab(_, _, hidden): hidden || compact
         }
@@ -477,7 +551,7 @@ final class SidebarModel {
         var index = 0
         while index < rows.count {
             let row = rows[index]
-            if case let .tab(id, _, 1) = row, index + 1 < rows.count, case let .tab(right, _, 2) = rows[index + 1] {
+            if case let .tab(id, _, 1, _) = row, index + 1 < rows.count, case let .tab(right, _, 2, _) = rows[index + 1] {
                 items.append(.pair(left: id, right: right))
                 index += 2
                 continue
@@ -510,7 +584,6 @@ final class SidebarModel {
         rust.sidebar(.beginTabDrag(id: id, previous: previous ?? 0))
         hover(at: nil)
         dragGrab = point.y - frame.minY
-        dragMerge = nil
         movePending = false
         dropped = false
         drag.top = frame.minY
@@ -518,34 +591,36 @@ final class SidebarModel {
         state(.tab(id)).dragged = true
     }
 
-    /// Moves the dragged copy with the pointer at `point`, clamped to the targets, and moves the
-    /// tab to the nearest one, or marks the row whose middle it is over.
-    func continueDrag(at point: CGPoint) {
-        guard let id = drag.id, let frame = frames[.tab(id)] else { return }
+    /// Moves the dragged copy with the pointer at `point` in the list, `width` wide, clamped to the
+    /// targets. Over a row's Split View button or resting over a row, dropping acts on that row;
+    /// otherwise the tab moves to the nearest target.
+    func continueDrag(at point: CGPoint, width: CGFloat) {
+        guard !dropped, let id = drag.id, let frame = frames[.tab(id)] else { return }
+        dragPoint = point
+        dragWidth = width
         let targets = dropTargets(for: id)
         guard let top = targets.map(\.center).min(), let bottom = targets.map(\.center).max() else { return }
         let half = frame.height / 2
         let y = min(max(point.y - dragGrab, top - half), bottom - half)
         drag.top = y
+        refreshCue()
+        guard cue.kind != .splitView else { return }
         let center = y + half
-        var move: SidebarDropTarget.Target?
-        var merge: UInt64?
-        if let nearest = targets.min(by: { abs($0.center - center) < abs($1.center - center) }) {
-            if case let .row(other) = nearest.target {
-                if other != id {
-                    let partner = partnerOfTab[id] == other
-                    let passed = (nearest.center - frame.midY).sign == (center - nearest.center).sign
-                    if !partner && abs(center - nearest.center) <= SidebarLayout.mergeZone {
-                        merge = spaceOfTab[id] == spaceOfTab[other] ? other : nil
-                    } else if partner || passed {
-                        move = nearest.target
-                    }
-                }
-            } else {
-                move = nearest.target
+        guard let nearest = targets.min(by: { abs($0.center - center) < abs($1.center - center) }) else { return }
+        var move: SidebarDropTarget.Target? = nearest.target
+        var over: UInt64?
+        if case let .row(other) = nearest.target {
+            let passed = (nearest.center - frame.midY).sign == (center - nearest.center).sign
+            if other == id {
+                move = nil
+            } else if abs(center - nearest.center) <= SidebarLayout.mergeZone, takesIntoFolder(id, on: other) {
+                move = nil
+                over = other
+            } else if partnerOfTab[id] != other && !passed {
+                move = nil
             }
         }
-        setMerge(merge)
+        rest(over: over, at: point)
         if let move, !movePending {
             movePending = true
             let target: SidebarDrop = switch move {
@@ -557,19 +632,123 @@ final class SidebarModel {
         }
     }
 
+    /// Whether dropping tab `id` on `other`'s row can put the two in one folder: not pinned tabs,
+    /// tabs already in the same folder or pair, or a window without folders.
+    private func takesIntoFolder(_ id: UInt64, on other: UInt64) -> Bool {
+        guard let space = spaceOfTab[id], !space.isEmpty, spaceOfTab[other] == space, partnerOfTab[id] != other,
+              tabs[id]?.tab.pinned == false, tabs[other]?.tab.pinned == false || partnerOfTab[other] != nil
+        else { return false }
+        return folderOfTab[other] == nil || folderOfTab[other] != folderOfTab[id]
+    }
+
+    /// The dragged tab is over `other`'s row (nil for none) with the pointer at `point`; once it
+    /// has rested there, dropping makes a folder.
+    private func rest(over other: UInt64?, at point: CGPoint) {
+        if other != nil, other == dwellTab {
+            let resting = hypot(point.x - dwellRest.x, point.y - dwellRest.y) <= SidebarLayout.dwellSlop
+            if resting || dwell == nil { return }
+        }
+        stopResting()
+        guard let other else { return }
+        dwellTab = other
+        dwellRest = point
+        let timer = Timer(timeInterval: SidebarLayout.folderDwell, repeats: false) { [weak self] _ in
+            MainActor.assumeIsolated {
+                self?.dwell = nil
+                self?.refreshCue()
+            }
+        }
+        RunLoop.main.add(timer, forMode: .common)
+        dwell = timer
+    }
+
+    private func stopResting() {
+        dwell?.invalidate()
+        dwell = nil
+        guard dwellTab != nil else { return }
+        dwellTab = nil
+        refreshCue()
+    }
+
+    /// Shows what dropping at the last drag point would do, where the rows are now.
+    private func refreshCue() {
+        guard let id = drag.id, !dropped else {
+            setCue(nil, .none)
+            return
+        }
+        let nearest = splitTarget(for: id)
+        if let nearest, let row = frames[.tab(nearest)], dragPoint.x >= dragWidth - SidebarLayout.splitZone,
+           dragPoint.y >= row.minY, dragPoint.y < row.maxY {
+            dwell?.invalidate()
+            dwell = nil
+            dwellTab = nil
+            setCue(nearest, .splitView)
+        } else if let dwellTab, dwell == nil {
+            setCue(dwellTab, folderOfTab[dwellTab] == nil ? .newFolder : .intoFolder)
+        } else {
+            setCue(nearest, .none)
+        }
+    }
+
+    /// The row whose Split View button shows: the one under the pointer or nearest to it, unless
+    /// that is a pair, which has no room for a third tab.
+    private func splitTarget(for id: UInt64) -> UInt64? {
+        guard !compact else { return nil }
+        let distance = { (frame: CGRect) in max(frame.minY - self.dragPoint.y, self.dragPoint.y - frame.maxY, 0) }
+        let rows = dropTargets(for: id).compactMap { target -> (id: UInt64, distance: CGFloat)? in
+            guard case let .row(other) = target.target, other != id, let frame = frames[.tab(other)] else { return nil }
+            return (other, distance(frame))
+        }
+        guard let nearest = rows.min(by: { $0.distance < $1.distance })?.id, partnerOfTab[nearest] == nil else { return nil }
+        return nearest
+    }
+
+    /// Shows the cue on `tab`'s row; on a pair's, around both rows.
+    private func setCue(_ tab: UInt64?, _ kind: SidebarDropCue.Kind) {
+        if cueTab != tab {
+            if let cueTab { states[.tab(cueTab)]?.dropTarget = false }
+            cueTab = tab
+            if let tab { state(.tab(tab)).dropTarget = true }
+        }
+        var frame = tab.flatMap { frames[.tab($0)] } ?? .zero
+        if let tab, let partner = partnerOfTab[tab], let other = frames[.tab(partner)] { frame = frame.union(other) }
+        let button = tab.map { !compact && partnerOfTab[$0] == nil } ?? false
+        if cue.kind != kind { cue.kind = kind }
+        if cue.frame != frame { cue.frame = frame }
+        if cue.button != button { cue.button = button }
+    }
+
     /// The pointer left the list during the drag, at `point` in the window.
     func dragOutside(at point: CGPoint) {
-        guard let id = drag.id else { return }
-        setMerge(nil)
+        guard !dropped, let id = drag.id else { return }
+        stopResting()
+        setCue(nil, .none)
         rust.sidebar(.dragTabOutside(id: id, x: point.x, y: point.y))
     }
 
-    /// Ends the drag; the copy settles into the tab's row.
+    /// Ends the drag; the copy settles into the tab's row, or into its place in a folder once the
+    /// list with it comes.
     func endDrag(outside: Bool, at point: CGPoint) {
-        guard let id = drag.id else { return }
-        rust.sidebar(.dropTab(id: id, merge: outside ? 0 : dragMerge ?? 0, outside: outside, x: point.x, y: point.y))
+        guard !dropped, let id = drag.id else { return }
+        let onto: TabDrop = switch (outside, cue.kind, cueTab) {
+        case (true, _, _): .outside(x: point.x, y: point.y)
+        case let (_, .splitView, tab?): .splitView(tab: tab)
+        case let (_, .newFolder, tab?), let (_, .intoFolder, tab?): .folder(tab: tab)
+        default: .inPlace
+        }
         dropped = true
-        setMerge(nil)
+        stopResting()
+        setCue(nil, .none)
+        if case .folder = onto {
+            settling = true
+            DispatchQueue.main.asyncAfter(deadline: .now() + SidebarLayout.settleLimit) { [weak self] in
+                guard let self, self.settling, self.drag.id == id else { return }
+                self.clearDrag()
+            }
+            rust.sidebar(.dropTab(id: id, onto: onto))
+            return
+        }
+        rust.sidebar(.dropTab(id: id, onto: onto))
         guard !reduceMotion, let frame = frames[.tab(id)] else {
             clearDrag()
             return
@@ -579,6 +758,51 @@ final class SidebarModel {
         } completion: { [weak self] in
             if self?.drag.id == id { self?.clearDrag() }
         }
+    }
+
+    private static func puts(_ row: SidebarRow, _ id: UInt64, inFolderOtherThan old: String?) -> Bool {
+        if case let .tab(tab, _, _, folder) = row { tab == id && !folder.isEmpty && folder != old } else { false }
+    }
+
+    /// Takes the list in which tab `id` is in its new folder. The rows and the dragged copy move
+    /// there from where they are; with Reduce Motion the ones that moved fade in instead.
+    private func settle(_ id: UInt64, in snapshot: SidebarSnapshot, _ animation: Animation?) {
+        settling = false
+        let before = frames
+        guard animation != nil else {
+            applyFull(snapshot)
+            clearDrag()
+            let folder = folderOfTab[id]
+            let moved = frames.keys.filter { key in
+                switch key {
+                case let .tab(tab): folderOfTab[tab] == folder && before[key]?.minY != frames[key]?.minY
+                case let .folder(_, id): id == folder && before[key] == nil
+                default: false
+                }
+            }
+            moved.forEach { state($0).faded = true }
+            DispatchQueue.main.async { [self] in
+                withAnimation(.easeInOut(duration: Motion.standard)) {
+                    moved.forEach { states[$0]?.faded = false }
+                }
+            }
+            return
+        }
+        withAnimation(.easeInOut(duration: Motion.standard)) {
+            applyFull(snapshot)
+            if let frame = frames[.tab(id)] { drag.top = frame.minY }
+        } completion: { [weak self] in
+            if self?.drag.id == id { self?.clearDrag() }
+        }
+    }
+
+    /// Esc: ends the drag with every tab back where it was.
+    func revertDrag() {
+        guard !dropped, let id = drag.id else { return }
+        dropped = true
+        animatesUntil = ProcessInfo.processInfo.systemUptime + SidebarLayout.clickAnimationWindow
+        clearDrag()
+        rust.sidebar(.revertTabDrag(id: id))
     }
 
     /// Ends any drag without a drop, as when the list leaves its window.
@@ -594,15 +818,52 @@ final class SidebarModel {
             if !dropped { rust.sidebar(.cancelTabDrag(id: id)) }
         }
         dropped = false
-        setMerge(nil)
+        settling = false
         drag.id = nil
+        stopResting()
+        setCue(nil, .none)
     }
 
-    private func setMerge(_ id: UInt64?) {
-        guard id != dragMerge else { return }
-        if let dragMerge { states[.tab(dragMerge)]?.mergeTarget = false }
-        dragMerge = id
-        if let id { state(.tab(id)).mergeTarget = true }
+    /// Turns the folder's name into a field, ending any other name's editing.
+    func beginEdit(space: String, folder: String) {
+        guard !compact, editing?.key != .folder(space, folder) else { return }
+        endEdit(commit: true)
+        for case let .row(.folder(rowSpace, id, name, _, _)) in items where rowSpace == space && id == folder {
+            editing = SidebarFolderEdit(space: space, folder: folder, original: name, text: name)
+            onEditing()
+        }
+    }
+
+    func type(_ text: String) {
+        if editing != nil, editing?.text != text { editing?.text = text }
+    }
+
+    func focus(_ field: NSTextField) {
+        nameField = field
+        // Once it is in the window.
+        DispatchQueue.main.async { [weak self, weak field] in
+            guard let field, self?.nameField === field, self?.editing != nil else { return }
+            field.window?.makeFirstResponder(field)
+        }
+    }
+
+    /// Whether `event` is on the name's field.
+    func onNameField(_ event: NSEvent) -> Bool {
+        guard let nameField, event.window === nameField.window else { return false }
+        return nameField.bounds.contains(nameField.convert(event.locationInWindow, from: nil))
+    }
+
+    /// Ends editing a name: renames the folder, or leaves its name when not `commit` or blank.
+    func endEdit(commit: Bool) {
+        guard let edit = editing else { return }
+        // Text still being composed counts as typed.
+        let text = (nameField?.currentEditor()?.string ?? edit.text).trimmingCharacters(in: .whitespacesAndNewlines)
+        editing = nil
+        nameField = nil
+        onEditing()
+        if commit, !text.isEmpty, text != edit.original {
+            rust.sidebar(.renameFolder(space: edit.space, folder: edit.folder, name: text))
+        }
     }
 
     /// Rows of the dragged tab's space with its pinned state; unless pinned, that space's folder
@@ -617,7 +878,7 @@ final class SidebarModel {
                 for tab in [left, right] where spaceOfTab[tab] == space && tabs[tab]?.tab.pinned == pinned {
                     if let frame = frames[.tab(tab)] { targets.append(.init(center: frame.midY, target: .row(tab))) }
                 }
-            case let .row(.tab(tab, _, _)):
+            case let .row(.tab(tab, _, _, _)):
                 if spaceOfTab[tab] == space, tabs[tab]?.tab.pinned == pinned, let frame = frames[.tab(tab)] {
                     targets.append(.init(center: frame.midY, target: .row(tab)))
                 }
@@ -802,6 +1063,7 @@ struct SidebarList: View {
     var body: some View {
         SidebarRows(model: model)
             .overlay(alignment: .topLeading) { DraggedTabRow(model: model, drag: model.drag) }
+            .overlay(alignment: .topLeading) { DropCue(cue: model.cue, compact: model.compact) }
             .overlay(alignment: .topLeading) { DraggedSpaceHeader(model: model, drag: model.header) }
             .modifier(SlideOffset(slide: model.slide))
             .overlay(alignment: .topLeading) { SlidePanes(slide: model.slide) }
@@ -865,7 +1127,8 @@ private struct DraggedTabRow: View {
 
     var body: some View {
         if let id = drag.id, let tab = model.tabs[id] {
-            TabRow(model: model, tab: tab, state: state)
+            TabRow(model: model, tab: tab, state: state, copy: true)
+                .opacity(model.cue.kind == .none ? 1 : SidebarLayout.copyOpacityOnTarget)
                 .offset(y: drag.top)
                 .allowsHitTesting(false)
                 .accessibilityHidden(true)
@@ -957,7 +1220,7 @@ private struct SidebarItemView: View {
     var body: some View {
         switch item {
         case let .pair(left, right):
-            VStack(spacing: SidebarLayout.rowGap) {
+            VStack(alignment: .leading, spacing: SidebarLayout.rowGap) {
                 tab(left)
                 tab(right)
             }
@@ -979,7 +1242,7 @@ private struct SidebarItemView: View {
                 GroupHeaderRow(
                     model: model, space: space, host: host, name: name, count: count, icon: icon, collapsed: collapsed
                 )
-            case let .tab(id, _, _):
+            case let .tab(id, _, _, _):
                 tab(id)
             case let .newTab(space, name, _):
                 NewTabRow(model: model, space: space, name: name)
@@ -1040,14 +1303,17 @@ private struct TabRow: View {
     let model: SidebarModel
     let tab: SidebarTabModel
     let state: SidebarRowState
+    /// The copy that follows the pointer in a drag, without buttons.
+    var copy = false
 
     var body: some View {
         let content = tab.tab
         let compact = model.compact
         let hovered = state.hovered
-        let busy = !hovered && content.busy
-        let showsClose = hovered || (content.pinned && !busy)
-        let showsAudio = content.muted || content.playing
+        let buttons = !copy && !state.dropTarget
+        let busy = !hovered && content.busy && buttons
+        let showsClose = (hovered || (content.pinned && !busy)) && buttons
+        let showsAudio = (content.muted || content.playing) && buttons
         let inset: CGFloat = showsAudio ? SidebarLayout.clearInsetWithAudio
             : (showsClose || busy) ? SidebarLayout.clearInset : 0
         ZStack(alignment: .leading) {
@@ -1105,16 +1371,10 @@ private struct TabRow: View {
             }
         }
         .frame(height: SidebarLayout.tabRowHeight)
-        .frame(maxWidth: .infinity)
+        .frame(maxWidth: .infinity, alignment: .leading)
         .rowFill(hovered: hovered, selected: content.active)
-        .overlay {
-            if state.mergeTarget {
-                RoundedRectangle.rounded(Radius.row)
-                    .strokeBorder(ColorRole.text, lineWidth: SidebarLayout.mergeBorderWidth)
-            }
-        }
         .clipShape(RoundedRectangle.rounded(Radius.row))
-        .opacity(state.dragged ? 0 : 1)
+        .opacity(state.dragged || state.faded ? 0 : 1)
         .help(content.label)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(content.label)
@@ -1163,7 +1423,8 @@ private struct FadingText: View {
             .textRole(.listRow)
             .lineLimit(1)
             .fixedSize(horizontal: true, vertical: false)
-            .frame(maxWidth: .infinity, alignment: .leading)
+            // Without a minimum, the frame would be as wide as the whole title and widen the row.
+            .frame(minWidth: 0, maxWidth: .infinity, alignment: .leading)
             .clipped()
             .padding(.trailing, SidebarLayout.closeTrailing)
             .mask {
@@ -1347,12 +1608,32 @@ private struct FolderHeaderRow: View {
     let collapsed: Bool
 
     var body: some View {
+        if model.editing?.key == .folder(space, folder) {
+            HStack(spacing: SidebarLayout.titleGap) {
+                icon
+                FolderNameField(model: model)
+            }
+            .padding(.leading, SidebarLayout.iconLeading)
+            .padding(.trailing, SidebarLayout.closeTrailing)
+            .frame(height: SidebarLayout.headerHeight)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .opacity(model.state(.folder(space, folder)).faded ? 0 : 1)
+        } else {
+            header
+        }
+    }
+
+    private var icon: some View {
+        Image(systemName: "folder")
+            .foregroundStyle(ColorRole.secondaryText)
+            .materialInk()
+            .frame(width: Sizing.icon)
+            .accessibilityLabel(SidebarText.folder)
+    }
+
+    private var header: some View {
         HeaderRowLayout(model: model, key: .folder(space, folder), collapsed: collapsed) {
-            Image(systemName: "folder")
-                .foregroundStyle(ColorRole.secondaryText)
-                .materialInk()
-                .frame(width: Sizing.icon)
-                .accessibilityLabel(SidebarText.folder)
+            icon
         } title: {
             Text(name)
         } detail: {
@@ -1362,6 +1643,101 @@ private struct FolderHeaderRow: View {
         }
         .help(name)
         .accessibilityLabel(name)
+    }
+}
+
+/// The field a folder's name is edited in, over its header.
+private struct FolderNameField: View {
+    let model: SidebarModel
+
+    var body: some View {
+        TextInput(
+            text: Binding(get: { model.editing?.text ?? "" }, set: { model.type($0) }),
+            label: SidebarText.renameFolder,
+            role: .listRow,
+            onCommand: { selector in
+                switch selector {
+                case #selector(NSResponder.insertNewline(_:)), #selector(NSResponder.insertTab(_:)),
+                    #selector(NSResponder.insertBacktab(_:)):
+                    model.endEdit(commit: true)
+                case #selector(NSResponder.cancelOperation(_:)):
+                    model.endEdit(commit: false)
+                default:
+                    return false
+                }
+                return true
+            },
+            onFocusChange: { focused in
+                if !focused { model.endEdit(commit: true) }
+            },
+            onMake: { model.focus($0) }
+        )
+        .padding(.horizontal, Spacing.small)
+        .frame(height: SidebarLayout.nameFieldHeight)
+        .background {
+            RoundedRectangle.rounded(Radius.button)
+                .fill(ColorRole.page)
+                .strokeBorder(Fill.border, lineWidth: 1)
+        }
+    }
+}
+
+/// What dropping the dragged tab would do, drawn over the list and the dragged copy: an outline
+/// around the row, the Split View button at its trailing edge and a word for the drop.
+private struct DropCue: View {
+    let cue: SidebarDropCue
+    let compact: Bool
+
+    var body: some View {
+        if cue.button || cue.kind != .none {
+            HStack(spacing: Spacing.small) {
+                if let label, !compact {
+                    ViewThatFits(in: .horizontal) {
+                        Text(label)
+                            .textRole(.caption, weight: .medium)
+                            .foregroundStyle(ColorRole.text)
+                            .lineLimit(1)
+                            .fixedSize()
+                            .padding(.horizontal, Spacing.small)
+                            .padding(.vertical, Spacing.tight)
+                            .background(ColorRole.window, in: RoundedRectangle.rounded(Radius.button))
+                        Color.clear.frame(width: 0, height: 0)
+                    }
+                }
+                if cue.button { button }
+            }
+            .padding(.leading, SidebarLayout.iconLeading + Sizing.icon + SidebarLayout.titleGap)
+            .padding(.trailing, SidebarLayout.closeTrailing)
+            .frame(maxWidth: .infinity, alignment: .trailing)
+            .frame(height: cue.frame.height)
+            .overlay {
+                if cue.kind != .none {
+                    RoundedRectangle.rounded(Radius.row)
+                        .strokeBorder(ColorRole.text, lineWidth: SidebarLayout.dropBorderWidth)
+                }
+            }
+            .offset(y: cue.frame.minY)
+            .allowsHitTesting(false)
+            .accessibilityHidden(true)
+        }
+    }
+
+    private var label: String? {
+        switch cue.kind {
+        case .none: nil
+        case .splitView: SidebarText.splitView
+        case .newFolder: SidebarText.createFolder
+        case .intoFolder: SidebarText.moveIntoFolder
+        }
+    }
+
+    private var button: some View {
+        let on = cue.kind == .splitView
+        return Image(systemName: "rectangle.split.2x1")
+            .font(TextRole.body.font(.medium))
+            .foregroundStyle(on ? ColorRole.window : ColorRole.text)
+            .frame(width: Sizing.iconButton, height: Sizing.iconButton)
+            .background(on ? ColorRole.text : ColorRole.window, in: RoundedRectangle.rounded(Radius.button))
     }
 }
 
@@ -1438,6 +1814,7 @@ private struct HeaderRowLayout<Icon: View, Title: View, Detail: View>: View {
         .contentShape(Rectangle())
         .rowFill(hovered: state.hovered)
         .clipped()
+        .opacity(state.faded ? 0 : 1)
         .onPress(toggle)
         .accessibilityElement(children: .ignore)
         .accessibilityHint(collapsed ? SidebarText.expand : SidebarText.collapse)
@@ -1500,6 +1877,8 @@ final class SidebarHostingView: NSHostingView<SidebarList>, SnapshotReceiver {
     private var lastDrag: NSEvent?
     private var edgeScroll: Timer?
     private var windowObservers: [NSObjectProtocol] = []
+    private var pressMonitor: Any?
+    private weak var focusBeforeEditing: NSView?
 
     init(viewID: UInt64, model: SidebarModel) {
         self.viewID = viewID
@@ -1507,6 +1886,7 @@ final class SidebarHostingView: NSHostingView<SidebarList>, SnapshotReceiver {
         super.init(rootView: SidebarList(model: model))
         // The height comes from the rows' known heights, so a row's change does not measure the list.
         sizingOptions = []
+        model.onEditing = { [weak self] in self?.editingChanged() }
         model.slide.viewport = { [weak self] in
             guard let self, let scroll = self.enclosingScrollView else { return (0, 0, 0) }
             let clip = scroll.contentView.bounds
@@ -1540,6 +1920,7 @@ final class SidebarHostingView: NSHostingView<SidebarList>, SnapshotReceiver {
 
     isolated deinit {
         stopWatchingEscape()
+        if let pressMonitor { NSEvent.removeMonitor(pressMonitor) }
         observers.forEach(NotificationCenter.default.removeObserver)
         windowObservers.forEach(NotificationCenter.default.removeObserver)
         noctis_ui_view_closed(viewID)
@@ -1548,14 +1929,59 @@ final class SidebarHostingView: NSHostingView<SidebarList>, SnapshotReceiver {
     func receive(_ json: UnsafePointer<UInt8>?, _ len: Int) {
         guard let update = decode(SidebarUpdate.self, json, len) else { return }
         let height = model.height
+        if case .editFolderName = update {
+            // A new folder's header drawn for the first time while the edit begins would miss it.
+            superview?.layoutSubtreeIfNeeded()
+        }
         model.apply(update)
         if model.height != height { invalidateIntrinsicContentSize() }
         if case let .revealSpace(space) = update, let frame = model.frame(of: .space(space)) {
             superview?.layoutSubtreeIfNeeded()
             scrollToVisible(isFlipped ? frame : CGRect(x: frame.minX, y: bounds.height - frame.maxY, width: frame.width, height: frame.height))
         }
+        if case let .editFolderName(space, folder) = update { revealFolder(space: space, folder: folder) }
         // Rows that moved under the still pointer count as hovered once laid out.
         DispatchQueue.main.async { [weak self] in self?.refreshHover() }
+    }
+
+    /// Scrolls the folder's header into view, with its first rows if they fit.
+    private func revealFolder(space: String, folder: String) {
+        guard var frame = model.frame(of: .folder(space, folder)) else { return }
+        superview?.layoutSubtreeIfNeeded()
+        let rows = SidebarLayout.revealedRows * (SidebarLayout.tabRowHeight + SidebarLayout.rowGap)
+        let visible = enclosingScrollView?.contentView.bounds.height ?? 0
+        frame.size.height = max(min(frame.height + rows, visible, model.height - frame.minY), frame.height)
+        let rect = isFlipped ? frame : CGRect(x: frame.minX, y: bounds.height - frame.maxY, width: frame.width, height: frame.height)
+        NSAnimationContext.runAnimationGroup { context in
+            context.duration = model.reduceMotion ? 0 : Motion.standard
+            context.allowsImplicitAnimation = !model.reduceMotion
+            scrollToVisible(rect)
+        }
+    }
+
+    /// While a folder's name is edited, a press anywhere else ends it and still does what it does.
+    private func editingChanged() {
+        if model.editing == nil {
+            if let pressMonitor { NSEvent.removeMonitor(pressMonitor) }
+            pressMonitor = nil
+            let previous = focusBeforeEditing
+            focusBeforeEditing = nil
+            // Unless something else has taken the focus by then.
+            DispatchQueue.main.async { [weak self] in
+                guard let window = self?.window, let previous, window.firstResponder === window,
+                      previous.window === window, !previous.isHiddenOrHasHiddenAncestor else { return }
+                window.makeFirstResponder(previous)
+            }
+            return
+        }
+        // A field editor stands in for its field.
+        let responder = window?.firstResponder
+        focusBeforeEditing = ((responder as? NSTextView)?.delegate as? NSView) ?? responder as? NSView
+        guard pressMonitor == nil else { return }
+        pressMonitor = NSEvent.addLocalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown, .otherMouseDown]) { [weak self] event in
+            if let self, !self.model.onNameField(event) { self.model.endEdit(commit: true) }
+            return event
+        }
     }
 
     override func viewWillMove(toWindow newWindow: NSWindow?) {
@@ -1588,6 +2014,7 @@ final class SidebarHostingView: NSHostingView<SidebarList>, SnapshotReceiver {
         stopWatchingEscape()
         stopEdgeScroll()
         model.cancelDrags()
+        model.endEdit(commit: true)
     }
 
     override func viewDidMoveToSuperview() {
@@ -1631,6 +2058,13 @@ final class SidebarHostingView: NSHostingView<SidebarList>, SnapshotReceiver {
             press = (.tab(id), point, previous)
         case let .space(space) where model.canDragHeader(space):
             press = (.space(space), point, nil)
+        case let .folder(space, folder) where event.clickCount == 2:
+            press = nil
+            // After the press itself, which undoes the first one's toggle.
+            DispatchQueue.main.async { [weak self] in
+                self?.model.beginEdit(space: space, folder: folder)
+                self?.revealFolder(space: space, folder: folder)
+            }
         default:
             press = nil
         }
@@ -1648,6 +2082,7 @@ final class SidebarHostingView: NSHostingView<SidebarList>, SnapshotReceiver {
             let point = listPoint(convert(event.locationInWindow, from: nil))
             guard abs(point.y - press.point.y) >= SidebarLayout.dragThreshold else { return }
             model.beginDrag(id, pressedAt: press.point, previous: press.previous)
+            watchEscape()
         }
         followEdge(event)
         continueTabDrag(with: event)
@@ -1663,7 +2098,7 @@ final class SidebarHostingView: NSHostingView<SidebarList>, SnapshotReceiver {
                 draggedOutside = false
                 model.dragOutside(at: event.locationInWindow)
             }
-            model.continueDrag(at: listPoint(local))
+            model.continueDrag(at: listPoint(local), width: bounds.width)
         }
     }
 
@@ -1677,6 +2112,7 @@ final class SidebarHostingView: NSHostingView<SidebarList>, SnapshotReceiver {
             stopWatchingEscape()
             return
         }
+        stopWatchingEscape()
         guard model.dragging else { return }
         let local = convert(event.locationInWindow, from: nil)
         model.endDrag(outside: local.x < 0 || local.x > bounds.width, at: event.locationInWindow)
@@ -1752,11 +2188,14 @@ final class SidebarHostingView: NSHostingView<SidebarList>, SnapshotReceiver {
         return hypot(dx, dy) > SidebarLayout.cancelDistance
     }
 
-    /// Esc during a header drag puts the space back.
+    /// Esc during a drag puts the space or the tab back.
     private func watchEscape() {
+        guard escapeMonitor == nil else { return }
         escapeMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
-            guard event.keyCode == SidebarLayout.escapeKeyCode, let self, self.model.draggingHeader else { return event }
+            guard event.keyCode == SidebarLayout.escapeKeyCode, let self, self.model.draggingHeader || self.model.dragging else { return event }
+            self.model.revertDrag()
             self.model.cancelHeaderDrag()
+            self.draggedOutside = false
             self.press = nil
             self.stopWatchingEscape()
             self.stopEdgeScroll()

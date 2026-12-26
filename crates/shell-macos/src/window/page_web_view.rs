@@ -28,6 +28,8 @@ const COPY_ITEM_IDENTIFIER: &str = "WKMenuItemIdentifierCopy";
 /// Only in the menu of an empty part of the page (no link, image, selection or field).
 const RELOAD_ITEM_IDENTIFIER: &str = "WKMenuItemIdentifierReload";
 
+const TAB_KEY: u16 = 48;
+
 const SELECTION_MAX_CHARS: usize = 4000;
 
 define_class!(
@@ -50,6 +52,21 @@ define_class!(
                 controller.focus_split_web_view(self);
             }
             accepted
+        }
+
+        /// Under the new tab page, Tab goes to the page's search field: a web view that has
+        /// loaded nothing would swallow it.
+        #[unsafe(method(keyDown:))]
+        fn key_down(&self, event: &NSEvent) {
+            let moved = event.keyCode() == TAB_KEY
+                && self
+                    .window()
+                    .and_then(|w| controller_for_window(&w))
+                    .is_some_and(|controller| controller.focus_new_tab_page_over(self));
+            if !moved {
+                // SAFETY: Calls WKWebView's implementation with the received event unchanged.
+                let _: () = unsafe { msg_send![super(self), keyDown: event] };
+            }
         }
 
         #[unsafe(method(mouseDown:))]

@@ -5,14 +5,17 @@
 //! What a window shows, kept apart from the views that show it, so decisions do not read it
 //! back from views and another set of views can be drawn from it.
 
-use std::cell::Cell;
+use std::cell::{Cell, RefCell};
 
 use objc2::DefinedClass;
+
+use super::TabId;
 
 #[derive(Default)]
 pub(super) struct WindowState {
     find_bar_open: Cell<bool>,
-    new_tab_page_shown: Cell<bool>,
+    /// The shown tabs with nothing loaded, each covered by its new tab page.
+    new_tab_pages: RefCell<Vec<TabId>>,
 }
 
 impl WindowState {
@@ -20,8 +23,8 @@ impl WindowState {
         self.find_bar_open.get()
     }
 
-    pub(super) fn new_tab_page_shown(&self) -> bool {
-        self.new_tab_page_shown.get()
+    pub(super) fn shows_new_tab_page(&self, tab: TabId) -> bool {
+        self.new_tab_pages.borrow().contains(&tab)
     }
 }
 
@@ -39,10 +42,10 @@ impl super::WindowController {
         self.draw_find_bar();
     }
 
-    pub(super) fn set_new_tab_page_shown(&self, shown: bool) {
-        self.ivars().state.new_tab_page_shown.set(shown);
-        if let Some(page) = self.ivars().new_tab_page.get() {
-            page.view().setHidden(!shown);
+    pub(super) fn set_new_tab_pages(&self, tabs: Vec<TabId>) {
+        for page in self.ivars().new_tab_pages.borrow().iter() {
+            page.view().setHidden(!tabs.contains(&page.tab()));
         }
+        self.ivars().state.new_tab_pages.replace(tabs);
     }
 }

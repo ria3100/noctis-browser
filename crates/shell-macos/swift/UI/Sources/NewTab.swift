@@ -31,6 +31,7 @@ final class NewTabModel {
     func apply(_ snapshot: NewTabSnapshot) {
         let previous = self.snapshot
         self.snapshot = snapshot
+        if previous.tab != snapshot.tab { query = "" }
         readIcons(previous: previous)
     }
 
@@ -79,6 +80,8 @@ struct NewTabScreen: View {
                 .frame(maxWidth: .infinity)
             }
             .scrollIndicators(.automatic)
+            // Another tab's page starts at the top.
+            .id(model.snapshot.tab)
         }
         .surface(.page, in: .rounded(Radius.panel))
     }

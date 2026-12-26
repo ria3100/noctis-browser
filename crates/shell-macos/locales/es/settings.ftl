@@ -42,7 +42,6 @@ settings-translation-model-description = Los modelos más grandes traducen más 
 
 settings-theme = Tema
 settings-theme-description = Las ventanas privadas siempre son oscuras.
-settings-sidebar-widgets = Widgets de la barra lateral
 
 settings-tab-sleep = Suspender las pestañas sin usar
 settings-tab-sleep-description = Cierra las páginas de las pestañas que no se muestran durante este tiempo para liberar memoria (se vuelven a cargar al mostrarlas). Las pestañas que reproducen audio, usan la cámara o el micrófono, comparten pantalla o están en imagen dentro de imagen no se suspenden.

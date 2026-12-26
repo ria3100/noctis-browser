@@ -42,7 +42,6 @@ settings-translation-model-description = 큰 모델일수록 번역이 느리고
 
 settings-theme = 테마
 settings-theme-description = 개인정보 보호 윈도우는 항상 다크 모드입니다.
-settings-sidebar-widgets = 사이드바 위젯
 
 settings-tab-sleep = 사용하지 않는 탭 잠자기
 settings-tab-sleep-description = 이 시간 동안 표시되지 않은 탭의 페이지를 닫아 메모리를 확보합니다(표시하면 다시 로드됨). 오디오를 재생하거나 카메라, 마이크, 화면 공유를 사용 중이거나 화면 속 화면으로 재생 중인 탭은 잠자기 상태가 되지 않습니다.

@@ -255,7 +255,7 @@ fn make_list(controller: &WindowController, order: &[TabId], index: usize) -> Re
             Some(make_row(
                 mtm,
                 &icon,
-                &super::sidebar_widgets::tab_title(tab),
+                &super::tabs::tab_title(tab),
                 first + offset == index,
             ))
         })

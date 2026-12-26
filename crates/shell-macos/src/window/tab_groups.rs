@@ -5,7 +5,7 @@
 //! Pinned tabs and tab folders. Folder lists are saved in each space's folder; tab membership
 //! is saved in the session. Private windows have no folders.
 
-use noctis_core::tab_layout::Section;
+use noctis_core::tab_layout::{Placement, Section};
 use std::cell::RefCell;
 use std::collections::HashMap;
 
@@ -17,9 +17,11 @@ use objc2_app_kit::{
 };
 use objc2_foundation::{NSObject, NSPoint, NSSize, NSString};
 
+use super::site_stacks::{site_host, stack_name, tab_title, tab_url};
 use super::{TabId, WindowController, all_controllers, controller_for_view, save_all_sessions};
 use crate::cocoa::{TargetAction, menu_item, set_represented_object};
 use crate::space::SpaceId;
+use crate::swift_ui::contract::SidebarUpdate;
 use crate::ui::tokens::{color, radius, spacing};
 use crate::ui::{is_same_object, symbol_image};
 
@@ -207,7 +209,112 @@ fn parse_folder_key(sender: &NSMenuItem) -> Option<(SpaceId, String)> {
     Some((SpaceId::new(space), folder.to_owned()))
 }
 
+/// Names a folder, unless it is gone or `name` is blank.
+pub(crate) fn rename_folder(space: &SpaceId, folder: &str, name: &str) {
+    let name = name.trim();
+    let list = folders(Some(space));
+    if name.is_empty() || !list.iter().any(|f| f.id == folder && f.name != name) {
+        return;
+    }
+    update(space, |list| {
+        if let Some(f) = list.iter_mut().find(|f| f.id == folder) {
+            name.clone_into(&mut f.name);
+        }
+    });
+    refresh_all();
+}
+
 impl WindowController {
+    /// The folder a tab is listed in: the right tab of a Split View is listed with the left one.
+    pub(crate) fn listed_folder(&self, id: TabId) -> Option<String> {
+        let tabs = self.ivars().tabs.borrow();
+        let tab = tabs.find(self.split_lead(id)).filter(|t| !t.pinned)?;
+        let folder = tab.folder.clone()?;
+        folders(tab.scope.space())
+            .iter()
+            .any(|f| f.id == folder)
+            .then_some(folder)
+    }
+
+    /// Puts tab `id`, dropped on `target`'s row, into `target`'s folder, or makes a folder of the
+    /// two (a Split View `target` stays a pair) and starts naming it.
+    pub(super) fn folder_dropped_tab(&self, target: TabId, id: TabId) {
+        let space = {
+            let tabs = self.ivars().tabs.borrow();
+            let (Some(other), Some(dragged)) = (tabs.find(target), tabs.find(id)) else {
+                return;
+            };
+            if target == id
+                || other.scope != dragged.scope
+                || tabs.find(self.split_lead(target)).is_none_or(|t| t.pinned)
+                || dragged.pinned
+            {
+                return;
+            }
+            let Some(space) = other.scope.space() else {
+                return;
+            };
+            space.clone()
+        };
+        self.unsplit(id);
+        let lead = self.split_lead(target);
+        let partner = self.split_partner_of(lead);
+        if let Some(folder) = self.listed_folder(target) {
+            let after = Placement::After(partner.unwrap_or(lead));
+            {
+                let mut tabs = self.ivars().tabs.borrow_mut();
+                if let Some(partner) = partner {
+                    let section = Section::Folder(folder.clone());
+                    tabs.move_tab(partner, section, Placement::After(lead));
+                }
+                tabs.move_tab(id, Section::Folder(folder.clone()), after);
+            }
+            expand_folder(&space, &folder);
+            refresh_all();
+            return;
+        }
+        let members: Vec<TabId> = [Some(lead), partner, Some(id)]
+            .into_iter()
+            .flatten()
+            .collect();
+        let folder = create_folder(&space, &self.folder_name_for(&members));
+        {
+            let mut tabs = self.ivars().tabs.borrow_mut();
+            for member in members {
+                tabs.move_tab(member, Section::Folder(folder.clone()), Placement::End);
+            }
+        }
+        refresh_all();
+        self.edit_folder_name(&space, &folder);
+    }
+
+    /// The site's name when all of `members` are on one site, as its group would be headed.
+    fn folder_name_for(&self, members: &[TabId]) -> String {
+        let tabs = self.ivars().tabs.borrow();
+        let members: Vec<&super::Tab> = members.iter().filter_map(|id| tabs.find(*id)).collect();
+        let mut hosts = members.iter().map(|tab| site_host(&tab_url(tab)));
+        match hosts.next().flatten() {
+            Some(host) if hosts.all(|other| other.as_ref() == Some(&host)) => {
+                let titles: Vec<String> = members.iter().map(|tab| tab_title(tab)).collect();
+                stack_name(&titles, &host)
+            }
+            _ => tr!("sidebar-folder-default-name"),
+        }
+    }
+
+    /// Turns the folder's name in the Swift list into a field. Returns false where the name does
+    /// not show.
+    fn edit_folder_name(&self, space: &SpaceId, folder: &str) -> bool {
+        let shown = self.sidebar_in_swift() && !self.ivars().sidebar_compact.get();
+        if shown {
+            self.update_swift_sidebar(&SidebarUpdate::EditFolderName {
+                space: space.as_str().to_owned(),
+                folder: folder.to_owned(),
+            });
+        }
+        shown
+    }
+
     pub(crate) fn toggle_pin(&self, id: TabId) {
         {
             let mut tabs = self.ivars().tabs.borrow_mut();
@@ -298,12 +405,7 @@ impl WindowController {
     /// tab, so the left tab's folder is used.
     pub(crate) fn reveal_tab_group(&self, id: TabId) {
         self.reveal_tab_stack(id);
-        let split = self
-            .ivars()
-            .split
-            .get()
-            .filter(|(left, right)| id == *left || id == *right);
-        let lead = split.map_or(id, |(left, _)| left);
+        let lead = self.split_lead(id);
         let folder = self
             .ivars()
             .tabs
@@ -506,17 +608,15 @@ impl WindowController {
         let Some((space, folder)) = parse_folder_key(sender) else {
             return;
         };
+        if self.edit_folder_name(&space, &folder) {
+            return;
+        }
         let current = folders(Some(&space))
             .into_iter()
             .find(|f| f.id == folder)
             .map_or_else(String::new, |f| f.name);
         self.ask_folder_name(&tr!("sidebar-folder-rename-title"), &current, move |name| {
-            update(&space, |list| {
-                if let Some(f) = list.iter_mut().find(|f| f.id == folder) {
-                    f.name = name;
-                }
-            });
-            refresh_all();
+            rename_folder(&space, &folder, &name);
         });
     }
 }

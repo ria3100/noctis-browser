@@ -68,6 +68,12 @@ fn record(event: &NSEvent) {
             content.hitTest(point)
         })
     };
+    if event.r#type() != NSEventType::KeyDown
+        && let Some(target) = &target
+        && let Some(controller) = super::controller_for_window(&window)
+    {
+        controller.press_new_tab_page(target);
+    }
     // SAFETY: Reads the superview on the main thread, where the view hierarchy is not changing.
     let web_view = std::iter::successors(target, |view| unsafe { view.superview() })
         .find_map(|view| view.downcast::<WKWebView>().ok());

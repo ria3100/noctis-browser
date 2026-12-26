@@ -42,7 +42,6 @@ settings-translation-model-description = 模型越大，翻译越慢，费用也
 
 settings-theme = 主题
 settings-theme-description = 无痕浏览窗口始终为深色。
-settings-sidebar-widgets = 边栏小组件
 
 settings-tab-sleep = 让未使用的标签页休眠
 settings-tab-sleep-description = 关闭在这段时间内未显示的标签页的页面以释放内存（显示时重新载入）。正在播放音频、使用摄像头、麦克风或屏幕共享，或处于画中画的标签页不会休眠。

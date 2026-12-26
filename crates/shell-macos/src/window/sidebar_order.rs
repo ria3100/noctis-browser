@@ -45,7 +45,7 @@ impl WindowController {
                 folders: Vec::new(),
                 collapsed_groups: Vec::new(),
             };
-            return sidebar_rows::rows(&[list], None, |_, _| HashSet::new());
+            return sidebar_rows::rows(&[list], &self.split_sides(), |_, _| HashSet::new());
         }
         let shown = self.shown_spaces();
         let collapsible = self.shows_all_spaces();
@@ -72,7 +72,7 @@ impl WindowController {
             })
             .collect();
         drop(tabs);
-        sidebar_rows::rows(&spaces, ivars.split.get(), |space, hosts| {
+        sidebar_rows::rows(&spaces, &self.split_sides(), |space, hosts| {
             self.grouped_sites(space, hosts, update_groups)
         })
     }

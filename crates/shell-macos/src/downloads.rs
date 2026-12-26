@@ -40,9 +40,6 @@ use serde::{Deserialize, Serialize};
 /// Seconds between progress updates while downloads are running.
 const REFRESH_INTERVAL: f64 = 0.5;
 
-/// Seconds a finished download stays in the sidebar widget.
-const RECENT_FINISHED_SECONDS: u64 = 300;
-
 /// Seconds a finished download keeps the toolbar button shown.
 const TOOLBAR_RECENT_SECONDS: u64 = 60 * 60;
 
@@ -361,14 +358,6 @@ impl Entry {
     }
 }
 
-/// One download as shown in the sidebar widget.
-pub(crate) struct DownloadSummary {
-    pub(crate) name: String,
-    /// 0–1; `None` when the total size is unknown or the download has finished.
-    pub(crate) fraction: Option<f64>,
-    pub(crate) finished: Option<PathBuf>,
-}
-
 /// State of the toolbar button.
 pub(crate) struct ToolbarState {
     /// Overall progress (0–1) while downloads with a known size are running.
@@ -670,32 +659,6 @@ impl DownloadManager {
             fraction,
             running: !running.is_empty(),
         })
-    }
-
-    /// Running downloads plus recently finished ones, newest first.
-    pub(crate) fn summaries(&self) -> Vec<DownloadSummary> {
-        let since = now().saturating_sub(RECENT_FINISHED_SECONDS);
-        self.entries(false)
-            .into_iter()
-            .filter_map(|entry| {
-                let fraction = entry.fraction();
-                match entry.status {
-                    Status::Running { .. } => Some(DownloadSummary {
-                        name: entry.name,
-                        fraction,
-                        finished: None,
-                    }),
-                    Status::Finished { exists: true, .. } => {
-                        (entry.ended? >= since).then_some(DownloadSummary {
-                            name: entry.name,
-                            fraction: None,
-                            finished: entry.path,
-                        })
-                    }
-                    _ => None,
-                }
-            })
-            .collect()
     }
 
     /// Stops a running or paused download and deletes the partial file once stopped.
@@ -1286,7 +1249,7 @@ impl DownloadManager {
         Some(f(item))
     }
 
-    /// Saves the list if asked, then updates the downloads pages, toolbar buttons and widgets.
+    /// Saves the list if asked, then updates the downloads pages and toolbar buttons.
     fn changed(&self, save: bool) {
         if save {
             self.save();

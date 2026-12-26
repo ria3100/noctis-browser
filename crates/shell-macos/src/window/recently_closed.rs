@@ -80,9 +80,17 @@ pub(crate) fn forget(space: Option<&SpaceId>) {
             {
                 window.current = None;
             }
-            window.split = window.split.and_then(|(left, right)| {
-                Some((kept_index(&kept, left)?, kept_index(&kept, right)?))
-            });
+            window.splits = window
+                .splits
+                .iter()
+                .filter_map(|pair| {
+                    Some(noctis_core::split_pairs::Pair {
+                        left: kept_index(&kept, pair.left)?,
+                        right: kept_index(&kept, pair.right)?,
+                        ratio: pair.ratio,
+                    })
+                })
+                .collect();
             window
                 .terminals
                 .retain(|saved| space.is_some_and(|s| *s != saved.space));

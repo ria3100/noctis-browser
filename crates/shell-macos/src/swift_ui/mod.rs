@@ -3,7 +3,7 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 //! Screens built in SwiftUI (`swift/UI`, module `NoctisUI`), shown inside the windows Rust owns.
-//! Shown only with `NOCTIS_SWIFT_UI=1`.
+//! They are always used.
 //!
 //! Rules at the boundary (docs/migration/ARCHITECTURE.md):
 //!
@@ -28,7 +28,6 @@ use std::collections::{HashMap, VecDeque};
 use std::ffi::{CStr, CString, c_char, c_void};
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::rc::Rc;
-use std::sync::LazyLock;
 
 use block2::RcBlock;
 use objc2::rc::Retained;
@@ -41,12 +40,9 @@ use contract::Command;
 
 use crate::window::WindowController;
 
-const ENABLE_ENV: &str = "NOCTIS_SWIFT_UI";
-
-pub(crate) fn enabled() -> bool {
-    static ENABLED: LazyLock<bool> =
-        LazyLock::new(|| std::env::var_os(ENABLE_ENV).is_some_and(|v| v == "1"));
-    *ENABLED
+/// Whether the Swift screens replace the AppKit ones.
+pub(crate) const fn enabled() -> bool {
+    true
 }
 
 /// Identifies one Swift view, so its actions reach its handler and its requests can be denied

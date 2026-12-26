@@ -407,6 +407,14 @@ impl WindowController {
         self.present_terminal(&view, PanelChange::User);
     }
 
+    /// Shows `space` and its `index`-th terminal.
+    pub(super) fn show_terminal_of(&self, space: &SpaceId, index: usize) {
+        if self.current_space().as_ref() != Some(space) {
+            self.switch_space(space);
+        }
+        self.select_terminal(index);
+    }
+
     /// Shows the current space's `index`-th terminal.
     pub(crate) fn select_terminal(&self, index: usize) {
         let Some(space) = self.terminal_space() else {

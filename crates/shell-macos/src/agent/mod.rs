@@ -465,10 +465,6 @@ pub(crate) fn awaits_approval(space: &SpaceId) -> bool {
     })
 }
 
-pub(crate) fn has_pending_approval(id: SessionId) -> bool {
-    with_session(id, |s| !s.approvals.is_empty()).unwrap_or(false)
-}
-
 /// Sends a user message, launching the agent if stopped (resuming any conversation).
 /// `tabs` are attached tabs; only those in the session's space are passed on, by ID, title and URL.
 pub(crate) fn send_prompt(id: SessionId, text: &str, tabs: &[TabKey]) {
