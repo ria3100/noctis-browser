@@ -97,10 +97,11 @@ A child window that never becomes key, so the focus stays in the field. ↑↓ s
 - **Narrow windows** (`window/panel_fit.rs`): what the user has open and what there is room for are separate. The ivars
   `sidebar_hidden`, `sidebar_compact`, `chat_visible` and the widths are the user's, and saved; ask `sidebar_shows_compact()`,
   `chat_visible()` and `panel_fit()` for what shows. Never lay out or draw from `sidebar_compact`. Where the sidebar at its own
-  width leaves the page less than 520pt it shows compact, with or without the agent column; it is never hidden by itself. Then the
-  agent column narrows to 280pt to leave the page 240pt (in the smallest window the page gets 152pt).
+  width would leave a page without the agent column less than 608pt (240 and the standard column) it shows compact; it is never
+  hidden by itself. The column is opened per tab, so nothing about it may decide the sidebar's form. It narrows to 280pt to
+  leave the page 240pt (in the smallest window the page gets 152pt).
   After the user expands the sidebar there, the agent column narrows, then folds, and last the sidebar narrows; that ends once
-  the page has 532pt. What the window's width changed returns with 12pt to spare, in 0.25 s; a tab switch changes it at once.
+  the page would have 620pt, or when they open the column where both do not fit. What the window's width changed returns with 12pt to spare, in 0.25 s; a tab switch changes it at once.
   The form does not change under a press, a drag or an edited name, and a column with a pending confirmation does not fold:
   expanding the sidebar without room beside it only beeps.
 - Swift draws the whole list in a scroll view Rust owns. Rust sends the rows in order and favicons once each, and later only

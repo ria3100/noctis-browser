@@ -2546,7 +2546,7 @@ impl WindowController {
                 .setBool_forKey(!shown, &NSString::from_str(DEFAULTS_SIDEBAR_HIDDEN));
             save_all_sessions();
         }
-        self.note_panel_choice();
+        self.note_sidebar_choice();
     }
 
     /// Reads sidebar visibility and terminal height preferences.

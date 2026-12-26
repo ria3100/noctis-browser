@@ -5,8 +5,9 @@
 //! How the sidebar and the agent column share a window with its page.
 //!
 //! A window too narrow for the page beside the sidebar at its own width shows the sidebar compact,
-//! and then the agent column narrower. This changes only what is on screen: what the user has open,
-//! its widths and a compact sidebar they chose, which are saved, stay as they are.
+//! and the agent column narrower if the page still lacks room. The column, which each tab opens for
+//! itself, never decides the sidebar's form. This changes only what is on screen: what the user has
+//! open, its widths and a compact sidebar they chose, which are saved, stay as they are.
 
 use std::cell::Cell;
 
@@ -18,12 +19,13 @@ use super::WindowController;
 use super::layout::PAGE_MARGIN;
 use super::settings_window::chat_width_beside_settings;
 use super::sidebar::{SIDEBAR_COMPACT_WIDTH, SIDEBAR_MIN_WIDTH};
-use crate::chat::CHAT_MIN_WIDTH;
+use crate::chat::{CHAT_DEFAULT_WIDTH, CHAT_MIN_WIDTH};
 
-/// The page narrower than this makes the sidebar compact.
-const ROOMY_PAGE_WIDTH: f64 = 520.0;
 /// The agent column and a sidebar the user expanded leave the page this much.
 const MIN_PAGE_WIDTH: f64 = 240.0;
+/// A page that would be narrower than this without the agent column makes the sidebar compact: it
+/// has room for the standard column.
+const ROOMY_PAGE_WIDTH: f64 = MIN_PAGE_WIDTH + CHAT_DEFAULT_WIDTH + PAGE_MARGIN;
 /// Page width beyond the limit before the sidebar expands or the agent column returns, so that it
 /// does not flicker at the edge.
 const RETURN_ROOM: f64 = 12.0;
@@ -47,6 +49,15 @@ struct Wish {
 struct Held {
     /// Whether the sidebar that stays as it is, is compact.
     sidebar: Option<bool>,
+    chat: bool,
+}
+
+/// What the window's width took away, which needs `RETURN_ROOM` to return.
+#[derive(Clone, Copy, PartialEq, Debug, Default)]
+struct Taken {
+    /// The sidebar's own width.
+    sidebar: bool,
+    /// The agent column.
     chat: bool,
 }
 
@@ -76,8 +87,6 @@ struct Last {
 /// The user expanded the sidebar where there is not enough room for it.
 #[derive(Clone, Copy)]
 struct Expanded {
-    /// The agent column was open.
-    beside_chat: bool,
     /// The user had chosen the compact sidebar.
     was_compact: bool,
 }
@@ -90,8 +99,10 @@ pub(super) struct PanelFit {
     sidebar_pressed: Cell<bool>,
     /// The edge of a panel is being dragged.
     resizing: Cell<bool>,
-    /// The user changed a panel since the last layout, so it shows that way at once.
-    asked: Cell<bool>,
+    /// The user changed the sidebar since the last layout, so it shows that way at once.
+    sidebar_asked: Cell<bool>,
+    /// As `sidebar_asked`, for opening the agent column.
+    chat_asked: Cell<bool>,
     /// The last layout.
     last: Cell<Option<Last>>,
 }
@@ -109,7 +120,7 @@ fn give_way(panel: f64, page: f64, min: f64) -> f64 {
     (panel + (page - MIN_PAGE_WIDTH).min(0.0)).max(min.min(panel))
 }
 
-fn fit(width: f64, wish: Wish, held: Held) -> Fit {
+fn fit(width: f64, wish: Wish, held: Held, taken: Taken) -> Fit {
     let page = |sidebar, chat| page_width(width, sidebar, chat);
     let narrowed_chat = |sidebar| {
         wish.chat
@@ -123,7 +134,7 @@ fn fit(width: f64, wish: Wish, held: Held) -> Fit {
         return Fit {
             sidebar_hidden: true,
             chat: narrowed_chat(None),
-            ..fit(width, shown, held)
+            ..fit(width, shown, held, taken)
         };
     }
     let beside = |sidebar| Fit {
@@ -133,7 +144,7 @@ fn fit(width: f64, wish: Wish, held: Held) -> Fit {
     };
     let own = beside(wish.sidebar);
     let compact = beside(SIDEBAR_COMPACT_WIDTH);
-    let own_page = page(Some(own.sidebar), own.chat);
+    let limit = |least: f64, taken| least + if taken { RETURN_ROOM } else { 0.0 };
     let narrowed_sidebar = |chat| {
         give_way(
             wish.sidebar,
@@ -145,7 +156,8 @@ fn fit(width: f64, wish: Wish, held: Held) -> Fit {
         return own;
     }
     if wish.expanded {
-        if own_page >= MIN_PAGE_WIDTH {
+        let least_chat = wish.chat.map(|chat| chat.min(CHAT_MIN_WIDTH));
+        if page(Some(wish.sidebar), least_chat) >= limit(MIN_PAGE_WIDTH, taken.chat) {
             return own;
         }
         if !held.chat {
@@ -161,25 +173,8 @@ fn fit(width: f64, wish: Wish, held: Held) -> Fit {
             sidebar: narrowed_sidebar(own.chat),
             ..own
         },
-        None if page(Some(wish.sidebar), wish.chat) >= ROOMY_PAGE_WIDTH => own,
+        None if page(Some(wish.sidebar), None) >= limit(ROOMY_PAGE_WIDTH, taken.sidebar) => own,
         _ => compact,
-    }
-}
-
-/// Whether `now` shows something at full size that `before` does not.
-fn returns(before: Fit, now: Fit) -> bool {
-    (before.compact() && !now.compact()) || (before.chat.is_none() && now.chat.is_some())
-}
-
-/// `fit`, except that what the window's width alone took away (`before`) needs some more to return.
-fn settled(before: Option<Fit>, width: f64, wish: Wish, held: Held) -> Fit {
-    let now = fit(width, wish, held);
-    match before {
-        Some(before) if returns(before, now) => {
-            let strict = fit(width - RETURN_ROOM, wish, held);
-            if returns(before, strict) { now } else { strict }
-        }
-        _ => now,
     }
 }
 
@@ -239,7 +234,7 @@ impl WindowController {
         };
         let state = &self.ivars().panel_fit;
         let in_use = !shown.sidebar_hidden
-            && !state.asked.get()
+            && !state.sidebar_asked.get()
             && (state.resizing.get() || self.sidebar_in_use());
         Held {
             sidebar: in_use.then(|| shown.compact()),
@@ -265,10 +260,14 @@ impl WindowController {
         if state.resizing.get() && folded {
             wish.chat = None;
         }
-        let before = last
-            .filter(|last| last.wish == wish && !state.asked.get())
-            .map(|last| last.fit);
-        let fit = settled(before, width, wish, self.held(shown));
+        let taken = last.map_or_else(Taken::default, |last| Taken {
+            sidebar: last.fit.compact() && !state.sidebar_asked.get(),
+            chat: folded
+                && last.wish.chat == wish.chat
+                && last.wish.expanded == wish.expanded
+                && !state.chat_asked.get(),
+        });
+        let fit = fit(width, wish, self.held(shown), taken);
         if !self.settings_visible() {
             return fit;
         }
@@ -313,27 +312,40 @@ impl WindowController {
         held.chat
             && self
                 .window_width()
-                .is_some_and(|width| fit(width, wish, held).compact())
+                .is_some_and(|width| fit(width, wish, held, Taken::default()).compact())
     }
 
-    /// The page's width beside the expanded sidebar, and the agent column if `chat`.
-    fn page_beside_expanded(&self, chat: bool) -> f64 {
-        let ivars = self.ivars();
+    /// The page's width beside the expanded sidebar, without the agent column.
+    fn page_beside_expanded(&self) -> f64 {
         page_width(
             self.window_width().unwrap_or(f64::INFINITY),
-            Some(ivars.sidebar_width.get()),
-            chat.then(|| ivars.chat_width.get()),
+            Some(self.ivars().sidebar_width.get()),
+            None,
         )
     }
 
     /// Whether the expanded sidebar leaves the page too little room.
     fn sidebar_crowds_page(&self) -> bool {
-        self.page_beside_expanded(self.ivars().chat_visible.get()) < ROOMY_PAGE_WIDTH
+        self.page_beside_expanded() < ROOMY_PAGE_WIDTH
     }
 
-    /// The user changed a panel: it shows that way at once.
-    pub(super) fn note_panel_choice(&self) {
-        self.ivars().panel_fit.asked.set(true);
+    /// The user changed the sidebar: it shows that way at once.
+    pub(super) fn note_sidebar_choice(&self) {
+        self.ivars().panel_fit.sidebar_asked.set(true);
+    }
+
+    /// The user opens the agent column: a sidebar they expanded gives way if both do not fit.
+    pub(super) fn make_room_for_chat(&self) {
+        let ivars = self.ivars();
+        let page = page_width(
+            self.window_width().unwrap_or(f64::INFINITY),
+            Some(ivars.sidebar_width.get()),
+            Some(ivars.chat_width.get().min(CHAT_MIN_WIDTH)),
+        );
+        if page < MIN_PAGE_WIDTH {
+            self.end_expanded_sidebar();
+        }
+        ivars.panel_fit.chat_asked.set(true);
     }
 
     /// The user expands the sidebar; in a narrow window only until it has room.
@@ -342,12 +354,9 @@ impl WindowController {
         let was_compact = ivars.sidebar_compact.replace(false);
         let expanded = &ivars.panel_fit.expanded;
         if expanded.get().is_none() && self.sidebar_crowds_page() {
-            expanded.set(Some(Expanded {
-                beside_chat: ivars.chat_visible.get(),
-                was_compact,
-            }));
+            expanded.set(Some(Expanded { was_compact }));
         }
-        self.note_panel_choice();
+        self.note_sidebar_choice();
     }
 
     /// The user makes the sidebar compact; in a narrow window that only undoes `expand_sidebar`.
@@ -356,7 +365,7 @@ impl WindowController {
         if !self.sidebar_crowds_page() {
             self.ivars().sidebar_compact.set(true);
         }
-        self.note_panel_choice();
+        self.note_sidebar_choice();
     }
 
     /// Leaves the sidebar to the window's width again.
@@ -394,12 +403,8 @@ impl WindowController {
 
     /// The expanded sidebar has room, so the next lack of it is decided anew.
     fn forget_expanded_sidebar(&self) {
-        let ivars = self.ivars();
-        if let Some(expanded) = ivars.panel_fit.expanded.get() {
-            let chat = expanded.beside_chat || ivars.chat_visible.get();
-            if self.page_beside_expanded(chat) >= ROOMY_PAGE_WIDTH + RETURN_ROOM {
-                ivars.panel_fit.expanded.set(None);
-            }
+        if self.page_beside_expanded() >= ROOMY_PAGE_WIDTH + RETURN_ROOM {
+            self.ivars().panel_fit.expanded.set(None);
         }
     }
 
@@ -417,7 +422,7 @@ impl WindowController {
         let wish = self.wish();
         let held = self.held(last.map(|last| last.fit));
         state.last.set(Some(Last { wish, held, fit }));
-        let asked = state.asked.replace(false);
+        let asked = state.sidebar_asked.replace(false) | state.chat_asked.replace(false);
         let Some(last) = last else {
             return Some(fit);
         };
@@ -545,7 +550,7 @@ impl WindowController {
 #[cfg(test)]
 mod tests {
     use super::{
-        Fit, Held, MIN_PAGE_WIDTH, RETURN_ROOM, ROOMY_PAGE_WIDTH, Wish, fit, page_width, settled,
+        Fit, Held, MIN_PAGE_WIDTH, RETURN_ROOM, ROOMY_PAGE_WIDTH, Taken, Wish, fit, page_width,
     };
     use crate::chat::CHAT_MIN_WIDTH;
     use crate::window::sidebar::{SIDEBAR_COMPACT_WIDTH, SIDEBAR_MIN_WIDTH};
@@ -578,8 +583,21 @@ mod tests {
         }
     }
 
+    fn hold(width: f64, wish: Wish, held: Held) -> Fit {
+        fit(width, wish, held, Taken::default())
+    }
+
     fn free(width: f64, wish: Wish) -> Fit {
-        fit(width, wish, Held::default())
+        hold(width, wish, Held::default())
+    }
+
+    /// As laid out after `before`.
+    fn after(before: Fit, width: f64, wish: Wish) -> Fit {
+        let taken = Taken {
+            sidebar: before.compact(),
+            chat: before.chat.is_none(),
+        };
+        fit(width, wish, Held::default(), taken)
     }
 
     fn shown(sidebar: f64, chat: Option<f64>) -> Fit {
@@ -591,20 +609,26 @@ mod tests {
     }
 
     #[test]
-    fn a_narrow_window_makes_the_sidebar_compact() {
-        let alone = wish(240.0, None);
-        assert_eq!(free(768.0, alone), shown(240.0, None));
-        assert_eq!(free(767.0, alone), shown(COMPACT, None));
-        assert_eq!(free(500.0, alone), shown(COMPACT, None));
-        assert_eq!(free(1008.0, wish(480.0, None)), shown(480.0, None));
-        assert_eq!(free(1007.0, wish(480.0, None)), shown(COMPACT, None));
+    fn a_narrow_window_makes_the_sidebar_compact_with_or_without_the_agent_column() {
+        for chat in [None, Some(280.0), Some(360.0), Some(640.0)] {
+            let at = |width, sidebar| free(width, wish(sidebar, chat)).sidebar;
+            assert_eq!(at(856.0, 240.0), 240.0);
+            assert_eq!(at(855.0, 240.0), COMPACT);
+            assert_eq!(at(500.0, 240.0), COMPACT);
+            assert_eq!(at(1096.0, 480.0), 480.0);
+            assert_eq!(at(1095.0, 480.0), COMPACT);
+        }
     }
 
     #[test]
-    fn the_sidebar_turns_compact_before_the_agent_column_narrows() {
+    fn the_agent_column_narrows_to_leave_a_page() {
         let both = wish(240.0, Some(360.0));
-        assert_eq!(free(1136.0, both), shown(240.0, Some(360.0)));
-        assert_eq!(free(1135.0, both), shown(COMPACT, Some(360.0)));
+        assert_eq!(free(856.0, both), shown(240.0, Some(360.0)));
+        assert_eq!(
+            free(856.0, wish(240.0, Some(640.0))),
+            shown(240.0, Some(360.0))
+        );
+        assert_eq!(free(855.0, both), shown(COMPACT, Some(360.0)));
         assert_eq!(free(668.0, both), shown(COMPACT, Some(360.0)));
         assert_eq!(free(600.0, both), shown(COMPACT, Some(292.0)));
         assert_eq!(free(500.0, both), shown(COMPACT, Some(CHAT_MIN_WIDTH)));
@@ -656,11 +680,11 @@ mod tests {
     fn a_confirmation_keeps_the_agent_column() {
         let wish = expanded(240.0, Some(360.0));
         assert_eq!(
-            fit(776.0, wish, HOLD_CHAT),
+            hold(776.0, wish, HOLD_CHAT),
             shown(240.0, Some(CHAT_MIN_WIDTH))
         );
         for width in [500.0, 600.0, 775.0] {
-            let fit = fit(width, wish, HOLD_CHAT);
+            let fit = hold(width, wish, HOLD_CHAT);
             assert_eq!(fit.sidebar, COMPACT);
             assert!(fit.chat.is_some());
         }
@@ -670,47 +694,48 @@ mod tests {
     fn a_sidebar_in_use_stays_as_it_is() {
         let both = wish(240.0, Some(360.0));
         assert_eq!(
-            fit(800.0, both, hold_sidebar(false)),
+            hold(800.0, both, hold_sidebar(false)),
             shown(240.0, Some(304.0))
         );
         assert_eq!(
-            fit(600.0, both, hold_sidebar(false)),
+            hold(600.0, both, hold_sidebar(false)),
             shown(SIDEBAR_MIN_WIDTH, Some(CHAT_MIN_WIDTH))
         );
         assert_eq!(
-            fit(1400.0, both, hold_sidebar(true)),
+            hold(1400.0, both, hold_sidebar(true)),
             shown(COMPACT, Some(360.0))
         );
         let folded = expanded(240.0, Some(360.0));
-        assert_eq!(fit(600.0, folded, hold_sidebar(false)), free(600.0, folded));
+        assert_eq!(
+            hold(600.0, folded, hold_sidebar(false)),
+            free(600.0, folded)
+        );
     }
 
     #[test]
     fn the_sidebar_needs_more_room_to_expand_again() {
         for chat in [None, Some(360.0)] {
             let wish = wish(300.0, chat);
-            let edge = 300.0 + ROOMY_PAGE_WIDTH + 8.0 + chat.map_or(0.0, |chat| chat + 8.0);
-            let at = |before, width| settled(before, width, wish, Held::default());
-            let compact = at(None, edge - 1.0);
-            assert_eq!(compact, shown(COMPACT, chat));
-            assert_eq!(at(Some(compact), edge + RETURN_ROOM - 1.0), compact);
-            let back = at(Some(compact), edge + RETURN_ROOM);
-            assert_eq!(back, shown(300.0, chat));
-            assert_eq!(at(Some(back), edge), back);
-            assert_eq!(at(Some(back), edge - 1.0), compact);
-            assert_eq!(at(None, edge), back);
+            let edge = 300.0 + ROOMY_PAGE_WIDTH + 8.0;
+            let compact = free(edge - 1.0, wish);
+            assert_eq!(compact.sidebar, COMPACT);
+            assert_eq!(after(compact, edge + RETURN_ROOM - 1.0, wish), compact);
+            let back = after(compact, edge + RETURN_ROOM, wish);
+            assert_eq!(back.sidebar, 300.0);
+            assert_eq!(after(back, edge, wish).sidebar, 300.0);
+            assert_eq!(after(back, edge - 1.0, wish), compact);
         }
     }
 
     #[test]
     fn a_folded_agent_column_needs_more_room_to_return() {
         let wish = expanded(240.0, Some(360.0));
-        let at = |before, width| settled(Some(before), width, wish, Held::default());
         let folded = free(775.0, wish);
         assert_eq!(folded.chat, None);
-        assert_eq!(at(folded, 787.0), folded);
-        assert_eq!(at(folded, 788.0).chat, Some(292.0));
-        assert_eq!(at(free(788.0, wish), 776.0).chat, Some(CHAT_MIN_WIDTH));
+        assert_eq!(after(folded, 787.0, wish), folded);
+        assert_eq!(after(folded, 788.0, wish).chat, Some(292.0));
+        let shown = free(788.0, wish);
+        assert_eq!(after(shown, 776.0, wish).chat, Some(CHAT_MIN_WIDTH));
     }
 
     #[test]
@@ -720,16 +745,16 @@ mod tests {
             wish(480.0, Some(640.0)),
             expanded(480.0, Some(640.0)),
         ] {
-            let mut last = None;
+            let mut last = free(500.0, wish);
             for width in (500..=1800).chain((500..=1800).rev()).chain([1800]) {
                 let width = f64::from(width);
-                let fit = settled(last, width, wish, Held::default());
+                let fit = after(last, width, wish);
                 let page = page_width(width, Some(fit.sidebar), fit.chat);
                 let narrow = fit == shown(COMPACT, Some(CHAT_MIN_WIDTH));
                 assert!(page >= MIN_PAGE_WIDTH || narrow, "{width}: {fit:?}");
-                last = Some(fit);
+                last = fit;
             }
-            assert_eq!(last, Some(shown(480.0, wish.chat)));
+            assert_eq!(last, shown(480.0, wish.chat));
         }
     }
 }

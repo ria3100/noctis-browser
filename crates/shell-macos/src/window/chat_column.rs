@@ -167,8 +167,7 @@ impl WindowController {
         let was_visible = self.chat_visible();
         ivars.chat_visible.set(true);
         if change == PanelChange::User {
-            self.end_expanded_sidebar();
-            self.note_panel_choice();
+            self.make_room_for_chat();
         }
         self.refresh_chat_button();
         // Persist the open state for the next launch.
