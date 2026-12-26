@@ -1227,12 +1227,23 @@ private struct BlinkingDot: View {
             .fill(color)
             .frame(width: SidebarLayout.dotSize, height: SidebarLayout.dotSize)
             .opacity(dim ? SidebarLayout.blinkMinOpacity : 1)
-            .onAppear {
-                guard !reduceMotion else { return }
-                withAnimation(.easeInOut(duration: SidebarLayout.blinkDuration).repeatForever(autoreverses: true)) {
-                    dim = true
-                }
+            .onChange(of: reduceMotion, initial: true) { _, still in
+                blink(&dim, !still)
             }
+    }
+}
+
+/// Starts or stops a busy dot's blink. Stopping sets `dim` with an animation of its own, which
+/// replaces the repeating one; without an animation it would keep running.
+func blink(_ dim: inout Bool, _ on: Bool) {
+    if on {
+        withAnimation(.easeInOut(duration: SidebarLayout.blinkDuration).repeatForever(autoreverses: true)) {
+            dim = true
+        }
+    } else {
+        withAnimation(.linear(duration: 0)) {
+            dim = false
+        }
     }
 }
 
