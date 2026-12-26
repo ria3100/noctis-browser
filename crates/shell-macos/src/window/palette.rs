@@ -326,6 +326,7 @@ impl Palette {
             .mainMenu()
             .map_or_else(Vec::new, |menu| menu_commands(&menu, "", self.is_private()));
         ivars.commands.replace(commands);
+        crate::ui::match_appearance(panel, window);
         let Some(field) = ivars.field.get() else {
             return self.show_swift(window, panel);
         };

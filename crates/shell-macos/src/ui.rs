@@ -504,6 +504,12 @@ pub(crate) fn is_same_object<A: Message, B: Message>(a: &A, b: &B) -> bool {
     std::ptr::addr_eq(std::ptr::from_ref(a), std::ptr::from_ref(b))
 }
 
+/// Gives `panel`, shown over `window`, the appearance set on that window: child windows do not
+/// inherit it. A window that sets none leaves the panel to follow the app.
+pub(crate) fn match_appearance(panel: &objc2_app_kit::NSPanel, window: &objc2_app_kit::NSWindow) {
+    panel.setAppearance(window.appearance().as_deref());
+}
+
 /// Auxiliary window (history, the tour, ...) that is kept when closed so it can be reopened.
 pub(crate) fn make_panel_window(
     mtm: MainThreadMarker,

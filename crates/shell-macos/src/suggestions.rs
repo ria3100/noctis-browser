@@ -336,6 +336,7 @@ impl SuggestionsPopup {
             self.hide();
             return;
         }
+        crate::ui::match_appearance(&self.panel, window);
         let mtm = MainThreadMarker::from(&*self.panel);
         typed.clone_into(&mut self.typed.borrow_mut());
         self.selected.set(None);
