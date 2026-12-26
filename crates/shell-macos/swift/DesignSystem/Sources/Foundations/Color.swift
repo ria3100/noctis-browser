@@ -23,7 +23,7 @@ public enum ColorRole {
     /// Marks that can go unread (a field's clear button). Instructions use `secondaryText`,
     /// placeholders `placeholder(increasedContrast:)`.
     public static let tertiaryText = Color(nsColor: .tertiaryLabelColor)
-    /// The window's own surfaces: sidebar, toolbar.
+    /// The color under glass, and windows without it.
     public static let window = Color(nsColor: .windowBackgroundColor)
     /// Content surfaces: forms, documents.
     public static let page = Color(nsColor: .textBackgroundColor)

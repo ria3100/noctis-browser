@@ -7,7 +7,7 @@ import SwiftUI
 /// Opaque or faint surfaces that are part of the window, as opposed to glass that floats over
 /// content.
 public enum SurfaceRole: Sendable {
-    /// The window's own frame: sidebar, toolbar.
+    /// The frame of a window without glass.
     case window
     /// Content: forms, documents.
     case page

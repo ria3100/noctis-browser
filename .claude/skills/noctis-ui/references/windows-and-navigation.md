@@ -35,7 +35,7 @@ The conversation (`chat/chat.html`), the reader (`reader/`) and the downloads pa
 ## 1. The browser window
 
 **Principle**: give as much of the window as possible to the web page. The title bar and toolbar are one row, the page is
-a rounded panel slightly smaller than the window, and one translucent material surrounds it.
+a rounded panel slightly smaller than the window, and the window's glass surrounds it.
 
 - `make_browser_window` in `window/mod.rs`: full-size content view, hidden title, transparent title bar, `UnifiedCompact` toolbar, 1200 × 800 at first.
 - The page panel sits below the toolbar with `layout::PAGE_MARGIN` (8pt) to the window's edges, the agent column and the

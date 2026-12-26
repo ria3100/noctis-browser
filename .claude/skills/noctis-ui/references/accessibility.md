@@ -28,7 +28,7 @@
 
 | Setting | SwiftUI | Rust (`NSWorkspace`) | What to do |
 |---|---|---|---|
-| Reduce transparency | `accessibilityReduceTransparency` | `accessibilityDisplayShouldReduceTransparency` | glass and materials turn opaque by themselves; own translucent fills must too |
+| Reduce transparency | `accessibilityReduceTransparency` | `accessibilityDisplayShouldReduceTransparency` | floating glass and materials turn opaque by themselves; `ui::window_glass` does it for the window's glass and panels; own translucent fills must too |
 | Reduce motion | `accessibilityReduceMotion` | `accessibilityDisplayShouldReduceMotion` | drop movement and scaling, or fade instead; the `Motion` roles and `ui::animation_duration` do this |
 | Increase contrast | `colorSchemeContrast` | `accessibilityDisplayShouldIncreaseContrast` | stronger separators and light fills; `Fill` and `ui::tokens::fill` do this |
 | Differentiate without color | `accessibilityDifferentiateWithoutColor` | `accessibilityDisplayShouldDifferentiateWithoutColor` | never convey state with color alone, whatever the setting |

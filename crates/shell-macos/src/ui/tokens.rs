@@ -63,7 +63,7 @@ pub(crate) mod color {
         NSColor::secondaryLabelColor()
     }
 
-    /// The window behind the sidebar and toolbar.
+    /// The color under the window's glass and of the panels on it.
     pub(crate) fn window() -> Retained<NSColor> {
         NSColor::windowBackgroundColor()
     }

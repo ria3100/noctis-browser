@@ -35,7 +35,7 @@ Structure proposals and implementations as: **what to show and how → which par
 ## Principles
 
 1. **Content comes first.** Keep controls (toolbar, sidebar, find bar) understated so they don't get in the way of the web page.
-   Glass only for controls floating over content.
+   Glass only behind the window's frame (one piece) and for controls floating over content.
 2. **Reach for standard controls first**, then for a part of the design system, and only then draw something new.
 3. **Put every action in the menu bar.** Don't create actions that exist only in the toolbar, a context menu, or a button.
    Exception: ⌘1–⌘9 tab switching uses hidden menu items whose shortcuts still work (at the owner's request).
