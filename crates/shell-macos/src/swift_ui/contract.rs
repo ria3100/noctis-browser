@@ -799,6 +799,11 @@ contract! {
         cut_off: bool,
         /// The wait before the buttons take a click has passed.
         armed: bool,
+        /// The bar is too narrow for one row: the text goes above the buttons.
+        stacked: bool,
+        /// The buttons of a stacked bar do not fit side by side either.
+        column: bool,
+        max_lines: u32,
     }
 
     /// The buttons of the link preview's header.

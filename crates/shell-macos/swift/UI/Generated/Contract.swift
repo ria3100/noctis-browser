@@ -920,13 +920,19 @@ nonisolated public struct ApprovalBarSnapshot: Codable, Hashable, Sendable {
     public var perSite: Bool
     public var cutOff: Bool
     public var armed: Bool
+    public var stacked: Bool
+    public var column: Bool
+    public var maxLines: UInt32
 
-    public init(shown: UInt64, text: String, perSite: Bool, cutOff: Bool, armed: Bool) {
+    public init(shown: UInt64, text: String, perSite: Bool, cutOff: Bool, armed: Bool, stacked: Bool, column: Bool, maxLines: UInt32) {
         self.shown = shown
         self.text = text
         self.perSite = perSite
         self.cutOff = cutOff
         self.armed = armed
+        self.stacked = stacked
+        self.column = column
+        self.maxLines = maxLines
     }
 }
 
