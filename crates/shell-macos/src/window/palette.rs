@@ -728,7 +728,17 @@ impl Palette {
             }
             Action::Menu(item) => {
                 if let Some(command) = super::command::command_of(&item) {
-                    if let Some(owner) = &owner {
+                    // A closed tab is kept by the window it was closed in, which reopens it, as
+                    // from the History menu.
+                    let keeper = matches!(command, super::command::Command::ReopenClosedTab { .. })
+                        .then(|| item.target()?.downcast::<WindowController>().ok())
+                        .flatten();
+                    if let Some(keeper) = keeper {
+                        if let Some(window) = keeper.ivars().window.get() {
+                            window.makeKeyAndOrderFront(None);
+                        }
+                        keeper.perform(command);
+                    } else if let Some(owner) = &owner {
                         owner.perform(command);
                     }
                     return;
