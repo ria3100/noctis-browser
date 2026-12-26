@@ -4,7 +4,7 @@
 
 //! "Add to noctis" in the address bar on Chrome Web Store extension pages.
 
-use objc2::{DefinedClass, MainThreadOnly, Message};
+use objc2::{MainThreadOnly, Message};
 
 use super::WindowController;
 use crate::cocoa::WebViewExt;
@@ -24,18 +24,11 @@ impl WindowController {
 
     pub(crate) fn refresh_store_button(&self) {
         let shown = self.store_button_shown();
-        self.draw_store_button(shown);
         self.note_toolbar_drawn(|s| s.store = shown);
     }
 
     pub(super) fn store_button_shown(&self) -> bool {
         self.active_store_id().is_some()
-    }
-
-    pub(super) fn draw_store_button(&self, shown: bool) {
-        if let Some(button) = self.ivars().store_button.get() {
-            button.setHidden(!shown);
-        }
     }
 
     /// Downloads the extension of the store page shown and asks whether to install it.

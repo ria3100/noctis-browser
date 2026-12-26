@@ -15,22 +15,19 @@
 use std::cell::{Cell, RefCell};
 
 use objc2::rc::Retained;
-use objc2::{DefinedClass, MainThreadMarker, MainThreadOnly, Message, define_class, msg_send, sel};
+use objc2::{DefinedClass, MainThreadMarker, MainThreadOnly, Message, define_class, msg_send};
 use objc2_app_kit::{
-    NSBox, NSEvent, NSFont, NSLayoutConstraint, NSLineBreakMode, NSResponder, NSStackView,
-    NSTextField, NSView,
+    NSBox, NSEvent, NSFont, NSLayoutConstraint, NSLineBreakMode, NSResponder, NSTextField, NSView,
 };
-use objc2_foundation::{NSArray, NSObject, NSPoint, NSString};
+use objc2_foundation::{NSObject, NSPoint, NSString};
 
 use super::address_bar::{
     ADDRESS_BAR_HEIGHT, ADDRESS_BAR_MAX_WIDTH, ADDRESS_BAR_MIN_WIDTH, ADDRESS_BAR_PADDING,
 };
 use super::registry::controller_for_view;
-use super::toolbar::toolbar_symbol;
-use super::toolbar_button::{TOOLBAR_BUTTON_SIZE, toolbar_button};
+use super::toolbar_button::TOOLBAR_BUTTON_SIZE;
 use super::{TabId, WindowController};
 use crate::cocoa::WebViewExt;
-use crate::ui::icon_button::IconButton;
 use crate::ui::tokens::{color, spacing, text};
 use crate::ui::{OverflowView, is_same_object};
 
@@ -106,17 +103,9 @@ pub(crate) struct AddressHolder {
 }
 
 struct PaneButtons {
+    /// Empty if the row could not be made.
     stack: Retained<NSView>,
-    kind: PaneKind,
-}
-
-enum PaneKind {
-    AppKit {
-        back: Retained<IconButton>,
-        forward: Retained<IconButton>,
-        reload: Retained<IconButton>,
-    },
-    Swift(super::toolbar_swift::PaneRow),
+    row: Option<super::toolbar_swift::PaneRow>,
 }
 
 /// Button tags are `side (0 or 1) × 3 + action`.
@@ -129,11 +118,6 @@ enum PaneAction {
 
 impl PaneAction {
     const ALL: [Self; 3] = [Self::Back, Self::Forward, Self::ReloadOrStop];
-
-    fn tag(self, side: usize) -> isize {
-        let index = Self::ALL.iter().position(|a| *a == self).unwrap_or(0);
-        isize::try_from(side * 3 + index).unwrap_or(0)
-    }
 
     fn from_tag(tag: isize) -> Option<(usize, Self)> {
         let tag = usize::try_from(tag).ok()?;
@@ -209,58 +193,12 @@ impl WindowController {
     }
 
     fn make_pane_buttons(&self, side: usize) -> PaneButtons {
-        if let Some((stack, row)) = self.make_swift_pane_row(side) {
-            stack.setHidden(true);
-            return PaneButtons {
-                stack,
-                kind: PaneKind::Swift(row),
-            };
-        }
-        let mtm = self.mtm();
-        let button = |action: PaneAction, id: &str, symbol: &str, label: &str| {
-            let image = toolbar_symbol(symbol, label);
-            let button = toolbar_button(
-                mtm,
-                id,
-                image.as_deref(),
-                label,
-                self,
-                sel!(splitPaneNavigation:),
-            );
-            button.setTag(action.tag(side));
-            button
-        };
-        let back = button(
-            PaneAction::Back,
-            "noctis.split.back",
-            "chevron.left",
-            &tr!("window-back"),
-        );
-        let forward = button(
-            PaneAction::Forward,
-            "noctis.split.forward",
-            "chevron.right",
-            &tr!("window-forward"),
-        );
-        let reload = button(
-            PaneAction::ReloadOrStop,
-            "noctis.split.reload",
-            "arrow.clockwise",
-            &tr!("window-reload"),
-        );
-        let views: [&NSView; 3] = [&back, &forward, &reload];
-        let stack = NSStackView::stackViewWithViews(&NSArray::from_slice(&views), mtm);
-        stack.setSpacing(PANE_BUTTON_SPACING);
+        let (stack, row) = self
+            .make_swift_pane_row(side)
+            .map_or_else(|| (NSView::new(self.mtm()), None), |(s, r)| (s, Some(r)));
         stack.setTranslatesAutoresizingMaskIntoConstraints(false);
         stack.setHidden(true);
-        PaneButtons {
-            stack: Retained::into_super(stack),
-            kind: PaneKind::AppKit {
-                back,
-                forward,
-                reload,
-            },
-        }
+        PaneButtons { stack, row }
     }
 
     fn split_side_web_view(&self, side: usize) -> Option<Retained<objc2_web_kit::WKWebView>> {
@@ -292,40 +230,14 @@ impl WindowController {
     /// Syncs per-page buttons with history and loading state; hides the toolbar's
     /// back/forward/reload during Split View.
     fn refresh_pane_buttons(&self, holder: &AddressHolder, split: bool) {
-        if self.set_swift_navigation_split(split) {
-        } else if let Some(stack) = self.ivars().navigation_stack.get() {
-            // The first item is the sidebar button, which stays.
-            for button in stack.arrangedSubviews().iter().skip(1) {
-                button.setHidden(split);
-            }
-        }
+        self.set_swift_navigation_split(split);
         if !split {
             return;
         }
         for (side, pane) in holder.panes.iter().enumerate() {
-            let Some(web_view) = self.split_side_web_view(side) else {
-                continue;
-            };
-            let PaneKind::AppKit {
-                back,
-                forward,
-                reload,
-            } = &pane.kind
-            else {
-                if let PaneKind::Swift(row) = &pane.kind {
-                    row.refresh(side, &web_view);
-                }
-                continue;
-            };
-            back.setEnabled(web_view.can_go_back());
-            forward.setEnabled(web_view.can_go_forward());
-            let (symbol, label) = if web_view.is_loading() {
-                ("xmark", tr!("window-stop-loading"))
-            } else {
-                ("arrow.clockwise", tr!("window-reload"))
-            };
-            reload.setImage(toolbar_symbol(symbol, &label).as_deref());
-            reload.setToolTip(Some(&NSString::from_str(&label)));
+            if let (Some(row), Some(web_view)) = (&pane.row, self.split_side_web_view(side)) {
+                row.refresh(side, &web_view);
+            }
         }
     }
 
@@ -397,20 +309,9 @@ impl WindowController {
             let frame = view.convertRect_toView(view.bounds(), None);
             (frame.origin.x, frame.origin.x + frame.size.width)
         };
-        let (navigation, chat): (Option<Retained<NSView>>, Option<Retained<NSView>>) = match self
+        let (navigation, chat) = self
             .swift_toolbar_edges()
-        {
-            Some((navigation, chat)) => (Some(navigation), chat),
-            None => (
-                self.ivars()
-                    .navigation_stack
-                    .get()
-                    .map(|stack| Retained::into_super(stack.clone())),
-                self.ivars().chat_button.get().map(|button| {
-                    Retained::into_super(Retained::into_super(Retained::into_super(button.clone())))
-                }),
-            ),
-        };
+            .map_or((None, None), |(navigation, chat)| (Some(navigation), chat));
         // During Split View only the sidebar button remains on the left.
         let start = navigation.map_or(0.0, |view| edges(&view).0 + TOOLBAR_BUTTON_SIZE);
         let end = chat

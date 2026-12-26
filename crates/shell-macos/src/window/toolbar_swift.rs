@@ -2,7 +2,7 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-//! The toolbar's buttons and the address bar's content drawn in Swift (`NOCTIS_SWIFT_UI=1`).
+//! The toolbar's buttons and the address bar's content drawn in Swift.
 //! Rust decides what they show and runs their actions; menus and popovers open from an anchor
 //! view placed over the clicked button.
 
@@ -27,7 +27,7 @@ use crate::swift_ui::contract::{
 use crate::swift_ui::{CommandOwner, SwiftView};
 use crate::ui::tokens::spacing;
 
-/// Matches the AppKit toolbar's buttons (`toolbar_button`).
+/// Matches `toolbar_button`, which the downloads button uses.
 const BUTTON_SIDE: f64 = 29.0;
 
 const NAVIGATION_SPACING: f64 = spacing::TIGHT;
@@ -150,17 +150,17 @@ define_class!(
 );
 
 impl WindowController {
-    fn toolbar_swift(&self) -> Option<&ToolbarSwift> {
-        crate::swift_ui::enabled().then_some(&self.ivars().toolbar_swift)
+    fn toolbar_swift(&self) -> &ToolbarSwift {
+        &self.ivars().toolbar_swift
     }
 
     /// The toolbar item for `identifier` drawn in Swift; None for items Swift does not draw, or
-    /// without `NOCTIS_SWIFT_UI=1`.
+    /// if it could not be made.
     pub(super) fn make_swift_toolbar_item(
         &self,
         identifier: &NSString,
     ) -> Option<Retained<NSToolbarItem>> {
-        let swift = self.toolbar_swift()?;
+        let swift = self.toolbar_swift();
         let id = identifier.to_string();
         let (row, label, cell) = match id.as_str() {
             ITEM_NAVIGATION => (
@@ -233,7 +233,7 @@ impl WindowController {
     }
 
     fn navigation_row(&self) -> ToolbarButtons {
-        let split = self.ivars().toolbar_swift.split.get();
+        let split = self.toolbar_swift().split.get();
         let state = |id: &str| self.toolbar_button_state(id);
         let page_button = |id: &str, symbol: &str, label: String| {
             let (enabled, icon) = state(id);
@@ -276,20 +276,15 @@ impl WindowController {
 
     /// Syncs back, forward and reload with the active page.
     pub(super) fn refresh_swift_navigation(&self) {
-        if let Some(row) = self.toolbar_swift().and_then(|s| s.navigation.get()) {
+        if let Some(row) = self.toolbar_swift().navigation.get() {
             row.update(self.navigation_row());
         }
     }
 
-    /// Hides back, forward and reload during Split View, whose panes have their own; false
-    /// without the Swift toolbar.
-    pub(super) fn set_swift_navigation_split(&self, split: bool) -> bool {
-        let Some(swift) = self.toolbar_swift() else {
-            return false;
-        };
-        swift.split.set(split);
+    /// Hides back, forward and reload during Split View, whose panes have their own.
+    pub(super) fn set_swift_navigation_split(&self, split: bool) {
+        self.toolbar_swift().split.set(split);
         self.refresh_swift_navigation();
-        true
     }
 
     /// The leading row (sidebar, back, forward, reload) and the agent button, for laying out
@@ -297,7 +292,7 @@ impl WindowController {
     pub(super) fn swift_toolbar_edges(
         &self,
     ) -> Option<(Retained<NSView>, Option<Retained<NSView>>)> {
-        let swift = self.toolbar_swift()?;
+        let swift = self.toolbar_swift();
         let navigation = swift.navigation.get()?.view.view.clone();
         let chat = swift.chat.get().map(|row| row.view.view.clone());
         Some((navigation, chat))
@@ -326,15 +321,11 @@ impl WindowController {
         }
     }
 
-    /// Shows whether the agent column is open; false without the Swift toolbar.
-    pub(super) fn refresh_swift_chat_button(&self) -> bool {
-        let Some(swift) = self.toolbar_swift() else {
-            return false;
-        };
-        if let Some(row) = swift.chat.get() {
+    /// Shows whether the agent column is open.
+    pub(crate) fn refresh_chat_button(&self) {
+        if let Some(row) = self.toolbar_swift().chat.get() {
             row.update(self.chat_row());
         }
-        true
     }
 
     fn extensions_row(&self) -> ToolbarButtons {
@@ -378,24 +369,20 @@ impl WindowController {
         }
     }
 
-    /// Rebuilds the extension buttons; false without the Swift toolbar.
-    pub(super) fn refresh_swift_extension_buttons(&self) -> bool {
-        let Some(swift) = self.toolbar_swift() else {
-            return false;
-        };
-        if let Some(row) = swift.extensions.get() {
+    /// Rebuilds the extension buttons for the current space and page.
+    pub(crate) fn refresh_extension_buttons(&self) {
+        if let Some(row) = self.toolbar_swift().extensions.get() {
             if let Some(item) = self.ivars().extensions_item.get() {
                 // Hide the whole item when empty; an empty item leaves a gap.
                 item.setHidden(self.current_extensions().is_empty());
             }
             row.update(self.extensions_row());
         }
-        true
     }
 
     /// Where the popup of extension `id` opens: under its button, or under the puzzle button.
     pub(super) fn swift_extension_anchor(&self, id: &str) -> Option<Retained<NSView>> {
-        let swift = self.toolbar_swift()?;
+        let swift = self.toolbar_swift();
         let row = swift.extensions.get()?;
         let shown = row.shown.borrow();
         let wanted = format!("{EXTENSION_PREFIX}{id}");
@@ -409,16 +396,14 @@ impl WindowController {
         Some(self.toolbar_anchor(&row.view.view, x, BUTTON_SIDE))
     }
 
-    /// Puts the Swift content in the address bar's plate around `field`; false without
-    /// `NOCTIS_SWIFT_UI=1` or if it could not be made.
+    /// Puts the Swift content in the address bar's plate around `field`; nothing if it could not
+    /// be made.
     pub(super) fn add_swift_address_content(
         &self,
         plate: &objc2_app_kit::NSBox,
         field: &NSTextField,
-    ) -> bool {
-        let Some(swift) = self.toolbar_swift() else {
-            return false;
-        };
+    ) {
+        let swift = self.toolbar_swift();
         let bar = AddressBar {
             security: None,
             buttons: Vec::new(),
@@ -435,20 +420,16 @@ impl WindowController {
                 }
             },
         ) else {
-            field.setTranslatesAutoresizingMaskIntoConstraints(false);
-            return false;
+            return;
         };
         plate.setContentView(Some(&view.view));
         let _ = swift.address.set(view);
         *swift.address_shown.borrow_mut() = Some(bar);
-        true
     }
 
     /// Shows `snapshot`'s address bar buttons in the Swift address bar, if there is one.
     pub(super) fn draw_swift_address_bar(&self, snapshot: &ToolbarSnapshot) {
-        let Some(swift) = self.toolbar_swift() else {
-            return;
-        };
+        let swift = self.toolbar_swift();
         let Some(view) = swift.address.get() else {
             return;
         };
@@ -459,10 +440,9 @@ impl WindowController {
         }
     }
 
-    /// The rows of the address bar's suggestions drawn in Swift; None without
-    /// `NOCTIS_SWIFT_UI=1`.
+    /// The rows of the address bar's suggestions drawn in Swift; None if they
+    /// could not be made.
     pub(super) fn swift_suggestions(&self) -> Option<SwiftView> {
-        self.toolbar_swift()?;
         let window = Weak::from(self);
         let empty = crate::swift_ui::contract::Suggestions {
             rows: Vec::new(),
@@ -476,16 +456,15 @@ impl WindowController {
     }
 
     /// The back, forward and reload buttons of Split View pane `side` (0 left, 1 right); None
-    /// without `NOCTIS_SWIFT_UI=1`.
+    /// if they could not be made.
     pub(super) fn make_swift_pane_row(&self, side: usize) -> Option<(Retained<NSView>, PaneRow)> {
-        self.toolbar_swift()?;
         let row = self.make_toolbar_row(pane_row(side, None))?;
         Some((row.view.view.clone(), PaneRow(row)))
     }
 
     /// An anchor view over `width` points from `x` in `host` (top-left origin).
     fn toolbar_anchor(&self, host: &NSView, x: f64, width: f64) -> Retained<NSView> {
-        let anchor = self.ivars().toolbar_swift.anchor.get_or_init(|| {
+        let anchor = self.toolbar_swift().anchor.get_or_init(|| {
             // SAFETY: Calls NSView's init.
             unsafe { msg_send![ToolbarAnchor::alloc(self.mtm()), init] }
         });
@@ -515,7 +494,7 @@ impl WindowController {
             ITEM_RELOAD => self.send_own_action(sel!(reloadOrStop:)),
             ITEM_CHAT => self.send_own_action(sel!(toggleChat:)),
             ITEM_MORE => {
-                let Some((row, menu)) = self.ivars().toolbar_swift.more.get() else {
+                let Some((row, menu)) = self.toolbar_swift().more.get() else {
                     return;
                 };
                 let anchor = self.toolbar_anchor(&row.view.view, x, width);
@@ -524,7 +503,7 @@ impl WindowController {
                 menu.popUpMenuPositioningItem_atLocation_inView(None, below, Some(&anchor));
             }
             EXTENSIONS_ID => {
-                if let Some(row) = self.ivars().toolbar_swift.extensions.get() {
+                if let Some(row) = self.toolbar_swift().extensions.get() {
                     let anchor = self.toolbar_anchor(&row.view.view, x, width);
                     self.show_extensions_menu(&anchor);
                 }
@@ -536,7 +515,7 @@ impl WindowController {
             "blocker" => self.send_own_action(sel!(toggleSiteContentBlocking:)),
             "bookmark" => self.send_own_action(sel!(toggleBookmark:)),
             "popups" => {
-                if let Some(view) = self.ivars().toolbar_swift.address.get() {
+                if let Some(view) = self.toolbar_swift().address.get() {
                     let anchor = self.toolbar_anchor(&view.view, x, width);
                     self.show_blocked_popups(&anchor);
                 }
@@ -608,7 +587,7 @@ fn more_row() -> ToolbarButtons {
     }
 }
 
-/// The address bar's lock and buttons for `snapshot`, in the order AppKit shows them.
+/// The address bar's lock and buttons for `snapshot`.
 fn address_bar(snapshot: &ToolbarSnapshot) -> AddressBar {
     let icon = |id: &str, symbol: &str, label: String, tooltip: String, tint| AddressIcon {
         id: id.to_owned(),

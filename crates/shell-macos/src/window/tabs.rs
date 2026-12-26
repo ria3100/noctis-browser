@@ -939,7 +939,7 @@ impl WindowController {
         if let Some(tab) = self.active_tab() {
             self.check_page_language(tab);
         }
-        self.refresh_extension_site_mark();
+        self.refresh_extension_buttons();
         self.refresh_approval_bar();
         let Some(web_view) = self.active_web_view() else {
             // The parts that don't need a page.

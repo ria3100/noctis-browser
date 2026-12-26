@@ -261,9 +261,7 @@ use crate::window::sidebar::{
 };
 use crate::window::tab_drag::TabDrag;
 use crate::window::tabs::snapshot_tab;
-use crate::window::toolbar::{
-    ITEM_BACK, ITEM_FORWARD, ITEM_RELOAD, MORE_MENU_GAP, toolbar_identifiers,
-};
+use crate::window::toolbar::{ITEM_BACK, ITEM_FORWARD, ITEM_RELOAD, toolbar_identifiers};
 use crate::{
     downloads, find_bar, library, link_status, menu, notifications, prompts, security, session,
     site_data, space, suggestions, terminal,
@@ -384,16 +382,6 @@ pub(crate) struct Ivars {
     address_box: OnceCell<Retained<NSBox>>,
     /// Toolbar item content; split in two in Split View.
     address_holder: OnceCell<split_address::AddressHolder>,
-    /// Left toolbar buttons; used to keep the Split View address bars from overlapping them.
-    navigation_stack: OnceCell<Retained<objc2_app_kit::NSStackView>>,
-    bookmark_button: OnceCell<Retained<NSButton>>,
-    /// Lock button at the left of the address bar, and the text field's leading constraints
-    /// (without / with lock).
-    security_button: OnceCell<(
-        Retained<NSButton>,
-        Retained<NSLayoutConstraint>,
-        Retained<NSLayoutConstraint>,
-    )>,
     /// Error page navigations, tracked to keep them out of history.
     error_pages: RefCell<Vec<Retained<WKNavigation>>>,
     suggestions: OnceCell<suggestions::SuggestionsPopup>,
@@ -433,20 +421,8 @@ pub(crate) struct Ivars {
     new_tab_field_waiting: Cell<bool>,
     responsive_bar: OnceCell<responsive::Bar>,
     palette: OnceCell<Retained<palette::Palette>>,
-    /// Ad-block and translation button inside the address bar.
-    blocker_button: OnceCell<Retained<NSButton>>,
-    translate_button: OnceCell<Retained<NSButton>>,
-    password_button: OnceCell<Retained<NSButton>>,
-    popup_button: OnceCell<Retained<NSButton>>,
-    /// Shown on Chrome Web Store extension pages.
-    store_button: OnceCell<Retained<NSButton>>,
-    extensions_stack: OnceCell<Retained<NSStackView>>,
-    extensions_button: OnceCell<Retained<NSButton>>,
     /// Hidden when there are no extensions.
     extensions_item: OnceCell<Retained<NSToolbarItem>>,
-    extension_buttons: RefCell<Vec<(String, Retained<NSButton>)>>,
-    /// Extension IDs referenced by button/menu tags, in order of extensions enabled in the current space.
-    chat_button: OnceCell<Retained<IconButton>>,
     /// Hidden while there are no recent downloads.
     downloads_item: OnceCell<Retained<NSToolbarItem>>,
     downloads_button: OnceCell<Retained<IconButton>>,
@@ -1724,11 +1700,6 @@ define_class!(
             self.install_extension_from_page();
         }
 
-        #[unsafe(method(showExtensionsMenu:))]
-        fn show_extensions_menu_action(&self, sender: &NSView) {
-            self.show_extensions_menu(sender);
-        }
-
         #[unsafe(method(showExtensionSettings:))]
         fn show_extension_settings_action(&self, _sender: Option<&AnyObject>) {
             self.show_extension_settings();
@@ -2021,19 +1992,6 @@ define_class!(
             }
         }
 
-        /// Shows the "..." menu below its button.
-        #[unsafe(method(showMoreMenu:))]
-        fn show_more_menu(&self, sender: Option<&AnyObject>) {
-            let Some(button) = sender.and_then(|s| s.downcast_ref::<NSView>()) else {
-                return;
-            };
-            if let Some(menu) = button.menu() {
-                // The button is flipped, so offsetting by its height lands just below it.
-                let below = NSPoint::new(0.0, button.bounds().size.height + MORE_MENU_GAP);
-                menu.popUpMenuPositioningItem_atLocation_inView(None, below, Some(button));
-            }
-        }
-
         #[unsafe(method(toggleTabSidebar:))]
         fn toggle_tab_sidebar(&self, _sender: Option<&AnyObject>) {
             let hidden = !self.ivars().sidebar_hidden.get();
@@ -2104,11 +2062,6 @@ define_class!(
             self.select_address_bar();
         }
 
-        #[unsafe(method(splitPaneNavigation:))]
-        fn split_pane_navigation_action(&self, sender: &NSButton) {
-            self.split_pane_navigation(sender.tag());
-        }
-
         #[unsafe(method(goBack:))]
         fn go_back(&self, _sender: Option<&AnyObject>) {
             if let Some(web_view) = self.active_web_view() {
@@ -2161,11 +2114,6 @@ define_class!(
         #[unsafe(method(spaceEditorProfileChanged:))]
         fn space_editor_profile_changed(&self, sender: &objc2_app_kit::NSPopUpButton) {
             spaces::editor_profile_changed(sender);
-        }
-
-        #[unsafe(method(showBlockedPopups:))]
-        fn show_blocked_popups_action(&self, sender: &NSView) {
-            self.show_blocked_popups(sender);
         }
 
         #[unsafe(method(openBlockedPopup:))]
