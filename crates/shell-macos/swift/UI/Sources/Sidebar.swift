@@ -1367,8 +1367,8 @@ private struct PressModifier: ViewModifier {
 
 private extension View {
     @ViewBuilder
-    func materialInk(unless plain: Bool) -> some View {
-        if plain { self } else { materialInk() }
+    func windowGlassInk(unless plain: Bool) -> some View {
+        if plain { self } else { windowGlassInk() }
     }
 
     func onPress(_ action: @escaping () -> Void) -> some View {
@@ -1490,7 +1490,7 @@ private struct TabFavicon: View {
             } else {
                 Image(systemName: "globe")
                     .foregroundStyle(ColorRole.secondaryTextOnGlass)
-                    .materialInk()
+                    .windowGlassInk()
                     .accessibilityLabel(SidebarText.webPage)
             }
         }
@@ -1562,7 +1562,7 @@ private struct StatusDot: View {
             Circle()
                 .strokeBorder(ColorRole.secondaryTextOnGlass, lineWidth: SidebarLayout.unreadRingWidth)
                 .frame(width: SidebarLayout.dotSize, height: SidebarLayout.dotSize)
-                .materialInk()
+                .windowGlassInk()
         case .none: Color.clear.frame(width: SidebarLayout.dotSize, height: SidebarLayout.dotSize)
         }
     }
@@ -1609,7 +1609,6 @@ private struct Chevron: View {
         Image(systemName: "chevron.right")
             .font(size.map { .system(size: $0, weight: weight) } ?? TextRole.body.font(weight))
             .foregroundStyle(color)
-            .materialInk()
             .rotationEffect(.degrees(collapsed ? 0 : 90))
     }
 }
@@ -1639,7 +1638,7 @@ private struct SpaceHeaderRow: View {
                 Text(initial)
                     .textRole(.body, weight: .semibold)
                     .foregroundStyle(color)
-                    .materialInk(unless: emphasized)
+                    .windowGlassInk(unless: emphasized)
                     .frame(width: Sizing.icon)
                     .overlay(alignment: .topTrailing) {
                         if mark != .none {
@@ -1652,11 +1651,12 @@ private struct SpaceHeaderRow: View {
                     Text(name)
                         .textRole(.body)
                         .foregroundStyle(color)
-                        .materialInk(unless: emphasized)
+                        .windowGlassInk(unless: emphasized)
                         .lineLimit(1)
                         .truncationMode(.tail)
                     if collapsible {
                         Chevron(collapsed: collapsed, size: SidebarLayout.chevronSize, weight: .semibold, color: color)
+                            .windowGlassInk()
                     }
                     Spacer(minLength: Spacing.standard)
                     // Room for the dot is kept when it does not show, so the name never moves.
@@ -1726,7 +1726,7 @@ private struct FolderHeaderRow: View {
     private var icon: some View {
         Image(systemName: "folder")
             .foregroundStyle(ColorRole.secondaryTextOnGlass)
-            .materialInk()
+            .windowGlassInk()
             .frame(width: Sizing.icon)
             .accessibilityLabel(SidebarText.folder)
     }
@@ -1795,7 +1795,7 @@ private struct DropCue: View {
             ZStack(alignment: .topLeading) {
                 if cue.kind != .none {
                     RoundedRectangle.rounded(Radius.row)
-                        .strokeBorder(ColorRole.secondaryTextOnGlass, lineWidth: SidebarLayout.dropBorderWidth)
+                        .strokeBorder(ColorRole.secondaryText, lineWidth: SidebarLayout.dropBorderWidth)
                         .frame(height: cue.frame.height)
                         .offset(y: cue.frame.minY)
                 }
@@ -1866,7 +1866,7 @@ private struct DropCue: View {
     private func symbol(_ name: String) -> some View {
         Image(systemName: name)
             .foregroundStyle(ColorRole.secondaryTextOnGlass)
-            .materialInk()
+            .windowGlassInk()
             .frame(height: Sizing.icon)
     }
 
@@ -1874,7 +1874,7 @@ private struct DropCue: View {
         Text(label)
             .textRole(.caption)
             .foregroundStyle(ColorRole.secondaryTextOnGlass)
-            .materialInk()
+            .windowGlassInk()
             .lineLimit(1)
             .fixedSize()
     }
@@ -1905,7 +1905,7 @@ private struct GroupHeaderRow: View {
                 if let image = model.icon(icon) {
                     image.resizable().scaledToFit()
                 } else {
-                    Image(systemName: "globe").foregroundStyle(ColorRole.secondaryTextOnGlass).materialInk()
+                    Image(systemName: "globe").foregroundStyle(ColorRole.secondaryTextOnGlass).windowGlassInk()
                 }
             }
             .frame(width: Sizing.icon, height: Sizing.icon)
@@ -1946,11 +1946,12 @@ private struct HeaderRowLayout<Icon: View, Title: View, Detail: View>: View {
                     title
                         .textRole(.listRow)
                         .foregroundStyle(ColorRole.secondaryTextOnGlass)
-                        .materialInk()
+                        .windowGlassInk()
                         .lineLimit(1)
                         .truncationMode(.tail)
                     detail
                     Chevron(collapsed: collapsed, size: nil, weight: .regular, color: ColorRole.tertiaryText)
+                        .materialInk()
                     Spacer(minLength: 0)
                 }
                 .padding(.trailing, Spacing.standard)
@@ -1995,7 +1996,7 @@ private struct NewTabRow: View {
                 Spacer(minLength: 0)
             }
             .foregroundStyle(color)
-            .materialInk()
+            .windowGlassInk()
             .padding(.leading, SidebarLayout.iconLeading)
             .padding(.trailing, Spacing.standard)
             .frame(height: SidebarLayout.newTabRowHeight)

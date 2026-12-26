@@ -15,8 +15,24 @@ private struct MaterialInk: ViewModifier {
     }
 }
 
+/// Blends text and symbols with the window's glass as `MaterialInk` does, except in dark: there
+/// blending turns secondary text over a light background as white as the text beside it.
+private struct WindowGlassInk: ViewModifier {
+    @Environment(\.colorScheme) private var scheme
+    @Environment(\.colorSchemeContrast) private var contrast
+
+    func body(content: Content) -> some View {
+        if scheme == .dark, contrast == .standard { content } else { content.materialInk() }
+    }
+}
+
 public extension View {
     func materialInk() -> some View {
         modifier(MaterialInk())
+    }
+
+    /// For `ColorRole.secondaryTextOnGlass`.
+    func windowGlassInk() -> some View {
+        modifier(WindowGlassInk())
     }
 }

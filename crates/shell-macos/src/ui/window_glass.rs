@@ -27,14 +27,14 @@ pub(crate) struct PanelTint {
 
 /// The new tab page and the agent column.
 pub(crate) const PAGE_PANEL: PanelTint = PanelTint {
-    active: 0.85,
-    inactive: 0.75,
+    active: 0.9,
+    inactive: 0.87,
 };
 
 /// The terminal.
 pub(crate) const TERMINAL_PANEL: PanelTint = PanelTint {
-    active: 0.95,
-    inactive: 0.9,
+    active: 0.965,
+    inactive: 0.945,
 };
 
 /// How far the glass reaches past the window, in points, so that the light on its edge is not a

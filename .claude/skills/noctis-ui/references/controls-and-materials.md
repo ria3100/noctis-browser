@@ -31,7 +31,7 @@ bar, the link URL and short notices. The rest of the window uses these, which Ru
 
 | Where | Material |
 |---|---|
-| Behind the whole window: toolbar, sidebar, margins, the settings' categories | `ui::window_glass::WindowGlass`, one `NSGlassEffectView` per window over a layer of color; style and color are in `ui::tokens::glass` |
+| Behind the whole window: toolbar, sidebar, margins, the settings' categories | `ui::window_glass::WindowGlass`, one `NSGlassEffectView` per window over a layer of color (clear, except with Increase Contrast); style and color are in `ui::tokens::glass` |
 | Agent column, new tab page, terminal, a page that has yet to draw | `ui::window_glass::make_panel`, a dense layer of the window color on the glass (`PAGE_PANEL`, `TERMINAL_PANEL`) |
 | Address bar suggestions | `Menu`, in a child window that never becomes key |
 | Downloads popover, inline explanation | `Popover`, in an `NSPopover` |
@@ -41,7 +41,7 @@ bar, the link URL and short notices. The rest of the window uses these, which Ru
   The colors change with `refresh_window_glass` when the window becomes or stops being main or key.
 - Views on the frame draw no background and must not count on one: whatever covers them has to hide them. Settings stop
   drawing what they cover (`show_behind_settings`), and a link preview has an opaque ground.
-- Text and symbols on these materials use `.materialInk()`, which blends them with the material as the system's own labels do. So does text on the window's glass, with `secondaryTextOnGlass` as its secondary color. Floating glass does not: its secondary text is `.readableSecondary`.
+- Text and symbols on these materials use `.materialInk()`, which blends them with the material as the system's own labels do. So does text on the window's glass, except its secondary text: `secondaryTextOnGlass` with `.windowGlassInk()`. Floating glass does not: its secondary text is `.readableSecondary`.
 - Colors derived in Rust with a new alpha are fixed to the theme current when they are made. Make them at draw time or in
   a dynamic provider (`ui::label_fill_color`, `ui::appearance_color`), or again when the theme changes.
 - "Reduce transparency" makes floating glass and `NSVisualEffectView` opaque by themselves; `window_glass` replaces the window's glass and the panels with opaque colors, also when the setting changes while running.

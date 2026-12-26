@@ -92,8 +92,8 @@ Each role is a system semantic color, so it follows the theme, the accent color 
 | `text` | label | body, titles, primary symbols, the selected row's text |
 | `secondaryText` | secondary label | descriptions, details, subdued symbols |
 | `tertiaryText` | tertiary label | marks that can go unread: a field's clear button (instructions and hints use `secondaryText`) |
-| `secondaryTextOnGlass` | black at 0.55 in light, secondary label in dark and with Increase Contrast | secondary text and symbols on the window's glass |
-| `placeholder(increasedContrast:)` | label at 0.6, 0.66 with Increase Contrast | a field's placeholder: at least 4.5:1 on a field in both themes, lighter than typed text |
+| `secondaryTextOnGlass` | black at 0.55 in light, white at 0.78 in dark, secondary label with Increase Contrast | secondary text and symbols on the window's glass |
+| `placeholder(increasedContrast:onWindowGlass:)` | label at 0.6, 0.66 with Increase Contrast; on the window's glass 0.66 in light and 0.8 in dark | a field's placeholder: at least 4.5:1 on a field in both themes, lighter than typed text |
 | `window` | window background | the window's frame; the layer under reading glass |
 | `page` | text background | content surfaces; the title of a primary button |
 | `knob` | white | the knob of a switch, in both themes as the system's |
@@ -169,22 +169,24 @@ Use the system's glass (`glassEffect`, `GlassEffectContainer`); do not imitate i
 
 - One piece per window, square, at the very back of a clear window. It reaches a little past the window, so that the light on its edge draws no line around it. Never a second piece for a part of the frame, so that no seam shows and glass never lies on glass.
 - The app keeps its style and color in one place (in Noctis `tokens::glass` in `src/ui/tokens.rs`). The color is a layer right under the glass, not the glass's `tintColor`, which turns against the theme in an inactive window: lighter in dark, darker in light.
-- The color is the window color, as weak as contrast allows: 0.2 in light and 0.4 in dark while the window is active, 0.35 and 0.55 while it is not.
-- A panel of content on the frame (a conversation, a terminal, a new tab page) is a layer of the window color at 0.75 or more, without a blur of its own.
+- The layer has no color in either theme, active or not, so the glass shows as much as it can of what is behind the window. Text keeps its contrast by its own color, not by a denser frame.
+- A panel of content on the frame (a conversation, a terminal, a new tab page) is a layer of the window color at 0.87 or more, without a blur of its own.
 - What covers the frame hides what it covers, since it has no background to cover it with.
 - **Reduce Transparency**: the glass goes and the frame is an opaque gray (white 0.92 in light, 0.19 in dark), so pages and panels keep their edges. Panels become opaque.
-- **Increase Contrast**: 0.2 more of the color.
+- **Increase Contrast**: the layer is the window color, 0.4 in light and 0.6 in dark while the window is active, 0.55 and 0.75 while it is not.
 
 The lowest WCAG ratios over white, black, gray and four saturated colors behind the window, measured in window captures as for reading glass below:
 
 | Theme | Window | Text | Secondary text | Toolbar symbols | Address | Settings search placeholder |
 |---|---|---|---|---|---|---|
-| Light | active | 11.9 | 4.9 | 3.5 | 7.9 | 4.5 |
-| Light | inactive | 12.3 | 5.0 | 3.5 | 8.1 | 4.6 |
-| Dark | active | 9.3 | 5.7 | 4.1 | 5.6 | 4.8 |
-| Dark | inactive | 9.9 | 6.3 | 4.3 | 5.8 | 5.1 |
+| Light | active | 10.0 | 4.8 | 3.3 | 6.8 | 4.9 |
+| Light | inactive | 9.3 | 5.0 | 3.2 | 6.4 | 4.6 |
+| Dark | active | 6.1 | 4.7 | 3.0 | 4.2 | 4.0 |
+| Dark | inactive | 6.0 | 4.4 | 3.1 | 4.0 | 3.8 |
 
-Secondary text there is `secondaryTextOnGlass` with `.materialInk()`; a field on it gets `.onWindowGlass()`, which makes its placeholder lighter in dark.
+In dark, what falls under 4.5:1 does so only over white or yellow: the address is already white, and secondary text and placeholders stay weaker than the text beside them.
+
+Secondary text there is `secondaryTextOnGlass` with `.windowGlassInk()`, which blends it with the glass in light only: in dark, blending makes it as white as other text over a light background. A field on it gets `.onWindowGlass()`, which makes its placeholder stronger.
 
 ### Roles
 
