@@ -4,15 +4,14 @@
 
 //! Reordering sidebar tabs by drag, and moving them in and out of folders.
 //!
-//! The tab moves to whichever target is nearest the center of the dragged row's snapshot:
+//! The Swift list follows the pointer and picks the target; this moves the tab there:
 //! - a tab row: that position and that row's folder (or out of folders)
 //! - a folder header: the top of that folder, expanding it if collapsed
 //! - the end of the list: out of folders, to the end of the space
 //! - the other row of the Split View pair: swaps left and right
 //! - outside the Split View pair: ends Split View and moves there
-//! - dropped onto the middle of another row: forms a Split View (that tab left, dragged tab
-//!   right). The row is outlined while hovered; other rows shift only once the snapshot's
-//!   center passes their middle.
+//!
+//! Dropping it onto another row forms a folder, or a Split View (that tab left, dragged tab right).
 //!
 //! Pinned tabs reorder only among pinned tabs and never enter folders.
 //!
@@ -21,19 +20,15 @@
 
 use noctis_core::split_pairs::Pair;
 use noctis_core::tab_layout::{Placement, Section};
-use std::ptr::NonNull;
 
-use block2::RcBlock;
 use objc2::rc::Retained;
-use objc2::{AllocAnyThread, DefinedClass, MainThreadOnly, Message};
-use objc2_app_kit::{NSAnimationContext, NSBox, NSBoxType, NSEvent, NSImage, NSImageView, NSView};
+use objc2::{DefinedClass, MainThreadOnly};
+use objc2_app_kit::{NSBox, NSBoxType};
 use objc2_foundation::{NSPoint, NSRect, NSSize};
 
 use crate::app::save_all_sessions;
 use crate::swift_ui::contract::{SidebarDrop, TabDrop};
-use crate::ui::animation_duration;
-use crate::ui::tokens::{color, fill, motion, radius};
-use crate::window::sidebar::{TAB_ROW_HEIGHT, TabRowView};
+use crate::ui::tokens::{fill, radius};
 use crate::window::sidebar_swift::{tab_key, tab_of_key};
 use crate::window::{TabId, WindowController};
 
@@ -47,19 +42,12 @@ enum DropTarget {
 
 pub(crate) struct TabDrag {
     pub(crate) id: TabId,
-    pub(crate) start_y: f64,
-    /// Image of the row that follows the cursor; `None` until the drag starts moving.
-    pub(crate) snapshot: Option<Retained<NSImageView>>,
-    /// Distance from the snapshot's top to the grab point, in list coordinates.
-    pub(crate) grab_offset: f64,
-    /// Row hovered in its middle; dropping forms a Split View with it.
-    pub(crate) merge: Option<TabId>,
     /// Tab shown before the drag, paired with the dragged tab when dropped on a page edge.
     pub(crate) previous: Option<TabId>,
     /// Page edge under the cursor (`true` for the right), with the highlight shown over that half.
     pub(crate) edge: Option<(bool, Retained<NSBox>)>,
-    /// How the tabs were when a drag in the Swift list began, to go back to with Esc.
-    origin: Option<Origin>,
+    /// How the tabs were when the drag began, to go back to with Esc.
+    origin: Origin,
 }
 
 struct Origin {
@@ -68,239 +56,12 @@ struct Origin {
     pair: Option<Pair<TabId>>,
 }
 
-/// Vertical movement (pt) after which a press becomes a drag.
-pub(crate) const TAB_DRAG_THRESHOLD: f64 = 4.0;
-
-/// Seconds; used for rows shifting during the drag and the dropped row settling.
-pub(crate) const TAB_MOVE_ANIMATION_DURATION: f64 = motion::SHORT;
-
-/// Snapshot center within this distance (pt) of another row's center counts as hovering it.
-const TAB_MERGE_ZONE: f64 = TAB_ROW_HEIGHT / 4.0;
-
-const TAB_MERGE_BORDER_WIDTH: f64 = 2.0;
-
 /// Part of the page width, at each side, where dropping a tab forms a Split View.
 const PAGE_EDGE_FRACTION: f64 = 0.2;
 
 const PAGE_EDGE_HIGHLIGHT_RADIUS: f64 = radius::PANEL;
 
 impl WindowController {
-    pub(crate) fn begin_tab_drag(&self, row: &TabRowView, event: &NSEvent) {
-        self.stop_list_motion();
-        let index = self
-            .ivars()
-            .tab_rows
-            .borrow()
-            .iter()
-            .position(|r| std::ptr::eq(&raw const *r.background, row));
-        let Some(id) = index.and_then(|i| self.ivars().tabs.borrow().get(i).map(|t| t.id)) else {
-            return;
-        };
-        self.ivars().tab_drag.replace(Some(TabDrag {
-            id,
-            start_y: event.locationInWindow().y,
-            snapshot: None,
-            grab_offset: 0.0,
-            merge: None,
-            previous: self.active_tab().filter(|active| *active != id),
-            edge: None,
-            origin: None,
-        }));
-        self.activate_tab(id);
-    }
-
-    /// Moves the snapshot with the cursor and moves the tab to the nearest target; other rows
-    /// animate into the freed space.
-    pub(crate) fn continue_tab_drag(&self, event: &NSEvent) {
-        let (Some(tab_list), Some(document)) = (
-            self.ivars().tab_list.get(),
-            self.ivars().tab_list_document.get(),
-        ) else {
-            return;
-        };
-        if self.track_page_edge(event) {
-            return;
-        }
-        // Autoscrolls when the cursor nears the edge of a scrolling list.
-        document.autoscroll(event);
-        let point = document.convertPoint_fromView(event.locationInWindow(), None);
-
-        let mut guard = self.ivars().tab_drag.borrow_mut();
-        let Some(drag) = guard.as_mut() else {
-            return;
-        };
-        let Some(from) = self
-            .ivars()
-            .tabs
-            .borrow()
-            .iter()
-            .position(|t| t.id == drag.id)
-        else {
-            return;
-        };
-        // Rows should match `tabs` one to one, but use `get` so a mismatch doesn't panic.
-        let row_frame = |index: usize| {
-            let rows = self.ivars().tab_rows.borrow();
-            let row = &rows.get(index)?.background;
-            Some(row.convertRect_toView(row.bounds(), Some(document)))
-        };
-
-        if drag.snapshot.is_none() {
-            if (event.locationInWindow().y - drag.start_y).abs() < TAB_DRAG_THRESHOLD {
-                return;
-            }
-            let Some(frame) = row_frame(from) else {
-                return;
-            };
-            let rows = self.ivars().tab_rows.borrow();
-            let Some(row) = rows.get(from).map(|r| &r.background) else {
-                return;
-            };
-            let bounds = row.bounds();
-            let Some(bitmap) = row.bitmapImageRepForCachingDisplayInRect(bounds) else {
-                return;
-            };
-            row.cacheDisplayInRect_toBitmapImageRep(bounds, &bitmap);
-            let image = NSImage::initWithSize(NSImage::alloc(), bounds.size);
-            image.addRepresentation(&bitmap);
-            let snapshot = NSImageView::imageViewWithImage(&image, self.mtm());
-            snapshot.setFrame(frame);
-            document.addSubview(&snapshot);
-            row.setAlphaValue(0.0);
-            drag.grab_offset = point.y - frame.origin.y;
-            drag.snapshot = Some(snapshot);
-        }
-        let Some(snapshot) = &drag.snapshot else {
-            return;
-        };
-
-        // Follow the cursor, clamped to the range of targets.
-        let targets = self.drop_targets(from, document);
-        let (Some(top), Some(bottom), Some(first)) = (
-            targets.iter().map(|(y, _)| *y).reduce(f64::min),
-            targets.iter().map(|(y, _)| *y).reduce(f64::max),
-            row_frame(from),
-        ) else {
-            return;
-        };
-        let half = first.size.height / 2.0;
-        // `clamp` panics if min > max, so use max/min.
-        let y = (point.y - drag.grab_offset)
-            .max(top - half)
-            .min(bottom - half);
-        snapshot.setFrameOrigin(NSPoint::new(first.origin.x, y));
-
-        let id = drag.id;
-        let (target, merge) = self.choose_drop(id, from, targets, y + half, first.origin.y + half);
-        let previous = std::mem::replace(&mut drag.merge, merge);
-        drop(guard);
-        if previous != merge {
-            self.mark_merge_target(previous, false);
-            self.mark_merge_target(merge, true);
-        }
-        if let Some(target) = target
-            && self.move_dragged_tab(id, from, &target)
-        {
-            self.refresh_tab_list();
-            let tab_list_for_animation = tab_list.retain();
-            let changes = RcBlock::new(move |context: NonNull<NSAnimationContext>| {
-                // SAFETY: AppKit passes a context that is valid during the animation.
-                let context = unsafe { context.as_ref() };
-                context.setDuration(animation_duration(TAB_MOVE_ANIMATION_DURATION));
-                context.setAllowsImplicitAnimation(true);
-                tab_list_for_animation.layoutSubtreeIfNeeded();
-            });
-            NSAnimationContext::runAnimationGroup(&changes);
-        }
-    }
-
-    /// Picks the target nearest the snapshot center `center` (`slot` is the dragged row's center).
-    /// Returns the move target and the hovered tab for a Split View. Over another row's middle the
-    /// tab doesn't move; it moves once past the middle. The Split View partner swaps immediately.
-    fn choose_drop(
-        &self,
-        id: TabId,
-        from: usize,
-        targets: Vec<(f64, DropTarget)>,
-        center: f64,
-        slot: f64,
-    ) -> (Option<DropTarget>, Option<TabId>) {
-        let nearest = targets
-            .into_iter()
-            .min_by(|a, b| (a.0 - center).abs().total_cmp(&(b.0 - center).abs()));
-        match nearest {
-            Some((row_y, DropTarget::Row(index))) if index != from => {
-                let other = self.ivars().tabs.borrow().get(index).map(|t| t.id);
-                let partner = other.is_some() && self.split_partner_of(id) == other;
-                let passed = (row_y - slot).signum() == (center - row_y).signum();
-                let pairs = other.is_some_and(|other| self.can_pair(id, other));
-                if !partner && (center - row_y).abs() <= TAB_MERGE_ZONE {
-                    (None, other.filter(|_| pairs))
-                } else if partner || passed {
-                    (Some(DropTarget::Row(index)), None)
-                } else {
-                    (None, None)
-                }
-            }
-            other => (other.map(|(_, target)| target), None),
-        }
-    }
-
-    fn mark_merge_target(&self, id: Option<TabId>, on: bool) {
-        let Some(id) = id else {
-            return;
-        };
-        let Some(index) = self.ivars().tabs.borrow().iter().position(|t| t.id == id) else {
-            return;
-        };
-        if let Some(row) = self.ivars().tab_rows.borrow().get(index) {
-            row.background.setBorderColor(&color::text());
-            row.background
-                .setBorderWidth(if on { TAB_MERGE_BORDER_WIDTH } else { 0.0 });
-        }
-    }
-
-    /// Targets for the dragged tab and their center y in list coordinates: visible rows in the same
-    /// space with the same pinned state, folder headers, and the end of the list.
-    fn drop_targets(&self, from: usize, document: &NSView) -> Vec<(f64, DropTarget)> {
-        let center = |view: &NSView| {
-            let frame = view.convertRect_toView(view.bounds(), Some(document));
-            frame.origin.y + frame.size.height / 2.0
-        };
-        let tabs = self.ivars().tabs.borrow();
-        let rows = self.ivars().tab_rows.borrow();
-        let Some(dragged) = tabs.get(from) else {
-            return Vec::new();
-        };
-        let mut targets: Vec<(f64, DropTarget)> = tabs
-            .iter()
-            .zip(rows.iter())
-            .enumerate()
-            .filter(|(_, (tab, row))| {
-                tab.scope == dragged.scope
-                    && tab.pinned == dragged.pinned
-                    && !row.background.isHidden()
-            })
-            .map(|(index, (_, row))| (center(&row.background), DropTarget::Row(index)))
-            .collect();
-        if dragged.pinned {
-            return targets;
-        }
-        let space = dragged.scope.space();
-        for header in self.ivars().folder_headers.borrow().iter() {
-            if Some(&header.space) == space && !header.view.isHidden() {
-                targets.push((center(&header.view), DropTarget::Folder(header.id.clone())));
-            }
-        }
-        // The end target is the space's New Tab row, else one row below the lowest target; the
-        // dragged row never goes further down.
-        let new_tab = space.and_then(|space| self.new_tab_row_center(space, document));
-        if let Some(last) = targets.iter().map(|(y, _)| *y).reduce(f64::max) {
-            targets.push((new_tab.unwrap_or(last + TAB_ROW_HEIGHT), DropTarget::End));
-        }
-        targets
-    }
-
     /// Returns true if the tab moved.
     fn move_dragged_tab(&self, id: TabId, from: usize, target: &DropTarget) -> bool {
         if let DropTarget::Row(index) = target
@@ -360,19 +121,11 @@ impl WindowController {
             Section::Folder(folder) => Some(folder.clone()),
             Section::Pinned | Section::Loose => None,
         };
-        let (scope, to) = {
+        let scope = {
             let mut tabs = self.ivars().tabs.borrow_mut();
             tabs.move_tab(id, section, placement);
-            let to = tabs.iter().position(|t| t.id == id).unwrap_or(from);
-            (tabs.find(id).map(|t| t.scope.clone()), to)
+            tabs.find(id).map(|t| t.scope.clone())
         };
-        let mut rows = self.ivars().tab_rows.borrow_mut();
-        if from < rows.len() {
-            let row = rows.remove(from);
-            let to = to.min(rows.len());
-            rows.insert(to, row);
-        }
-        drop(rows);
         if let (Some(folder), Some(space)) =
             (&folder, scope.as_ref().and_then(crate::space::Scope::space))
         {
@@ -389,16 +142,11 @@ impl WindowController {
         };
         {
             let mut tabs = self.ivars().tabs.borrow_mut();
-            let mut rows = self.ivars().tab_rows.borrow_mut();
             if from == to || tabs.get(to).map(|t| t.id) != Some(partner) {
                 return false;
             }
             // Each keeps the place and section of the other.
             tabs.swap(id, partner);
-            // The Swift list has no rows here.
-            if from.max(to) < rows.len() {
-                rows.swap(from, to);
-            }
         }
         self.ivars().splits.borrow_mut().swap(id);
         self.layout_content();
@@ -407,14 +155,9 @@ impl WindowController {
         true
     }
 
-    /// Shows or hides the page edge highlight for the cursor. Returns whether it is over an edge.
-    fn track_page_edge(&self, event: &NSEvent) -> bool {
-        self.track_page_edge_at(event.locationInWindow())
-    }
-
     /// Shows or hides the page edge highlight for `point` in the window. Returns whether it is
     /// over an edge.
-    fn track_page_edge_at(&self, point: NSPoint) -> bool {
+    fn track_page_edge(&self, point: NSPoint) -> bool {
         let Some(container) = self.ivars().container.get() else {
             return false;
         };
@@ -497,13 +240,9 @@ impl WindowController {
         };
         let old = self.ivars().tab_drag.replace(Some(TabDrag {
             id,
-            start_y: 0.0,
-            snapshot: None,
-            grab_offset: 0.0,
-            merge: None,
             previous: previous.filter(|previous| *previous != id),
             edge: None,
-            origin: Some(origin),
+            origin,
         }));
         if let Some((_, highlight)) = old.and_then(|old| old.edge) {
             highlight.removeFromSuperview();
@@ -516,14 +255,14 @@ impl WindowController {
             return;
         };
         let now = self.ivars().tabs.borrow().layout().arrangement(drag.id);
-        if drag.origin.is_some_and(|origin| origin.arrangement != now) {
+        if drag.origin.arrangement != now {
             save_all_sessions();
         }
     }
 
     /// Ends the drag of the tab Swift knows as `key` and undoes what it moved.
     pub(crate) fn revert_swift_tab_drag(&self, key: u64) {
-        let Some(origin) = self.end_swift_tab_drag(key).and_then(|drag| drag.origin) else {
+        let Some(origin) = self.end_swift_tab_drag(key).map(|drag| drag.origin) else {
             return;
         };
         self.ivars()
@@ -616,7 +355,7 @@ impl WindowController {
             .as_ref()
             .is_some_and(|d| d.id == id)
         {
-            self.track_page_edge_at(point);
+            self.track_page_edge(point);
         }
     }
 
@@ -647,63 +386,6 @@ impl WindowController {
         if let Some((_, highlight)) = drag.edge.take() {
             highlight.removeFromSuperview();
         }
-        save_all_sessions();
-    }
-
-    pub(crate) fn end_tab_drag(&self) {
-        let Some(mut drag) = self.ivars().tab_drag.replace(None) else {
-            return;
-        };
-        if self.split_at_page_edge(&mut drag) {
-            self.mark_merge_target(drag.merge.take(), false);
-        }
-        // Dropped on a row's middle: Split View with that tab left, the dragged tab right.
-        if let Some(target) = drag.merge {
-            self.mark_merge_target(Some(target), false);
-            self.pair_dropped_tab((target, drag.id), drag.id);
-            if let Some(tab_list) = self.ivars().tab_list.get() {
-                tab_list.layoutSubtreeIfNeeded();
-            }
-        }
-        let (Some(snapshot), Some(document)) =
-            (drag.snapshot, self.ivars().tab_list_document.get())
-        else {
-            return;
-        };
-        let Some(index) = self
-            .ivars()
-            .tabs
-            .borrow()
-            .iter()
-            .position(|t| t.id == drag.id)
-        else {
-            snapshot.removeFromSuperview();
-            return;
-        };
-        let Some(row) = self
-            .ivars()
-            .tab_rows
-            .borrow()
-            .get(index)
-            .map(|r| r.background.clone())
-        else {
-            snapshot.removeFromSuperview();
-            return;
-        };
-        let target = row.convertRect_toView(row.bounds(), Some(document));
-        let snapshot_for_animation = snapshot.clone();
-        let changes = RcBlock::new(move |context: NonNull<NSAnimationContext>| {
-            // SAFETY: AppKit passes a context that is valid during the animation.
-            let context = unsafe { context.as_ref() };
-            context.setDuration(animation_duration(TAB_MOVE_ANIMATION_DURATION));
-            context.setAllowsImplicitAnimation(true);
-            snapshot_for_animation.setFrame(target);
-        });
-        let completion = RcBlock::new(move || {
-            snapshot.removeFromSuperview();
-            row.setAlphaValue(1.0);
-        });
-        NSAnimationContext::runAnimationGroup_completionHandler(&changes, Some(&completion));
         save_all_sessions();
     }
 }

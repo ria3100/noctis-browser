@@ -204,17 +204,6 @@ impl IconButton {
         this
     }
 
-    /// Without an image or title; the caller adds what it shows.
-    pub(crate) fn new_empty(
-        mtm: MainThreadMarker,
-        target: &AnyObject,
-        action: Sel,
-    ) -> Retained<Self> {
-        let this = Self::make(mtm, target, action);
-        this.setTitle(&NSString::new());
-        this
-    }
-
     /// Sets the background's largest side, and whether it centers on the icon.
     pub(crate) fn set_background(&self, side: f64, centers_on_image: bool) {
         self.ivars().side.set(side);

@@ -2,10 +2,9 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-//! Blinking yellow "busy" dot shown in a sidebar tab row in place of the (hidden) close button when
-//! an agent is operating the tab or the tab's agent chat is replying. Space headers show the same dot
-//! while one of their terminals reports progress (OSC 9;4).
-//! The dot does not blink when Reduce Motion is on.
+//! What the marks in the sidebar show: a tab is busy while an agent operates it or its agent chat
+//! is replying, and a space while one of its terminals reports progress (OSC 9;4). Also the blinking
+//! dot of the terminal strip, which does not blink when Reduce Motion is on.
 
 use objc2::rc::Retained;
 use objc2::runtime::{AnyClass, AnyObject};
@@ -141,11 +140,8 @@ pub(super) fn tab_busy(tab: &Tab) -> bool {
 }
 
 impl WindowController {
-    /// Syncs every tab row's busy dot (and close button) with current activity.
+    /// Syncs every busy mark in the sidebar with current activity.
     pub(crate) fn refresh_busy_dots(&self) {
-        for (tab, row) in self.row_closes() {
-            self.refresh_row_close(tab, &row);
-        }
         self.refresh_space_strip_marks();
         self.refresh_strip_busy();
         crate::sleep_guard::refresh();

@@ -558,7 +558,6 @@ impl WindowController {
 
     pub(crate) fn animate_sidebar(&self) {
         self.end_space_slide();
-        self.stop_list_motion();
         let this = self.retain();
         let changes = RcBlock::new(move |context: NonNull<NSAnimationContext>| {
             // SAFETY: AppKit passes a context valid for the duration of the animation.

@@ -4,8 +4,8 @@
 
 //! Whether the pointer is over a view, for views whose look follows the pointer.
 
-use objc2::{AllocAnyThread, MainThreadOnly};
-use objc2_app_kit::{NSEvent, NSTrackingArea, NSTrackingAreaOptions, NSView, NSWindow};
+use objc2::MainThreadOnly;
+use objc2_app_kit::{NSEvent, NSView, NSWindow};
 use objc2_foundation::{NSPoint, NSRect};
 
 /// Whether the pointer is over the visible part of `view` and no other window covers it there.
@@ -44,26 +44,6 @@ fn shows_point(bounds: NSRect, visible: NSRect, point: NSPoint) -> bool {
             && point.y < rect.origin.y + rect.size.height
     };
     inside(bounds) && inside(visible)
-}
-
-/// Sends `view` mouse-entered and mouse-exited events for its visible part. The view is made to
-/// clip to its bounds, since otherwise its visible rect, and with it the tracked area, reaches out
-/// to its clipping ancestor's.
-pub(crate) fn track_hover(view: &NSView) {
-    view.setClipsToBounds(true);
-    // SAFETY: The view owns the tracking area, so it never outlives its owner; no userInfo.
-    let area = unsafe {
-        NSTrackingArea::initWithRect_options_owner_userInfo(
-            NSTrackingArea::alloc(),
-            NSRect::ZERO,
-            NSTrackingAreaOptions::MouseEnteredAndExited
-                | NSTrackingAreaOptions::ActiveAlways
-                | NSTrackingAreaOptions::InVisibleRect,
-            Some(view),
-            None,
-        )
-    };
-    view.addTrackingArea(&area);
 }
 
 #[cfg(test)]

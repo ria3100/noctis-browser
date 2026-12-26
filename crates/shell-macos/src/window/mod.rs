@@ -24,7 +24,6 @@ pub(crate) mod extension_bridge;
 pub(crate) mod extension_settings;
 mod extension_store;
 mod extension_toolbar;
-mod fading_title;
 pub(crate) mod favicon;
 mod find;
 mod find_marks;
@@ -33,9 +32,7 @@ mod held_mouse_button;
 mod inline_explain;
 mod inspector_slot;
 mod layout;
-mod list_motion;
 mod new_tab_page;
-mod new_tab_row;
 mod page_language;
 mod page_web_view;
 mod palette;
@@ -55,7 +52,6 @@ pub(crate) mod settings_panes;
 mod settings_search;
 pub(crate) mod settings_window;
 mod sidebar;
-mod sidebar_hover;
 mod sidebar_order;
 mod sidebar_swift;
 pub(crate) mod site_info;
@@ -71,7 +67,6 @@ mod space_switch;
 mod spaces;
 mod split;
 mod split_address;
-mod split_sidebar;
 mod state;
 mod tab_activity;
 mod tab_drag;
@@ -217,12 +212,11 @@ use objc2::{DefinedClass, MainThreadMarker, MainThreadOnly, Message, define_clas
 use objc2_app_kit::{
     NSAlert, NSAppearance, NSAppearanceCustomization, NSAppearanceNameDarkAqua, NSApplication,
     NSAutoresizingMaskOptions, NSBackingStoreType, NSBox, NSButton, NSControl,
-    NSControlTextEditingDelegate, NSEvent, NSEventModifierFlags, NSImage, NSLayoutConstraint,
-    NSMenu, NSMenuDelegate, NSMenuItem, NSModalResponse, NSModalResponseAbort, NSModalResponseOK,
-    NSResponder, NSSavePanel, NSSearchFieldDelegate, NSStackView, NSTextField, NSTextFieldDelegate,
-    NSTextView, NSToolbar, NSToolbarDelegate, NSToolbarItem, NSToolbarItemValidation, NSView,
-    NSVisualEffectView, NSWindow, NSWindowDelegate, NSWindowStyleMask, NSWindowTitleVisibility,
-    NSWindowToolbarStyle,
+    NSControlTextEditingDelegate, NSEvent, NSEventModifierFlags, NSImage, NSMenu, NSMenuDelegate,
+    NSMenuItem, NSModalResponse, NSModalResponseAbort, NSModalResponseOK, NSResponder, NSSavePanel,
+    NSSearchFieldDelegate, NSTextField, NSTextFieldDelegate, NSTextView, NSToolbar,
+    NSToolbarDelegate, NSToolbarItem, NSToolbarItemValidation, NSView, NSVisualEffectView,
+    NSWindow, NSWindowDelegate, NSWindowStyleMask, NSWindowTitleVisibility, NSWindowToolbarStyle,
 };
 use objc2_foundation::{
     NSArray, NSError, NSKeyValueObservingOptions, NSNotification, NSObject,
@@ -255,7 +249,7 @@ use crate::window::settings::{
     DEFAULTS_SIDEBAR_COMPACT_LEGACY, DEFAULTS_SIDEBAR_HIDDEN, DEFAULTS_SIDEBAR_WIDTH,
 };
 use crate::window::sidebar::{
-    SIDEBAR_COMPACT_WIDTH, SIDEBAR_MAX_WIDTH, SIDEBAR_MIN_WIDTH, SIDEBAR_WIDTH, TabRow,
+    SIDEBAR_COMPACT_WIDTH, SIDEBAR_MAX_WIDTH, SIDEBAR_MIN_WIDTH, SIDEBAR_WIDTH,
 };
 use crate::window::tab_drag::TabDrag;
 use crate::window::tabs::snapshot_tab;
@@ -391,19 +385,9 @@ pub(crate) struct Ivars {
     /// Blur showing the desktop behind the toolbar.
     toolbar_backdrop: OnceCell<Retained<NSVisualEffectView>>,
     sidebar: OnceCell<Retained<NSVisualEffectView>>,
-    tab_list: OnceCell<Retained<NSStackView>>,
-    /// Document view of the tab list; also hosts the drag image of a dragged row.
+    /// Document view of the tab list.
     tab_list_document: OnceCell<Retained<FlippedView>>,
-    /// The New Tab row at the top of a private window's sidebar.
-    private_new_tab_row: OnceCell<new_tab_row::NewTabRow>,
-    /// Keeps row backgrounds under the pointer right while the tab list scrolls.
-    tab_list_scroll_observer: OnceCell<Retained<ProtocolObject<dyn NSObjectProtocol>>>,
-    /// Each listed space's New Tab row, below its tabs.
-    new_tab_rows: RefCell<Vec<new_tab_row::NewTabRow>>,
-    /// Same order as `tabs`; rows are created or removed as needed.
-    tab_rows: RefCell<Vec<TabRow>>,
     tab_drag: RefCell<Option<TabDrag>>,
-    hovered_tab: Cell<Option<TabId>>,
     sidebar_hidden: Cell<bool>,
     /// Favicon-only narrow sidebar, toggled by dragging its right edge.
     sidebar_compact: Cell<bool>,
@@ -428,10 +412,6 @@ pub(crate) struct Ivars {
     downloads_panel: RefCell<Option<downloads_button::Panel>>,
     /// The (left, right) tabs in Split View.
     splits: RefCell<noctis_core::split_pairs::Pairs<TabId>>,
-    /// Background and border drawn behind the two Split View rows in the sidebar.
-    split_groups: RefCell<Vec<Retained<NSBox>>>,
-    /// Recreated when the pairs change.
-    split_group_constraints: RefCell<Vec<Retained<NSLayoutConstraint>>>,
     split_divider: OnceCell<Retained<NSView>>,
     split_drag: Cell<split::SplitDrag>,
     peek: RefCell<Option<peek::Peek>>,
@@ -439,7 +419,6 @@ pub(crate) struct Ivars {
     context_link: RefCell<Option<context_menu::ContextLink>>,
     /// Popover shown next to selected text, with the selected text.
     inline_explanation: RefCell<Option<(Retained<objc2_app_kit::NSPopover>, String)>>,
-    folder_headers: RefCell<Vec<tab_groups::FolderHeader>>,
     site_stacks: RefCell<site_stacks::SiteStacks>,
     chat_divider: OnceCell<Retained<NSView>>,
     chat_visible: Cell<bool>,
@@ -479,9 +458,9 @@ pub(crate) struct Ivars {
     snapshots: snapshot::Sequence,
     /// What the tab list last drew.
     sidebar_shown: RefCell<Option<sidebar::SidebarShown>>,
-    /// The tab list drawn in Swift, when the Swift UI is on.
+    /// The tab list.
     sidebar_swift: OnceCell<sidebar_swift::SidebarSwift>,
-    /// A private window's New Tab row drawn in Swift, when the Swift UI is on.
+    /// A private window's New Tab row.
     private_new_tab_swift: RefCell<Option<sidebar_swift::PrivateNewTabSwift>>,
     /// What the window title and the address bar's buttons last showed.
     toolbar_shown: RefCell<Option<toolbar_state::ToolbarShown>>,
@@ -499,7 +478,6 @@ pub(crate) struct Ivars {
     space_strip_swift: OnceCell<space_strip_swift::SpaceStripSwift>,
     toolbar_swift: toolbar_swift::ToolbarSwift,
     space_swipe: space_swipe::SpaceSwipe,
-    list_motion: RefCell<Option<list_motion::ListMotion>>,
     /// What the tab list showed when last laid out, and where lists were scrolled to (not saved).
     list_key: RefCell<Option<sidebar_order::ListKey>>,
     list_positions: RefCell<std::collections::HashMap<sidebar_order::ListKey, f64>>,
@@ -658,7 +636,6 @@ define_class!(
         #[unsafe(method(windowDidBecomeKey:))]
         fn window_did_become_key(&self, _notification: &NSNotification) {
             self.refresh_chrome_backdrop();
-            self.refresh_sidebar_hover();
             self.clear_watched_attention();
             self.note_space_seen();
             Self::notify_extension_window(&self.retain(), extension_bridge::WindowEvent::Focused);
@@ -667,7 +644,6 @@ define_class!(
         #[unsafe(method(windowDidResignKey:))]
         fn window_did_resign_key(&self, _notification: &NSNotification) {
             self.refresh_chrome_backdrop();
-            self.refresh_sidebar_hover();
         }
     }
 
@@ -1654,14 +1630,6 @@ define_class!(
             }
         }
 
-        #[unsafe(method(toggleTabMute:))]
-        fn toggle_tab_mute(&self, sender: &NSButton) {
-            let Some(id) = TabId::from_tag(sender.tag()) else {
-                return;
-            };
-            self.toggle_mute(id);
-        }
-
         #[unsafe(method(togglePictureInPicture:))]
         fn toggle_picture_in_picture(&self, _sender: Option<&AnyObject>) {
             if let Some(web_view) = self.active_web_view() {
@@ -1735,15 +1703,6 @@ define_class!(
         #[unsafe(method(extensionButtonPressed:))]
         fn extension_button_pressed_action(&self, sender: &NSButton) {
             self.extension_button_pressed(sender);
-        }
-
-        /// The tag is the tab ID.
-        #[unsafe(method(closeTabRow:))]
-        fn close_tab_row(&self, sender: &NSButton) {
-            if let Some(id) = TabId::from_tag(sender.tag()) {
-                self.close_tab_by_id(id);
-                self.refresh_hovered_tab_row();
-            }
         }
 
         #[unsafe(method(explainSelectionInline:))]
@@ -2361,14 +2320,6 @@ define_class!(
             self.handle_folder_menu(sender, tab_groups::FolderMenu::Pin);
         }
 
-        /// The pin on a pinned tab's row; clicking unpins.
-        #[unsafe(method(unpinTabRow:))]
-        fn unpin_tab_row(&self, sender: &NSButton) {
-            if let Some(id) = TabId::from_tag(sender.tag()) {
-                self.toggle_pin(id);
-            }
-        }
-
         #[unsafe(method(moveTabToFolder:))]
         fn move_tab_to_folder(&self, sender: &NSMenuItem) {
             self.handle_folder_menu(sender, tab_groups::FolderMenu::MoveTo);
@@ -2914,10 +2865,9 @@ impl WindowController {
         root.addSubview(&backdrop);
         let _ = ivars.toolbar_backdrop.set(backdrop);
 
-        let (sidebar, tab_list) = self.make_sidebar();
+        let sidebar = self.make_sidebar();
         root.addSubview(&sidebar);
         let _ = ivars.sidebar.set(sidebar);
-        let _ = ivars.tab_list.set(tab_list);
         // Sidebar edge, placed above the page so it receives drags.
         let divider = sidebar::make_sidebar_divider(mtm);
         root.addSubview(&divider);

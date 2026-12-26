@@ -14,7 +14,7 @@ use objc2::runtime::ProtocolObject;
 use objc2::{DefinedClass, MainThreadMarker, MainThreadOnly, Message, sel};
 use objc2_app_kit::{
     NSAlert, NSAlertFirstButtonReturn, NSAlertStyle, NSButton, NSControl, NSLineBreakMode, NSMenu,
-    NSMenuItem, NSModalResponse, NSPopUpButton, NSStackView, NSTextField, NSView, NSWorkspace,
+    NSMenuItem, NSModalResponse, NSPopUpButton, NSTextField, NSView, NSWorkspace,
 };
 use objc2_foundation::{NSPoint, NSRect, NSSize, NSString, NSURL};
 
@@ -27,9 +27,7 @@ use crate::ui::is_same_object;
 use crate::ui::tokens::spacing;
 use crate::window::command::{Command, command_item, set_item_command};
 use crate::window::tabs::Teardown;
-use crate::window::{Tab, tab_groups};
 use crate::window::{TabId, WindowController, all_controllers};
-use noctis_core::sidebar_rows::Row as SidebarRow;
 
 /// Spacing after the view before the first listed header.
 const FIRST_HEADER_TOP_GAP: f64 = spacing::TIGHT;
@@ -583,89 +581,6 @@ impl WindowController {
         crate::app::save_all_sessions();
     }
 
-    /// Rebuilds the sidebar as space headers followed by their tab rows; rows follow the order of `tabs`.
-    pub(crate) fn arrange_tab_list(&self, tab_list: &NSStackView) {
-        let ivars = self.ivars();
-        let entries = self.regroup_sites();
-        let restore = if self.is_private() {
-            None
-        } else {
-            self.list_position_to_restore()
-        };
-        let text_alpha = if ivars.sidebar_compact.get() {
-            0.0
-        } else {
-            1.0
-        };
-        let tabs = ivars.tabs.borrow();
-        let rows = ivars.tab_rows.borrow();
-        let row_of = |id: TabId| tabs.iter().zip(rows.iter()).find(|(t, _)| t.id == id);
-        let mut order: Vec<Retained<NSView>> = Vec::new();
-        let mut keep_folders = Vec::new();
-        let mut keep_stacks = Vec::new();
-        let mut keep_new_tab_rows = Vec::new();
-        let mut split_shown = Vec::new();
-        for entry in &entries {
-            match entry {
-                SidebarRow::Folder {
-                    space: Some(space),
-                    folder,
-                    hidden,
-                } => {
-                    let folders = tab_groups::folders(Some(space));
-                    if let Some(folder) = folders.iter().find(|f| f.id == *folder) {
-                        let header = self.folder_header(tab_list, space, folder, text_alpha);
-                        header.setHidden(*hidden);
-                        order.push(Retained::into_super(Retained::into_super(header)));
-                        keep_folders.push((space.clone(), folder.id.clone()));
-                    }
-                }
-                SidebarRow::Space { .. } | SidebarRow::Folder { space: None, .. } => {}
-                SidebarRow::Group {
-                    space,
-                    host,
-                    members,
-                    collapsed,
-                    hidden,
-                } => {
-                    let members: Vec<&Tab> = members
-                        .iter()
-                        .filter_map(|id| row_of(*id).map(|(t, _)| t))
-                        .collect();
-                    if let Some(header) =
-                        self.group_header(tab_list, space, host, &members, *collapsed, text_alpha)
-                    {
-                        header.setHidden(*hidden);
-                        order.push(Retained::into_super(Retained::into_super(header)));
-                    }
-                    keep_stacks.push((space.clone(), host.clone()));
-                }
-                SidebarRow::Tab { id, hidden } => {
-                    if let Some(entry) = row_of(*id) {
-                        self.push_tab_row(&mut order, entry, *hidden, &mut split_shown);
-                    }
-                }
-                SidebarRow::NewTab { space, hidden } => {
-                    let row = self.space_new_tab_row(tab_list, space);
-                    // The narrow sidebar has no room for it.
-                    row.setHidden(*hidden || ivars.sidebar_compact.get());
-                    order.push(Retained::into_super(Retained::into_super(row)));
-                    keep_new_tab_rows.push(space.clone());
-                }
-            }
-        }
-        drop((tabs, rows));
-        self.refresh_new_tab_rows(&keep_new_tab_rows, text_alpha);
-        self.prune_folder_headers(&keep_folders);
-        self.prune_stack_headers(&keep_stacks);
-        self.refresh_split_groups(&split_shown);
-        set_arranged(tab_list, &order);
-        if let Some(y) = restore {
-            self.scroll_list_to(y);
-        }
-        self.stop_list_motion_if_rearranged();
-    }
-
     /// Updates the marks and dots the headers show.
     pub(crate) fn refresh_space_header_marks(&self) {
         self.refresh_swift_sidebar();
@@ -1076,24 +991,6 @@ impl WindowController {
         }
         self.sync_tab_panels();
         self.refresh_tab_list();
-    }
-}
-
-/// Makes `order` the stack's arranged views, if it is not already.
-fn set_arranged(stack: &NSStackView, order: &[Retained<NSView>]) {
-    let current = stack.arrangedSubviews();
-    let same = current.len() == order.len()
-        && current
-            .iter()
-            .zip(order.iter())
-            .all(|(a, b)| is_same_object(&*a, &**b));
-    if !same {
-        for view in &current {
-            stack.removeArrangedSubview(&view);
-        }
-        for view in order {
-            stack.addArrangedSubview(view);
-        }
     }
 }
 

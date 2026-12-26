@@ -14,19 +14,12 @@ use std::cell::{Cell, RefCell};
 use noctis_core::space_nav::Direction;
 use noctis_core::space_swipe::{Neighbors, Phase, Step, SwipeTracker};
 use objc2::rc::Retained;
-use objc2::{
-    AllocAnyThread, DefinedClass, MainThreadMarker, MainThreadOnly, Message, define_class, msg_send,
-};
-use objc2_app_kit::{
-    NSAppearance, NSAppearanceCustomization, NSAppearanceNameAqua, NSAppearanceNameDarkAqua,
-    NSEvent, NSEventPhase, NSImage, NSResponder, NSScrollView, NSView, NSWorkspace,
-};
-use objc2_foundation::{NSPoint, NSRect};
+use objc2::{DefinedClass, MainThreadMarker, MainThreadOnly, Message, define_class, msg_send};
+use objc2_app_kit::{NSEvent, NSEventPhase, NSResponder, NSScrollView, NSView, NSWorkspace};
 
 use super::{WindowController, controller_for_view};
 use crate::space::{self, SpaceId};
 use crate::swift_ui::contract::SidebarUpdate;
-use crate::ui;
 use crate::ui::tokens::motion;
 
 /// Seconds for the list to settle after the fingers lift.
@@ -59,43 +52,6 @@ pub(crate) enum SwipeAction {
 fn reduce_motion() -> bool {
     NSWorkspace::sharedWorkspace().accessibilityDisplayShouldReduceMotion()
 }
-
-/// `rect` of `view` as it looks at rest. Drawn into an image, the sidebar's vibrant colors would
-/// lose the blending that brightens them on screen, so it is drawn in its theme's plain appearance.
-pub(super) fn snapshot_rect(view: &NSView, rect: NSRect) -> Option<Retained<NSImage>> {
-    // SAFETY: Reads AppKit-defined constants.
-    let (aqua, dark) = unsafe { (NSAppearanceNameAqua, NSAppearanceNameDarkAqua) };
-    let plain = NSAppearance::appearanceNamed(if ui::is_dark(&view.effectiveAppearance()) {
-        dark
-    } else {
-        aqua
-    });
-    let previous = view.appearance();
-    view.setAppearance(plain.as_deref());
-    let bitmap = view.bitmapImageRepForCachingDisplayInRect(rect);
-    if let Some(bitmap) = &bitmap {
-        view.cacheDisplayInRect_toBitmapImageRep(rect, bitmap);
-    }
-    view.setAppearance(previous.as_deref());
-    let image = NSImage::initWithSize(NSImage::alloc(), rect.size);
-    image.addRepresentation(&Retained::into_super(bitmap?));
-    Some(image)
-}
-
-define_class!(
-    /// Not hit by the mouse, so events reach the list below it.
-    #[unsafe(super(NSView, NSResponder, objc2_foundation::NSObject))]
-    #[thread_kind = MainThreadOnly]
-    #[name = "NoctisSlideOverlay"]
-    pub(super) struct PassThroughView;
-
-    impl PassThroughView {
-        #[unsafe(method_id(hitTest:))]
-        fn hit_test(&self, _point: NSPoint) -> Option<Retained<NSView>> {
-            None
-        }
-    }
-);
 
 define_class!(
     /// The tab list's scroll view: horizontal swipes switch spaces.
@@ -230,7 +186,6 @@ impl WindowController {
     }
 
     fn start_space_slide(&self) {
-        self.stop_list_motion();
         if reduce_motion() {
             return;
         }
