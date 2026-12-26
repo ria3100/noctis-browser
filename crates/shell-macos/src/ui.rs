@@ -4,18 +4,8 @@
 
 //! Small helpers that build AppKit views.
 
-pub(crate) mod button;
-pub(crate) mod field;
-pub(crate) mod form;
-pub(crate) mod gallery;
-pub(crate) mod help_button;
 pub(crate) mod hover;
 pub(crate) mod icon_button;
-pub(crate) mod list_row;
-pub(crate) mod live_menu;
-pub(crate) mod multiline_field;
-pub(crate) mod reveal;
-pub(crate) mod row;
 pub(crate) mod tokens;
 
 use crate::cocoa::keep_when_closed;
@@ -24,14 +14,12 @@ use objc2::rc::Retained;
 use objc2::runtime::{AnyObject, Sel};
 use objc2::{MainThreadMarker, MainThreadOnly, Message, define_class, msg_send};
 use objc2_app_kit::{
-    NSAlert, NSAppearance, NSAppearanceCustomization,
-    NSAppearanceNameAccessibilityHighContrastAqua,
+    NSAppearance, NSAppearanceCustomization, NSAppearanceNameAccessibilityHighContrastAqua,
     NSAppearanceNameAccessibilityHighContrastDarkAqua, NSAppearanceNameAqua,
     NSAppearanceNameDarkAqua, NSApplication, NSAutoresizingMaskOptions, NSBackingStoreType, NSBox,
-    NSBoxType, NSButton, NSColor, NSEvent, NSEventMask, NSEventModifierFlags, NSEventType, NSFont,
-    NSImage, NSResponder, NSTextField, NSTitlePosition, NSView, NSVisualEffectBlendingMode,
-    NSVisualEffectMaterial, NSVisualEffectState, NSVisualEffectView, NSWindow, NSWindowStyleMask,
-    NSWorkspace,
+    NSBoxType, NSButton, NSColor, NSEventModifierFlags, NSEventType, NSImage, NSResponder,
+    NSTitlePosition, NSView, NSVisualEffectBlendingMode, NSVisualEffectMaterial,
+    NSVisualEffectState, NSVisualEffectView, NSWindow, NSWindowStyleMask, NSWorkspace,
 };
 use objc2_foundation::{NSArray, NSObject, NSPoint, NSRect, NSSize, NSString};
 use std::cell::Cell;
@@ -114,20 +102,6 @@ pub(crate) fn symbol_button(
     let button =
         unsafe { NSButton::buttonWithImage_target_action(&image, Some(target), Some(action), mtm) };
     button.setBordered(false);
-    button
-}
-
-/// Muted SF Symbols button for Auto Layout (inside the sidebar or address bar).
-pub(crate) fn secondary_symbol_button(
-    mtm: MainThreadMarker,
-    symbol: &str,
-    description: &str,
-    target: &AnyObject,
-    action: Sel,
-) -> Retained<NSButton> {
-    let button = symbol_button(mtm, symbol, description, target, action);
-    button.setContentTintColor(Some(&tokens::color::secondary_text()));
-    button.setTranslatesAutoresizingMaskIntoConstraints(false);
     button
 }
 
@@ -215,7 +189,7 @@ pub(crate) fn set_chrome_backdrop_active(backdrop: &NSVisualEffectView, active: 
     );
 }
 
-pub(crate) fn set_chrome_backdrop_tint(backdrop: &NSVisualEffectView, alpha: f64) {
+fn set_chrome_backdrop_tint(backdrop: &NSVisualEffectView, alpha: f64) {
     // The tint view is the first subview added by chrome_backdrop.
     let subviews = backdrop.subviews();
     if let Some(tint) = subviews
@@ -224,26 +198,6 @@ pub(crate) fn set_chrome_backdrop_tint(backdrop: &NSVisualEffectView, alpha: f64
     {
         tint.setFillColor(&chrome_backdrop_tint(alpha));
     }
-}
-
-/// A single-line note in the small size and the secondary label color.
-pub(crate) fn caption_label(mtm: MainThreadMarker, text: &str) -> Retained<NSTextField> {
-    let label = NSTextField::labelWithString(&NSString::from_str(text), mtm);
-    label.setFont(Some(&NSFont::systemFontOfSize(tokens::text::caption())));
-    label.setTextColor(Some(&tokens::color::secondary_text()));
-    label
-}
-
-/// The faint, bordered box behind a large text field, rounded by `corner_radius`.
-pub(crate) fn field_box(mtm: MainThreadMarker, corner_radius: f64) -> Retained<NSBox> {
-    let field_box = NSBox::new(mtm);
-    field_box.setBoxType(NSBoxType::Custom);
-    field_box.setTitlePosition(NSTitlePosition::NoTitle);
-    field_box.setBorderWidth(1.0);
-    field_box.setCornerRadius(corner_radius);
-    field_box.setFillColor(&tokens::fill::color(tokens::fill::HOVER));
-    field_box.setBorderColor(&tokens::fill::border());
-    field_box
 }
 
 /// Rounds the corners and clips overflowing content.
@@ -441,8 +395,6 @@ pub(crate) fn make_panel_window(
     window
 }
 
-/// Key code of Esc.
-const ESCAPE_KEY_CODE: u16 = 53;
 /// Key codes of Return and of Enter on the numeric keypad.
 const RETURN_KEY_CODES: [u16; 2] = [36, 76];
 
@@ -453,152 +405,6 @@ pub(crate) fn current_return_key(mtm: MainThreadMarker) -> Option<NSEventModifie
         .currentEvent()
         .filter(|e| e.r#type() == NSEventType::KeyDown && RETURN_KEY_CODES.contains(&e.keyCode()))
         .map(|e| e.modifierFlags())
-}
-
-/// Removes its key monitor when dropped.
-pub(crate) struct EscapeMonitor(Option<Retained<AnyObject>>);
-
-impl Drop for EscapeMonitor {
-    fn drop(&mut self) {
-        if let Some(monitor) = self.0.take() {
-            // SAFETY: The monitor was returned by addLocalMonitorForEventsMatchingMask_handler and
-            // is removed only once.
-            unsafe { NSEvent::removeMonitor(&monitor) };
-        }
-    }
-}
-
-/// Confirmation of an action that cannot be undone: Cancel becomes the default button (Return)
-/// and also answers Esc, and the confirm button is marked destructive. Keep the returned monitor
-/// until the alert is answered.
-pub(crate) fn cancel_by_default(
-    alert: &NSAlert,
-    confirm: &NSButton,
-    cancel: &NSButton,
-) -> EscapeMonitor {
-    confirm.setKeyEquivalent(&NSString::from_str(""));
-    confirm.setHasDestructiveAction(true);
-    cancel.setKeyEquivalent(&NSString::from_str("\r"));
-    close_on_escape(alert, cancel)
-}
-
-/// Adds a Cancel (or Close) button titled `title` that Esc presses. AppKit gives Esc only to a
-/// button titled "Cancel" in English, so localized titles need it set.
-pub(crate) fn add_cancel_button(alert: &NSAlert, title: &str) -> Retained<NSButton> {
-    let button = alert.addButtonWithTitle(&NSString::from_str(title));
-    button.setKeyEquivalent(&NSString::from_str("\u{1b}"));
-    button
-}
-
-/// Esc presses `button` of `alert`, which keeps its own key equivalent (such as Return on the
-/// default button). Keep the returned monitor until the alert is answered.
-pub(crate) fn close_on_escape(alert: &NSAlert, button: &NSButton) -> EscapeMonitor {
-    let window = alert.window();
-    let button = button.retain();
-    let handler = RcBlock::new(move |event: NonNull<NSEvent>| -> *mut NSEvent {
-        // SAFETY: AppKit passes a valid event.
-        let event = unsafe { event.as_ref() };
-        let in_alert = event.windowNumber() == window.windowNumber();
-        if in_alert && event.keyCode() == ESCAPE_KEY_CODE {
-            // SAFETY: Clicking the alert's own button with no sender.
-            unsafe { button.performClick(None) };
-            return std::ptr::null_mut();
-        }
-        std::ptr::from_ref(event).cast_mut()
-    });
-    // SAFETY: The handler returns the event unchanged or nil, as the API requires.
-    let monitor = unsafe {
-        NSEvent::addLocalMonitorForEventsMatchingMask_handler(NSEventMask::KeyDown, &handler)
-    };
-    EscapeMonitor(monitor)
-}
-
-/// A question that grants something and should not be answered by a stray keystroke: Return does
-/// nothing, Esc answers `deny`, and the keyboard focus starts on `focus` (with Full Keyboard Access
-/// on), never on `allow`. `allow` is then chosen by clicking it, or by Space once focused. Call
-/// after the alert's accessory view is set, and keep the returned monitor until it is answered.
-pub(crate) fn no_default_button(
-    alert: &NSAlert,
-    allow: &NSButton,
-    deny: &NSButton,
-    focus: &NSView,
-) -> EscapeMonitor {
-    allow.setKeyEquivalent(&NSString::from_str(""));
-    deny.setKeyEquivalent(&NSString::from_str("\u{1b}"));
-    alert.layout();
-    let window = alert.window();
-    window.setDefaultButtonCell(None);
-    window.setAutorecalculatesKeyViewLoop(true);
-    window.setInitialFirstResponder(Some(focus));
-    let handler = RcBlock::new(move |event: NonNull<NSEvent>| -> *mut NSEvent {
-        // SAFETY: AppKit passes a valid event.
-        let event = unsafe { event.as_ref() };
-        let swallow = event.windowNumber() == window.windowNumber()
-            && RETURN_KEY_CODES.contains(&event.keyCode());
-        if swallow {
-            std::ptr::null_mut()
-        } else {
-            std::ptr::from_ref(event).cast_mut()
-        }
-    });
-    // SAFETY: The handler returns the event unchanged or nil, as the API requires.
-    let monitor = unsafe {
-        NSEvent::addLocalMonitorForEventsMatchingMask_handler(NSEventMask::KeyDown, &handler)
-    };
-    EscapeMonitor(monitor)
-}
-
-/// Stops watching text fields when dropped (see `enable_when_filled`).
-pub(crate) struct TextWatch(
-    Vec<Retained<objc2::runtime::ProtocolObject<dyn objc2::runtime::NSObjectProtocol>>>,
-);
-
-impl Drop for TextWatch {
-    fn drop(&mut self) {
-        let center = objc2_foundation::NSNotificationCenter::defaultCenter();
-        for observer in self.0.drain(..) {
-            // SAFETY: The observer was returned by addObserverForName and is removed only once.
-            unsafe { center.removeObserver(observer.as_ref()) };
-        }
-    }
-}
-
-/// Keeps `button` enabled only while every field in `fields` has text other than spaces. Keep the
-/// returned value as long as the fields are shown.
-pub(crate) fn enable_when_filled(
-    button: &NSButton,
-    fields: &[Retained<objc2_app_kit::NSTextField>],
-) -> TextWatch {
-    let fields: Vec<_> = fields.to_vec();
-    let update = {
-        let button = button.retain();
-        let fields = fields.clone();
-        move || {
-            let filled = fields
-                .iter()
-                .all(|field| !field.stringValue().to_string().trim().is_empty());
-            button.setEnabled(filled);
-        }
-    };
-    update();
-    let block = RcBlock::new(move |_: NonNull<objc2_foundation::NSNotification>| update());
-    let center = objc2_foundation::NSNotificationCenter::defaultCenter();
-    let observers = fields
-        .iter()
-        .map(|field| {
-            // SAFETY: Text fields post this notification on the main thread, and without a queue
-            // the block runs there synchronously; the observer is removed by TextWatch.
-            unsafe {
-                center.addObserverForName_object_queue_usingBlock(
-                    Some(objc2_app_kit::NSControlTextDidChangeNotification),
-                    Some(field),
-                    None,
-                    &block,
-                )
-            }
-        })
-        .collect();
-    TextWatch(observers)
 }
 
 #[cfg(test)]

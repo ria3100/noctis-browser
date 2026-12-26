@@ -2,7 +2,7 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-//! The downloads button's ring and popover drawn in Swift (`NOCTIS_SWIFT_UI=1`). The button, the
+//! The downloads button's ring and popover drawn in Swift. The button, the
 //! popover and what may be done to a download stay in Rust.
 
 use std::cell::RefCell;
@@ -14,8 +14,8 @@ use objc2::{DefinedClass, MainThreadOnly, Message};
 use objc2_foundation::NSSize;
 
 use super::{
-    Content, PANEL_WIDTH, ROW_CANCEL, ROW_OPEN, ROW_PAUSE, ROW_RESUME, ROW_RETRY, ROW_REVEAL,
-    offers, row_actions,
+    PANEL_WIDTH, ROW_CANCEL, ROW_OPEN, ROW_PAUSE, ROW_RESUME, ROW_RETRY, ROW_REVEAL, offers,
+    row_actions,
 };
 use crate::downloads::{self, Entry};
 use crate::swift_ui::SwiftView;
@@ -59,9 +59,6 @@ thread_local! {
 }
 
 pub(super) fn make_ring() -> Option<SwiftView> {
-    if !crate::swift_ui::enabled() {
-        return None;
-    }
     crate::swift_ui::make_download_ring_view(&DownloadRingSnapshot { fraction: None })
 }
 
@@ -70,11 +67,8 @@ pub(super) fn update_ring(view: &SwiftView, fraction: Option<f64>) {
 }
 
 impl WindowController {
-    /// The Swift popover content, or `None` to use the AppKit one.
+    /// The content of the popover.
     pub(super) fn make_swift_downloads_panel(&self) -> Option<SwiftView> {
-        if !crate::swift_ui::enabled() {
-            return None;
-        }
         let controller = Weak::from_retained(&self.retain());
         crate::swift_ui::make_downloads_view(&self.downloads_snapshot(), move |action| {
             if let (Some(controller), Action::Downloads { action }) = (controller.load(), action) {
@@ -114,7 +108,6 @@ impl WindowController {
             DownloadsAction::Resized { height } => {
                 let panel = self.ivars().downloads_panel.borrow().clone();
                 if let Some(panel) = panel
-                    && matches!(panel.content, Content::Swift(_))
                     && is_panel_height(height)
                 {
                     panel

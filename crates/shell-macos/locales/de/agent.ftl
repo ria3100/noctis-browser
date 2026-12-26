@@ -7,7 +7,6 @@ agent-summarize-prompt = Fasse diese Seite auf Deutsch zusammen.
 agent-chat-picker = Agent
 agent-chat-new = Neuer Agent
 agent-chat-more = Mehr
-agent-chat-hidden-tabs = Ausgeblendete Tabs
 agent-chat-hidden-tabs-header = { $count ->
         [one] 1 ausgeblendeter Tab
        *[other] { $count } ausgeblendete Tabs
@@ -22,7 +21,6 @@ agent-chat-send-tooltip = Senden (Eingabetaste)
 agent-chat-stop = Stoppen
 agent-chat-attach = Tab anhängen
 agent-chat-attach-none = Keine Tabs zum Anhängen
-agent-chat-detach = Anhang entfernen
 agent-chat-detach-tooltip = { $title } (zum Entfernen klicken)
 agent-chat-compare-header = Tab zum Vergleich mit dem aktuellen Tab
 agent-chat-compare-none = Keine Tabs zum Vergleichen

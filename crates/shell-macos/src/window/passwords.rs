@@ -136,7 +136,6 @@ impl WindowController {
 
     pub(crate) fn refresh_password_button(&self) {
         let shown = self.password_button_shown();
-        self.draw_password_button(shown);
         self.note_toolbar_drawn(|s| s.password = shown);
     }
 
@@ -147,11 +146,5 @@ impl WindowController {
             .borrow()
             .iter()
             .any(|t| Some(t.id) == active && t.has_password_field)
-    }
-
-    pub(super) fn draw_password_button(&self, shown: bool) {
-        if let Some(button) = self.ivars().password_button.get() {
-            button.setHidden(!shown);
-        }
     }
 }

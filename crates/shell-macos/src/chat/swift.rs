@@ -2,20 +2,20 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-//! The agent column's header and input box drawn in Swift (`NOCTIS_SWIFT_UI=1`). The conversation
-//! view, the message input, the menus and what each action does stay in Rust.
+//! The agent column's header and input box drawn in Swift. The conversation view, the message
+//! input, the menus and what each action does stay in Rust.
 
 use objc2::rc::Weak;
-use objc2::{DefinedClass, MainThreadOnly, Message};
-use objc2_app_kit::{NSLayoutConstraint, NSVisualEffectView};
+use objc2::{DefinedClass, Message};
+use objc2_app_kit::{NSLayoutConstraint, NSScrollView, NSTextField, NSVisualEffectView};
 use objc2_foundation::{NSArray, NSPoint};
+use objc2_web_kit::WKWebView;
 
 use super::{
-    AgentKind, CHIP_TITLE_MAX_CHARS, ChatPanel, INPUT_MARGIN, PADDING, SessionId, chat_html,
-    make_chat_web_view, menu_title, place_input, truncate,
+    AgentKind, CHIP_TITLE_MAX_CHARS, ChatPanel, INPUT_MARGIN, PADDING, SessionId, menu_title,
+    place_input, truncate,
 };
 use crate::agent;
-use crate::cocoa::WebViewExt;
 use crate::swift_ui::SwiftView;
 use crate::swift_ui::contract::{
     Action, ChatAction, ChatChip, ChatComposerSnapshot, ChatHeaderSnapshot, ChatMenu,
@@ -28,11 +28,15 @@ pub(super) struct Parts {
 }
 
 impl ChatPanel {
-    /// Fills `root` with the Swift header and input box; `false` to build the AppKit ones.
-    pub(super) fn build_swift(&self, root: &NSVisualEffectView) -> bool {
-        if !crate::swift_ui::enabled() {
-            return false;
-        }
+    /// Fills `root` with the header, the conversation and the input box, which holds the message
+    /// input `scroll` and its `placeholder`.
+    pub(super) fn add_swift_parts(
+        &self,
+        root: &NSVisualEffectView,
+        web_view: &WKWebView,
+        scroll: &NSScrollView,
+        placeholder: &NSTextField,
+    ) {
         let panel = Weak::from_retained(&self.retain());
         let header =
             crate::swift_ui::make_chat_header_view(&self.header_snapshot(), move |action| {
@@ -56,21 +60,14 @@ impl ChatPanel {
             },
         );
         let (Some(header), Some(composer)) = (header, composer) else {
-            return false;
+            return;
         };
 
-        let web_view = make_chat_web_view(self.mtm());
-        // SAFETY: The delegate is weak; WindowController keeps the ChatPanel alive until the window closes.
-        unsafe {
-            web_view.setNavigationDelegate(Some(objc2::runtime::ProtocolObject::from_ref(self)));
-        }
-        web_view.setTranslatesAutoresizingMaskIntoConstraints(false);
-        let (scroll, input, placeholder) = self.make_input();
         root.addSubview(&header.view);
-        root.addSubview(&web_view);
+        root.addSubview(web_view);
         root.addSubview(&composer.view);
-        composer.view.addSubview(&scroll);
-        composer.view.addSubview(&placeholder);
+        composer.view.addSubview(scroll);
+        composer.view.addSubview(placeholder);
         let constraints = [
             header
                 .view
@@ -110,16 +107,8 @@ impl ChatPanel {
                 .constraintEqualToAnchor_constant(&root.bottomAnchor(), -INPUT_MARGIN),
         ];
         NSLayoutConstraint::activateConstraints(&NSArray::from_retained_slice(&constraints));
-        place_input(&composer.view, &scroll, &placeholder);
-
-        let ivars = self.ivars();
-        let _ = ivars.root.set(root.retain());
-        let _ = ivars.web_view.set(web_view.clone());
-        let _ = ivars.input.set(input);
-        let _ = ivars.placeholder.set(placeholder);
-        let _ = ivars.swift.set(Parts { header, composer });
-        web_view.load_html(&chat_html(), None);
-        true
+        place_input(&composer.view, scroll, placeholder);
+        let _ = self.ivars().swift.set(Parts { header, composer });
     }
 
     pub(super) fn update_swift_header(&self) {

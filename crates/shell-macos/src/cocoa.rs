@@ -9,8 +9,8 @@ use objc2::rc::Retained;
 use objc2::runtime::{AnyObject, Sel};
 use objc2::{MainThreadMarker, MainThreadOnly};
 use objc2_app_kit::{
-    NSButton, NSControl, NSEventModifierFlags, NSMenuItem, NSPasteboardType,
-    NSPasteboardTypeString, NSPopUpButton, NSTextField, NSToolbarItem, NSWindow,
+    NSControl, NSEventModifierFlags, NSMenuItem, NSPasteboardType, NSPasteboardTypeString,
+    NSTextField, NSToolbarItem, NSWindow,
 };
 use objc2_foundation::{
     NSError, NSHTTPCookieAcceptPolicy, NSOperationQueue, NSString, NSURL, NSURLRequest,
@@ -78,36 +78,11 @@ pub(crate) fn menu_item(
     }
 }
 
-/// Appends an item to a pop-up button. Unlike `addItemWithTitle:`, an item with the same title
-/// is kept, so item indices stay in step with the list they were built from.
-pub(crate) fn add_popup_item(popup: &NSPopUpButton, title: &str) {
-    if let Some(menu) = popup.menu() {
-        menu.addItem(&menu_item(popup.mtm(), title, None, ""));
-    }
-}
-
 /// Attaches an object (retained by the item) for the action to read.
 pub(crate) fn set_represented_object(item: &NSMenuItem, object: &AnyObject) {
     // SAFETY: The item only retains representedObject; AppKit never uses it.
     // Readers check its type with a downcast.
     unsafe { item.setRepresentedObject(Some(object)) };
-}
-
-pub(crate) fn button(
-    mtm: MainThreadMarker,
-    title: &str,
-    target: &AnyObject,
-    action: Sel,
-) -> Retained<NSButton> {
-    // SAFETY: As for `TargetAction`: weak target, action checked before sending.
-    unsafe {
-        NSButton::buttonWithTitle_target_action(
-            &NSString::from_str(title),
-            Some(target),
-            Some(action),
-            mtm,
-        )
-    }
 }
 
 /// Prevents AppKit from releasing the window on close, which would double-free with `Retained`.

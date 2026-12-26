@@ -127,6 +127,7 @@ public struct FormLinkRow: View {
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(label)
         .accessibilityAddTraits(.isButton)
+        .accessibilityAction(.default, action)
     }
 }
 

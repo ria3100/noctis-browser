@@ -15,8 +15,7 @@ use std::rc::Rc;
 use objc2::encode::{Encoding, RefEncode};
 use objc2::rc::{Retained, Weak};
 use objc2::runtime::{AnyClass, AnyObject, Sel};
-use objc2::{MainThreadOnly, Message, msg_send};
-use objc2_app_kit::{NSAlert, NSAlertSecondButtonReturn, NSAlertStyle};
+use objc2::{Message, msg_send};
 use objc2_foundation::{
     NSArray, NSData, NSError, NSInteger, NSString, NSURL, NSURLAuthenticationChallenge,
     NSURLCredential, NSURLErrorServerCertificateHasBadDate,
@@ -448,31 +447,7 @@ impl WindowController {
         let Some((title, message)) = security_text(state, &host) else {
             return;
         };
-        if crate::swift_ui::enabled() {
-            self.present_security_sheet(web_view, title, message, state);
-            return;
-        }
-        let alert = NSAlert::new(self.mtm());
-        alert.setAlertStyle(NSAlertStyle::Informational);
-        alert.setMessageText(&NSString::from_str(&title));
-        alert.setInformativeText(&NSString::from_str(&message));
-        let ok = alert.addButtonWithTitle(&NSString::from_str(&tr!("privacy-ok")));
-        let escape = crate::ui::close_on_escape(&alert, &ok);
-        if let Some(controls) = self.site_permission_controls(web_view) {
-            alert.setAccessoryView(Some(&controls));
-        }
-        let can_show_certificate = has_certificate(web_view, state);
-        if can_show_certificate {
-            alert.addButtonWithTitle(&NSString::from_str(&tr!("privacy-show-certificate")));
-        }
-        let this = self.retain();
-        let web_view = web_view.retain();
-        self.present_alert_sheet(&alert, move |response| {
-            let _ = &escape;
-            if can_show_certificate && response == NSAlertSecondButtonReturn {
-                this.show_certificate(&web_view);
-            }
-        });
+        self.present_security_sheet(web_view, title, message, state);
     }
 
     /// The security info as a Swift sheet. It tells about the page shown when it opened, so it is

@@ -10,27 +10,22 @@ use std::cell::RefCell;
 use std::collections::HashMap;
 
 use objc2::rc::Retained;
-use objc2::{DefinedClass, MainThreadOnly, Message, define_class, msg_send, sel};
-use objc2_app_kit::{
-    NSBox, NSBoxType, NSColor, NSEvent, NSImageView, NSLineBreakMode, NSMenu, NSMenuItem,
-    NSResponder, NSStackView, NSTextField, NSTitlePosition, NSView,
-};
-use objc2_foundation::{NSObject, NSPoint, NSSize, NSString};
+use objc2::{DefinedClass, MainThreadOnly, Message, sel};
+use objc2_app_kit::{NSMenu, NSMenuItem};
+use objc2_foundation::NSString;
 
 use super::site_stacks::{site_host, stack_name, tab_title, tab_url};
-use super::{TabId, WindowController, all_controllers, controller_for_view, save_all_sessions};
+use super::{TabId, WindowController, all_controllers, save_all_sessions};
 use crate::cocoa::{TargetAction, menu_item, set_represented_object};
 use crate::space::SpaceId;
 use crate::swift_ui::contract::SidebarUpdate;
-use crate::ui::tokens::{color, radius, spacing};
-use crate::ui::{is_same_object, symbol_image};
+use crate::ui::tokens::spacing;
 
 /// In the space's folder.
 const FOLDERS_FILE: &str = "tab-folders.json";
 const FOLDERS_VERSION: u32 = 1;
 
-/// Folder header height, also used as the indent of tabs in a folder.
-pub(crate) const FOLDER_HEADER_HEIGHT: f64 = 28.0;
+/// Indent of tabs in a folder.
 pub(crate) const FOLDER_INDENT: f64 = spacing::LARGE;
 
 #[derive(Clone)]
@@ -139,59 +134,6 @@ fn refresh_all() {
         controller.refresh_tab_list();
     }
     save_all_sessions();
-}
-
-define_class!(
-    #[unsafe(super(NSBox, NSView, NSResponder, NSObject))]
-    #[thread_kind = MainThreadOnly]
-    #[name = "NoctisFolderHeaderView"]
-    pub(crate) struct FolderHeaderView;
-
-    impl FolderHeaderView {
-        #[unsafe(method_id(hitTest:))]
-        fn hit_test(&self, point: NSPoint) -> Option<Retained<NSView>> {
-            // SAFETY: Calls the superclass hitTest: with the same argument; it returns a view or nil.
-            let hit: Option<Retained<NSView>> = unsafe { msg_send![super(self), hitTest: point] };
-            // Receive clicks on the header itself, not on its icon or label.
-            hit.map(|_| Retained::into_super(Retained::into_super(self.retain())))
-        }
-
-        #[unsafe(method(mouseDown:))]
-        fn mouse_down(&self, _event: &NSEvent) {
-            if let Some(app) = controller_for_view(self) {
-                app.toggle_folder_of_header(self);
-            }
-        }
-
-        #[unsafe(method(mouseEntered:))]
-        fn mouse_entered(&self, _event: &NSEvent) {
-            if let Some(app) = controller_for_view(self) {
-                app.refresh_sidebar_hover();
-            }
-        }
-
-        #[unsafe(method(mouseExited:))]
-        fn mouse_exited(&self, _event: &NSEvent) {
-            if let Some(app) = controller_for_view(self) {
-                app.refresh_sidebar_hover();
-            }
-        }
-
-        #[unsafe(method(didCloseMenu:withEvent:))]
-        fn did_close_menu(&self, _menu: &NSMenu, _event: Option<&NSEvent>) {
-            if let Some(app) = controller_for_view(self) {
-                app.refresh_sidebar_hover();
-            }
-        }
-    }
-);
-
-pub(crate) struct FolderHeader {
-    pub(crate) space: SpaceId,
-    pub(crate) id: String,
-    pub(crate) view: Retained<FolderHeaderView>,
-    title: Retained<NSTextField>,
-    chevron: Retained<NSImageView>,
 }
 
 /// Menu item represented object identifying a folder (space ID and folder ID).
@@ -305,7 +247,7 @@ impl WindowController {
     /// Turns the folder's name in the Swift list into a field. Returns false where the name does
     /// not show.
     fn edit_folder_name(&self, space: &SpaceId, folder: &str) -> bool {
-        let shown = self.sidebar_in_swift() && !self.ivars().sidebar_compact.get();
+        let shown = !self.ivars().sidebar_compact.get();
         if shown {
             self.update_swift_sidebar(&SidebarUpdate::EditFolderName {
                 space: space.as_str().to_owned(),
@@ -425,20 +367,6 @@ impl WindowController {
         }
     }
 
-    fn toggle_folder_of_header(&self, view: &FolderHeaderView) {
-        let chevron = self
-            .ivars()
-            .folder_headers
-            .borrow()
-            .iter()
-            .find(|h| is_same_object(&*h.view, view))
-            .map(|h| h.chevron.clone())
-            .or_else(|| self.stack_header_chevron(view));
-        self.toggle_with_motion(view, chevron.as_deref(), || {
-            self.toggle_folder_or_stack(view);
-        });
-    }
-
     /// The menu of a folder's header.
     pub(crate) fn folder_menu(&self, space: &SpaceId, folder: &str) -> Retained<NSMenu> {
         let mtm = self.mtm();
@@ -463,145 +391,6 @@ impl WindowController {
             }
         });
         refresh_all();
-    }
-
-    fn toggle_folder_or_stack(&self, view: &FolderHeaderView) {
-        let found = self
-            .ivars()
-            .folder_headers
-            .borrow()
-            .iter()
-            .find(|h| is_same_object(&*h.view, view))
-            .map(|h| (h.space.clone(), h.id.clone()));
-        if let Some((space, folder)) = found {
-            Self::toggle_folder(&space, &folder);
-        } else {
-            // Site tab stack headers reuse the same view class.
-            self.toggle_stack_of_header(view);
-        }
-    }
-
-    pub(crate) fn folder_header(
-        &self,
-        tab_list: &NSStackView,
-        space: &SpaceId,
-        folder: &Folder,
-        text_alpha: f64,
-    ) -> Retained<FolderHeaderView> {
-        let index = self
-            .ivars()
-            .folder_headers
-            .borrow()
-            .iter()
-            .position(|h| h.space == *space && h.id == folder.id);
-        let index = index.unwrap_or_else(|| {
-            let header = self.make_folder_header(tab_list, space, &folder.id);
-            let mut headers = self.ivars().folder_headers.borrow_mut();
-            headers.push(header);
-            headers.len() - 1
-        });
-        let headers = self.ivars().folder_headers.borrow();
-        let header = &headers[index];
-        header
-            .title
-            .setStringValue(&NSString::from_str(&folder.name));
-        header.title.setAlphaValue(text_alpha);
-        header.chevron.setAlphaValue(text_alpha);
-        let (symbol, label) = if folder.collapsed {
-            ("chevron.right", tr!("sidebar-expand"))
-        } else {
-            ("chevron.down", tr!("sidebar-collapse"))
-        };
-        header
-            .chevron
-            .setImage(symbol_image(symbol, &label).as_deref());
-        header
-            .view
-            .setToolTip(Some(&NSString::from_str(&folder.name)));
-        header.view.clone()
-    }
-
-    pub(crate) fn prune_folder_headers(&self, keep: &[(SpaceId, String)]) {
-        self.ivars().folder_headers.borrow_mut().retain(|h| {
-            let alive = keep.iter().any(|(s, f)| *s == h.space && *f == h.id);
-            if !alive {
-                h.view.removeFromSuperview();
-            }
-            alive
-        });
-    }
-
-    fn make_folder_header(
-        &self,
-        tab_list: &NSStackView,
-        space: &SpaceId,
-        folder: &str,
-    ) -> FolderHeader {
-        let mtm = self.mtm();
-        // SAFETY: FolderHeaderView is an NSBox subclass that is usable after init.
-        let view: Retained<FolderHeaderView> =
-            unsafe { msg_send![FolderHeaderView::alloc(mtm), init] };
-        view.setCornerRadius(radius::ROW);
-        crate::ui::hover::track_hover(&view);
-        view.setBoxType(NSBoxType::Custom);
-        view.setTitlePosition(NSTitlePosition::NoTitle);
-        view.setBorderWidth(0.0);
-        view.setFillColor(&NSColor::clearColor());
-        view.setContentViewMargins(NSSize::new(0.0, 0.0));
-        view.setTranslatesAutoresizingMaskIntoConstraints(false);
-        let icon = NSImageView::new(mtm);
-        icon.setImage(symbol_image("folder", &tr!("sidebar-folder")).as_deref());
-        icon.setContentTintColor(Some(&color::secondary_text()));
-        let title = NSTextField::labelWithString(&NSString::from_str(""), mtm);
-        title.setFont(Some(&super::sidebar::row_title_font()));
-        title.setLineBreakMode(NSLineBreakMode::ByTruncatingTail);
-        title.setTextColor(Some(&color::secondary_text()));
-        title.setContentCompressionResistancePriority_forOrientation(
-            1.0,
-            objc2_app_kit::NSLayoutConstraintOrientation::Horizontal,
-        );
-        let chevron = NSImageView::new(mtm);
-        chevron.setContentTintColor(Some(&color::tertiary_text()));
-        let views: [&NSView; 3] = [&icon, &title, &chevron];
-        let stack =
-            NSStackView::stackViewWithViews(&objc2_foundation::NSArray::from_slice(&views), mtm);
-        stack.setSpacing(spacing::STANDARD);
-        stack.setCustomSpacing_afterView(super::sidebar::ROW_TITLE_GAP, &icon);
-        stack.setTranslatesAutoresizingMaskIntoConstraints(false);
-        let content = view.contentView().expect("NSBox has a content view");
-        content.addSubview(&stack);
-        tab_list.addArrangedSubview(&view);
-        for constraint in [
-            view.heightAnchor()
-                .constraintEqualToConstant(FOLDER_HEADER_HEIGHT),
-            view.widthAnchor()
-                .constraintEqualToAnchor(&tab_list.widthAnchor()),
-            stack.leadingAnchor().constraintEqualToAnchor_constant(
-                &content.leadingAnchor(),
-                super::sidebar::TAB_ICON_LEADING,
-            ),
-            stack
-                .trailingAnchor()
-                .constraintLessThanOrEqualToAnchor_constant(
-                    &content.trailingAnchor(),
-                    -spacing::STANDARD,
-                ),
-            stack
-                .centerYAnchor()
-                .constraintEqualToAnchor(&content.centerYAnchor()),
-        ] {
-            constraint.setActive(true);
-        }
-        let menu = self.folder_menu(space, folder);
-        // SAFETY: Sets the header's right-click menu, which the header retains.
-        unsafe { view.setMenu(Some(&menu)) };
-        FolderHeader {
-            space: space.clone(),
-            id: folder.to_owned(),
-            view,
-            title,
-            chevron,
-        }
     }
 
     pub(crate) fn rename_tab_folder(&self, sender: &NSMenuItem) {

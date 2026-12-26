@@ -40,11 +40,6 @@ use contract::Command;
 
 use crate::window::WindowController;
 
-/// Whether the Swift screens replace the AppKit ones.
-pub(crate) const fn enabled() -> bool {
-    true
-}
-
 /// Identifies one Swift view, so its actions reach its handler and its requests can be denied
 /// when it goes away.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -304,6 +299,7 @@ mod ffi {
             json: *const u8,
             len: usize,
         ) -> *mut c_void;
+        pub(super) fn noctis_ui_show_gallery();
         pub(super) fn noctis_ui_tour_view(view: u64, json: *const u8, len: usize) -> *mut c_void;
         pub(super) fn noctis_ui_library_view(view: u64, json: *const u8, len: usize)
         -> *mut c_void;
@@ -401,6 +397,16 @@ mod ffi {
         pub(super) fn noctis_ui_ping(view: u64, json: *const u8, len: usize);
         #[cfg(test)]
         pub(super) fn noctis_ui_ping_raw(sequence: u64) -> u64;
+        #[cfg(test)]
+        pub(super) fn noctis_ui_strip_cell(width: f64, dots: i64, gaps: i64, gap: f64) -> f64;
+    }
+}
+
+/// Opens the design system's gallery when `NOCTIS_DEBUG_DESIGN` is set (for development).
+pub(crate) fn show_debug_gallery() {
+    if std::env::var_os("NOCTIS_DEBUG_DESIGN").is_some() {
+        // SAFETY: Takes nothing and is called on the main thread, where the queue runs.
+        defer_to_swift(|| unsafe { ffi::noctis_ui_show_gallery() });
     }
 }
 
@@ -706,6 +712,10 @@ fn make_view_with(
         unsafe { Retained::from_raw(raw.cast::<NSView>()) }
     });
     let Some(view) = view else {
+        eprintln!(
+            "swift_ui: no view for {}",
+            std::any::type_name_of_val(snapshot)
+        );
         close_view(id);
         return None;
     };
@@ -831,6 +841,26 @@ mod tests {
         assert_eq!(super::base64(b"foo"), "Zm9v");
         assert_eq!(super::base64(b"foobar"), "Zm9vYmFy");
         assert_eq!(super::base64(&[0xff, 0xfe]), "//4=");
+    }
+
+    /// The width of each dot in the row of space dots; negative when only the current one has its
+    /// full size.
+    fn strip_cell(width: f64, dots: i64, gaps: i64) -> f64 {
+        // SAFETY: A plain C call without state.
+        unsafe { ffi::noctis_ui_strip_cell(width, dots, gaps, 8.0) }
+    }
+
+    #[test]
+    fn space_dots_keep_their_size_while_they_fit_then_shrink_then_scroll() {
+        let same = |a: f64, b: f64| (a - b).abs() < f64::EPSILON;
+        assert!(same(strip_cell(190.0, 4, 0), 47.0));
+        assert!(same(strip_cell(190.0, 7, 0), -27.0));
+        assert!(
+            same(strip_cell(190.0, 5, 1), 36.0),
+            "profile gaps take room first"
+        );
+        assert!(same(strip_cell(190.0, 15, 0), -17.0), "the row scrolls");
+        assert!(strip_cell(0.0, 3, 0) < 0.0);
     }
 
     use super::*;

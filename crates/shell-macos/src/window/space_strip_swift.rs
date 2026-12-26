@@ -2,7 +2,7 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-//! The row of space dots drawn in Swift (`NOCTIS_SWIFT_UI=1`). Rust decides what it shows,
+//! The row of space dots drawn in Swift. Rust decides what it shows,
 //! switches and moves spaces and opens the menus; Swift lays out the dots, scrolls them and
 //! follows drags.
 
@@ -29,16 +29,13 @@ pub(crate) struct SpaceStripSwift {
 }
 
 impl WindowController {
-    /// Puts the Swift row in `sidebar`, its bottom `gap` above `below`; None without
-    /// `NOCTIS_SWIFT_UI=1` or if it could not be made.
+    /// Puts the Swift row in `sidebar`, its bottom `bottom` above the sidebar's; None if
+    /// it could not be made.
     pub(crate) fn add_swift_space_strip(
         &self,
         sidebar: &NSView,
         bottom: f64,
     ) -> Option<Retained<NSView>> {
-        if !crate::swift_ui::enabled() {
-            return None;
-        }
         let strip = self.swift_space_strip();
         let window = Weak::from(self);
         let view = crate::swift_ui::make_space_strip_view(
@@ -77,19 +74,18 @@ impl WindowController {
         Some(ns_view)
     }
 
-    /// Sends the row to Swift; false when it is not drawn in Swift.
-    pub(super) fn refresh_swift_space_strip(&self) -> bool {
+    /// Sends the row to Swift.
+    pub(super) fn refresh_swift_space_strip(&self) {
         let Some(swift) = self.ivars().space_strip_swift.get() else {
-            return false;
+            return;
         };
         let strip = self.swift_space_strip();
         swift.height.setConstant(self.swift_strip_height(&strip));
         swift.view.view.setHidden(!strip.shown);
         swift.view.update(&strip);
-        true
     }
 
-    /// The row keeps its room in the narrow sidebar, where it hides, as the AppKit row does.
+    /// The row keeps its room in the narrow sidebar, where it hides.
     fn swift_strip_height(&self, strip: &SpaceStrip) -> f64 {
         if self.is_private() {
             0.0

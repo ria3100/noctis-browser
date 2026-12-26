@@ -146,7 +146,7 @@ define_class!(
             open_pending_urls(mtm);
             show_debug_chat();
             show_debug_settings();
-            crate::ui::gallery::show_if_requested(mtm);
+            crate::swift_ui::show_debug_gallery();
         }
 
         /// Asks first while a terminal runs a program, then saves every window's tabs before
@@ -399,7 +399,7 @@ pub(crate) fn open_first_window(mtm: MainThreadMarker, url: Option<Url>) {
     open_pending_urls(mtm);
     show_debug_chat();
     show_debug_settings();
-    crate::ui::gallery::show_if_requested(mtm);
+    crate::swift_ui::show_debug_gallery();
 }
 
 fn licenses_url() -> Option<Url> {

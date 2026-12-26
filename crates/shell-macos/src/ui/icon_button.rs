@@ -24,9 +24,6 @@ use crate::cocoa::TargetAction;
 /// Side of the background of small buttons, such as those in rows.
 pub(crate) const SIZE: f64 = 22.0;
 
-/// Handles a press before the button does; returns whether it did.
-pub(crate) type PressHandler = fn(&IconButton, &NSEvent) -> bool;
-
 pub(crate) struct State {
     hovered: Cell<bool>,
     on: Cell<bool>,
@@ -38,7 +35,6 @@ pub(crate) struct State {
     /// Centers the background on the icon rather than the bounds (AppKit draws some icons
     /// slightly off center).
     centers_on_image: Cell<bool>,
-    press: Cell<Option<PressHandler>>,
 }
 
 define_class!(
@@ -72,22 +68,6 @@ define_class!(
             let () = unsafe { msg_send![super(self), updateTrackingAreas] };
         }
 
-        #[unsafe(method(becomeFirstResponder))]
-        fn become_first_responder(&self) -> bool {
-            // SAFETY: Calls NSResponder's implementation of the same method.
-            let became: bool = unsafe { msg_send![super(self), becomeFirstResponder] };
-            super::reveal::focus_changed(self, became);
-            became
-        }
-
-        #[unsafe(method(resignFirstResponder))]
-        fn resign_first_responder(&self) -> bool {
-            // SAFETY: Calls NSResponder's implementation of the same method.
-            let resigned: bool = unsafe { msg_send![super(self), resignFirstResponder] };
-            super::reveal::focus_changed(self, !resigned);
-            resigned
-        }
-
         #[unsafe(method(mouseEntered:))]
         fn mouse_entered(&self, _event: &NSEvent) {
             self.set_hovered(true);
@@ -96,19 +76,6 @@ define_class!(
         #[unsafe(method(mouseExited:))]
         fn mouse_exited(&self, _event: &NSEvent) {
             self.set_hovered(false);
-        }
-
-        #[unsafe(method(mouseDown:))]
-        fn mouse_down(&self, event: &NSEvent) {
-            let handled = self
-                .ivars()
-                .press
-                .get()
-                .is_some_and(|press| press(self, event));
-            if !handled {
-                // SAFETY: Calls NSButton's implementation with the received event unchanged.
-                let () = unsafe { msg_send![super(self), mouseDown: event] };
-            }
         }
 
         #[unsafe(method(willOpenMenu:withEvent:))]
@@ -195,7 +162,6 @@ impl IconButton {
             tints: Cell::new(false),
             side: Cell::new(SIZE),
             centers_on_image: Cell::new(false),
-            press: Cell::new(None),
         });
         // SAFETY: Calls NSButton's designated initializer inherited from NSView.
         let this: Retained<Self> = unsafe { msg_send![super(this), initWithFrame: NSRect::ZERO] };
@@ -222,39 +188,11 @@ impl IconButton {
         this
     }
 
-    /// Without an image or title; the caller adds what it shows.
-    pub(crate) fn new_empty(
-        mtm: MainThreadMarker,
-        target: &AnyObject,
-        action: Sel,
-    ) -> Retained<Self> {
-        let this = Self::make(mtm, target, action);
-        this.setTitle(&NSString::new());
-        this
-    }
-
     /// Sets the background's largest side, and whether it centers on the icon.
     pub(crate) fn set_background(&self, side: f64, centers_on_image: bool) {
         self.ivars().side.set(side);
         self.ivars().centers_on_image.set(centers_on_image);
         NSView::setNeedsDisplay(self, true);
-    }
-
-    /// Shows the button as turned on (a panel it opens is shown, an option is on).
-    pub(crate) fn set_on(&self, on: bool) {
-        if self.ivars().on.replace(on) != on {
-            self.refresh_tint();
-            NSView::setNeedsDisplay(self, true);
-        }
-    }
-
-    /// Shows the button as if the pointer were over it, for the design gallery.
-    pub(crate) fn show_hover(&self) {
-        self.set_hovered(true);
-    }
-
-    pub(crate) fn set_press_handler(&self, press: Option<PressHandler>) {
-        self.ivars().press.set(press);
     }
 
     /// Matches the hover state to the pointer. Buttons that move under the pointer or are hidden

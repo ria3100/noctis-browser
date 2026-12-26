@@ -27,8 +27,8 @@ enum StripLayout {
     static let addGap: CGFloat = Spacing.small
     /// Narrowest width per dot at which all dots keep their full size, and the narrowest of all;
     /// below it the row scrolls.
-    static let largeMinCell: CGFloat = 32
-    static let smallMinCell: CGFloat = 17
+    nonisolated static let largeMinCell: CGFloat = 32
+    nonisolated static let smallMinCell: CGFloat = 17
     /// Extra room between the dots of two profiles.
     static let profileGap: CGFloat = Spacing.standard
     static let largeDot: CGFloat = 8
@@ -49,14 +49,14 @@ enum StripLayout {
 }
 
 /// How the row lays out its dots: the width of each, and whether all have their full size.
-struct StripDotLayout: Equatable {
+nonisolated struct StripDotLayout: Equatable {
     let cell: CGFloat
     let large: Bool
 
-    /// `dots` dots with `gaps` gaps between profiles in a row `width` wide: spread while they fit
-    /// at full size, then smaller (all but the current one), then scrolling.
-    init(width: CGFloat, dots: Int, gaps: Int) {
-        let room = max(width - StripLayout.profileGap * CGFloat(gaps), 0)
+    /// `dots` dots with `gaps` gaps of `gap` between profiles in a row `width` wide: spread while
+    /// they fit at full size, then smaller (all but the current one), then scrolling.
+    init(width: CGFloat, dots: Int, gaps: Int, gap: CGFloat) {
+        let room = max(width - gap * CGFloat(gaps), 0)
         let cell = (room / CGFloat(max(dots, 1))).rounded(.down)
         if cell >= StripLayout.largeMinCell {
             self.cell = cell
@@ -120,7 +120,7 @@ final class SpaceStripModel {
     }
 
     var layout: StripDotLayout {
-        StripDotLayout(width: width, dots: strip.dots.count, gaps: strip.dots.dropFirst().filter(\.gap).count)
+        StripDotLayout(width: width, dots: strip.dots.count, gaps: strip.dots.dropFirst().filter(\.gap).count, gap: StripLayout.profileGap)
     }
 
     /// The leading edge of each place in the row's content.

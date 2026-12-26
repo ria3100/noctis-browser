@@ -2,7 +2,7 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-//! The sidebar's list drawn in Swift (`NOCTIS_SWIFT_UI=1`). The scroll view around it, the order
+//! The sidebar's list, drawn in Swift. The scroll view around it, the order
 //! of the rows, the menus and what each click does stay here.
 
 use std::cell::RefCell;
@@ -76,11 +76,8 @@ impl Icons {
 }
 
 impl WindowController {
-    /// Makes the Swift list, or None without `NOCTIS_SWIFT_UI=1` or if it could not be made.
+    /// Makes the Swift list; None if it could not be made.
     pub(super) fn make_swift_sidebar(&self) -> Option<Retained<NSView>> {
-        if !crate::swift_ui::enabled() {
-            return None;
-        }
         let mut icons = Icons::default();
         let snapshot = self.sidebar_snapshot();
         let (first, _) = self.swift_sidebar_snapshot(&snapshot, &mut icons);
@@ -100,11 +97,6 @@ impl WindowController {
             icons: RefCell::new(icons),
         });
         Some(ns_view)
-    }
-
-    /// Whether the list is drawn in Swift.
-    pub(crate) fn sidebar_in_swift(&self) -> bool {
-        self.ivars().sidebar_swift.get().is_some()
     }
 
     /// Sends the whole list.
@@ -508,15 +500,12 @@ impl WindowController {
         }
     }
 
-    /// Puts the Swift New Tab row at the top of a private window's `sidebar`; None without
-    /// `NOCTIS_SWIFT_UI=1` or if it could not be made.
+    /// Puts the Swift New Tab row at the top of a private window's `sidebar`; None if it
+    /// could not be made.
     pub(super) fn add_swift_private_new_tab_row(
         &self,
         sidebar: &NSView,
     ) -> Option<Retained<NSView>> {
-        if !crate::swift_ui::enabled() {
-            return None;
-        }
         let row = self.private_new_tab_row();
         let window = Weak::from(self);
         let view = crate::swift_ui::make_private_new_tab_view(

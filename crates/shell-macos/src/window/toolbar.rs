@@ -11,23 +11,15 @@ use objc2::runtime::{ProtocolObject, Sel};
 use objc2::{DefinedClass, MainThreadOnly, sel};
 use objc2_app_kit::{
     NSBox, NSBoxType, NSEventModifierFlags, NSFontWeightRegular, NSImage,
-    NSImageSymbolConfiguration, NSLayoutAttribute, NSMenu, NSMenuItem, NSStackView,
-    NSTextAlignment, NSTextField, NSToolbar, NSToolbarDisplayMode,
-    NSToolbarFlexibleSpaceItemIdentifier, NSToolbarItem, NSToolbarItemVisibilityPriorityHigh,
-    NSUserInterfaceLayoutOrientation, NSView, NSWindow,
+    NSImageSymbolConfiguration, NSMenu, NSMenuItem, NSTextAlignment, NSTextField, NSToolbar,
+    NSToolbarDisplayMode, NSToolbarFlexibleSpaceItemIdentifier, NSToolbarItem,
+    NSToolbarItemVisibilityPriorityHigh, NSView, NSWindow,
 };
 use objc2_foundation::{NSArray, NSCopying, NSPoint, NSRect, NSSet, NSSize, NSString};
 
 use crate::ui::symbol_image;
 use crate::ui::tokens::spacing;
 use crate::window::WindowController;
-use crate::window::toolbar_button::{ButtonToolbarItem, TOOLBAR_BUTTON_HEIGHT, toolbar_button};
-
-/// Spacing between the left buttons, in points (button centers 31 pt apart).
-const TOOLBAR_BUTTON_SPACING: f64 = spacing::TIGHT;
-
-/// Slightly wider gap between the sidebar and back buttons, in points.
-const SIDEBAR_BUTTON_SPACING: f64 = spacing::SMALL;
 
 /// Gap between the "…" button and its menu, in points.
 pub(crate) const MORE_MENU_GAP: f64 = spacing::SMALL;
@@ -116,17 +108,8 @@ impl WindowController {
         if let Some(item) = self.make_swift_toolbar_item(identifier) {
             return Some(item);
         }
-        if identifier.to_string() == ITEM_MORE {
-            return Some(self.make_more_menu_item(identifier));
-        }
-        if identifier.to_string() == ITEM_CHAT {
-            return Some(self.make_chat_item(identifier));
-        }
         if identifier.to_string() == super::downloads_button::ITEM_DOWNLOADS {
             return Some(self.make_downloads_item(identifier));
-        }
-        if identifier.to_string() == super::extension_toolbar::ITEM_EXTENSIONS {
-            return Some(self.make_extensions_item(identifier));
         }
         if identifier.to_string() == ITEM_ADDRESS {
             let item =
@@ -141,115 +124,7 @@ impl WindowController {
             item.setVisibilityPriority(NSToolbarItemVisibilityPriorityHigh);
             return Some(item);
         }
-        if identifier.to_string() != ITEM_NAVIGATION {
-            return None;
-        }
-        let mtm = self.mtm();
-        // One item for the left buttons keeps them tight; separate items get wide toolbar gaps.
-        let stack = NSStackView::new(mtm);
-        stack.setOrientation(NSUserInterfaceLayoutOrientation::Horizontal);
-        stack.setSpacing(TOOLBAR_BUTTON_SPACING);
-        stack.setAlignment(NSLayoutAttribute::CenterY);
-        // Match the buttons' height; otherwise the toolbar stretches it and the buttons shift up.
-        stack
-            .heightAnchor()
-            .constraintEqualToConstant(TOOLBAR_BUTTON_HEIGHT)
-            .setActive(true);
-        for (id, symbol, label, action) in [
-            (
-                ITEM_SIDEBAR,
-                "sidebar.left",
-                tr!("window-toggle-tabs"),
-                sel!(toggleTabSidebar:),
-            ),
-            (ITEM_BACK, "chevron.left", tr!("window-back"), sel!(goBack:)),
-            (
-                ITEM_FORWARD,
-                "chevron.right",
-                tr!("window-forward"),
-                sel!(goForward:),
-            ),
-            (
-                ITEM_RELOAD,
-                "arrow.clockwise",
-                tr!("window-reload"),
-                sel!(reloadOrStop:),
-            ),
-        ] {
-            let image = toolbar_symbol(symbol, &label);
-            let button = toolbar_button(mtm, id, image.as_deref(), &label, self, action);
-            stack.addArrangedSubview(&button);
-            if id == ITEM_SIDEBAR {
-                stack.setCustomSpacing_afterView(SIDEBAR_BUTTON_SPACING, &button);
-            }
-        }
-        let _ = self.ivars().navigation_stack.set(stack.clone());
-        let item = ButtonToolbarItem::new(mtm, identifier, &stack);
-        item.setLabel(&NSString::from_str(&tr!("window-toolbar-navigation")));
-        // No border; otherwise the whole group gets a Liquid Glass platter.
-        item.setBordered(false);
-        Some(Retained::into_super(item))
-    }
-
-    /// Agent button; toggles the agent column on the right.
-    fn make_chat_item(&self, identifier: &NSString) -> Retained<NSToolbarItem> {
-        let mtm = self.mtm();
-        let label = tr!("window-agent");
-        let image = toolbar_symbol(CHAT_SYMBOL, &label);
-        let button = toolbar_button(
-            mtm,
-            ITEM_CHAT,
-            image.as_deref(),
-            &label,
-            self,
-            sel!(toggleChat:),
-        );
-        let item = ButtonToolbarItem::new(mtm, identifier, &button);
-        item.setLabel(&NSString::from_str(&label));
-        let _ = self.ivars().chat_button.set(button);
-        self.refresh_chat_button();
-        Retained::into_super(item)
-    }
-
-    pub(crate) fn refresh_chat_button(&self) {
-        if self.refresh_swift_chat_button() {
-            return;
-        }
-        let Some(button) = self.ivars().chat_button.get() else {
-            return;
-        };
-        let visible = self.chat_visible();
-        let tip = if visible {
-            tr!("window-agent-close")
-        } else {
-            tr!("window-agent-open")
-        };
-        button.set_on(visible);
-        button.setToolTip(Some(&NSString::from_str(&tip)));
-    }
-
-    /// The "…" button at the right end, which shows the menu.
-    pub(crate) fn make_more_menu_item(&self, identifier: &NSString) -> Retained<NSToolbarItem> {
-        let mtm = self.mtm();
-        let menu = self.make_more_menu();
-        // Same look as the left buttons; the menu pops up below it.
-        let more = tr!("window-more");
-        let image = toolbar_symbol("ellipsis", &more);
-        let button = toolbar_button(
-            mtm,
-            ITEM_MORE,
-            image.as_deref(),
-            &more,
-            self,
-            sel!(showMoreMenu:),
-        );
-        // SAFETY: The button retains the menu, so the menu lives at least as long as the button.
-        unsafe { button.setMenu(Some(&menu)) };
-        let item = ButtonToolbarItem::new(mtm, identifier, &button);
-        item.setImage(image.as_deref());
-        item.setLabel(&NSString::from_str(&more));
-        item.setToolTip(Some(&NSString::from_str(&more)));
-        Retained::into_super(item)
+        None
     }
 
     /// The menu of the "…" button.

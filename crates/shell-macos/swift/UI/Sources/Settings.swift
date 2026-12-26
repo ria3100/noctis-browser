@@ -315,7 +315,8 @@ private struct SettingsPage: View {
                 .padding(.top, Spacing.section)
                 .frame(maxWidth: .infinity)
             }
-            .onChange(of: model.scrollTarget) { _, target in
+            // A target set before this screen was first shown counts too.
+            .onChange(of: model.scrollTarget, initial: true) { _, target in
                 guard let target else { return }
                 model.scrollTarget = nil
                 // After the pane it is in has been laid out.

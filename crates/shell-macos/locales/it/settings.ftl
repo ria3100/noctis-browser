@@ -23,7 +23,6 @@ settings-heading-protection = Protezione
 settings-search-placeholder = Cerca nelle impostazioni
 settings-search-results = Risultati per “{ $query }”
 settings-search-none = Nessuna impostazione corrispondente.
-settings-search-show = Mostra
 
 settings-language = Lingua
 settings-language-description = Ha effetto dopo il riavvio di Noctis. È la stessa impostazione di Lingua e zona in Impostazioni di Sistema.

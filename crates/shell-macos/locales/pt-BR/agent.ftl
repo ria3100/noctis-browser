@@ -7,7 +7,6 @@ agent-summarize-prompt = Resuma esta página.
 agent-chat-picker = Agente
 agent-chat-new = Novo Agente
 agent-chat-more = Mais
-agent-chat-hidden-tabs = Abas ocultas
 agent-chat-hidden-tabs-header = { $count ->
         [one] 1 aba oculta
        *[other] { $count } abas ocultas
@@ -22,7 +21,6 @@ agent-chat-send-tooltip = Enviar (Enter)
 agent-chat-stop = Parar
 agent-chat-attach = Anexar Aba
 agent-chat-attach-none = Nenhuma Aba para Anexar
-agent-chat-detach = Remover Anexo
 agent-chat-detach-tooltip = { $title } (clique para remover)
 agent-chat-compare-header = Aba para Comparar com a Aba Atual
 agent-chat-compare-none = Nenhuma Aba para Comparar

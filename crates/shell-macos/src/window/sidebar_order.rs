@@ -9,10 +9,8 @@ use std::collections::HashSet;
 
 use noctis_core::sidebar_rows::{self, Row, SidebarSpace, SidebarTab};
 use objc2::DefinedClass;
-use objc2::rc::Retained;
 use objc2_foundation::NSPoint;
 
-use super::sidebar::TabRowView;
 use super::site_stacks::{self, site_host, tab_url};
 use super::{Tab, TabId, WindowController, tab_groups};
 use crate::space::{self, ProfileId, SpaceId};
@@ -75,16 +73,6 @@ impl WindowController {
         sidebar_rows::rows(&spaces, &self.split_sides(), |space, hosts| {
             self.grouped_sites(space, hosts, update_groups)
         })
-    }
-
-    pub(crate) fn tab_row_background(&self, id: TabId) -> Option<Retained<TabRowView>> {
-        let ivars = self.ivars();
-        let tabs = ivars.tabs.borrow();
-        let rows = ivars.tab_rows.borrow();
-        tabs.iter()
-            .zip(rows.iter())
-            .find(|(tab, _)| tab.id == id)
-            .map(|(_, row)| row.background.clone())
     }
 
     /// What the list's scroll position is kept for: the listed space, or its profile in the

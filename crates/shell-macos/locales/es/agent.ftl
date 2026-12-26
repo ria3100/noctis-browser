@@ -7,7 +7,6 @@ agent-summarize-prompt = Resume esta página.
 agent-chat-picker = Agente
 agent-chat-new = Nuevo agente
 agent-chat-more = Más
-agent-chat-hidden-tabs = Pestañas ocultas
 agent-chat-hidden-tabs-header = { $count ->
         [one] 1 pestaña oculta
        *[other] { $count } pestañas ocultas
@@ -22,7 +21,6 @@ agent-chat-send-tooltip = Enviar (Intro)
 agent-chat-stop = Detener
 agent-chat-attach = Adjuntar pestaña
 agent-chat-attach-none = No hay pestañas para adjuntar
-agent-chat-detach = Quitar adjunto
 agent-chat-detach-tooltip = { $title } (haz clic para quitar)
 agent-chat-compare-header = Pestaña para comparar con la actual
 agent-chat-compare-none = No hay pestañas para comparar

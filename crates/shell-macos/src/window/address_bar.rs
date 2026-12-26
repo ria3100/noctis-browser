@@ -11,41 +11,15 @@ use objc2::{
     ClassType, DefinedClass, MainThreadMarker, MainThreadOnly, define_class, msg_send, sel,
 };
 use objc2_app_kit::{
-    NSApplication, NSBox, NSBoxType, NSButton, NSColor, NSControl, NSEvent, NSEventType,
-    NSFocusRingType, NSFont, NSLineBreakMode, NSResponder, NSStackView, NSTextField,
-    NSTitlePosition, NSView,
+    NSApplication, NSBox, NSBoxType, NSColor, NSControl, NSEvent, NSEventType, NSFocusRingType,
+    NSFont, NSLineBreakMode, NSResponder, NSTextField, NSTitlePosition, NSView,
 };
-use objc2_foundation::{NSArray, NSCopying, NSObject, NSObjectProtocol, NSPoint, NSRect, NSString};
+use objc2_foundation::{NSCopying, NSObject, NSRect, NSString};
 
 use crate::security;
+use crate::ui::is_same_object;
 use crate::ui::tokens::{color, fill, radius, spacing, text};
-use crate::ui::{is_same_object, secondary_symbol_button, symbol_image};
 use crate::window::WindowController;
-
-define_class!(
-    /// Container of the address bar contents. Clicks in the empty space above or below the text
-    /// field go to the field, so the whole capsule is clickable.
-    #[unsafe(super(NSView, NSResponder, NSObject))]
-    #[thread_kind = MainThreadOnly]
-    #[name = "NoctisAddressBarContent"]
-    struct AddressBarContent;
-
-    impl AddressBarContent {
-        #[unsafe(method_id(hitTest:))]
-        fn hit_test(&self, point: NSPoint) -> Option<Retained<NSView>> {
-            // SAFETY: Calls the superclass NSView implementation.
-            let hit: Option<Retained<NSView>> = unsafe { msg_send![super(self), hitTest: point] };
-            match hit {
-                Some(view) if is_same_object(&*view, self) => self
-                    .subviews()
-                    .to_vec()
-                    .into_iter()
-                    .find(|subview| subview.isKindOfClass(NSTextField::class())),
-                other => other,
-            }
-        }
-    }
-);
 
 define_class!(
     /// Address text field. A click that starts editing selects all text so it can be retyped;
@@ -220,13 +194,6 @@ thread_local! {
     static SELECT_ALL_ON_CLICK: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
 }
 
-impl AddressBarContent {
-    fn new(mtm: MainThreadMarker) -> Retained<Self> {
-        // SAFETY: Calls NSView's init.
-        unsafe { msg_send![Self::alloc(mtm), init] }
-    }
-}
-
 pub(crate) const ADDRESS_BAR_MIN_WIDTH: f64 = 240.0;
 
 pub(crate) const ADDRESS_BAR_MAX_WIDTH: f64 = 640.0;
@@ -238,11 +205,6 @@ pub(crate) const ADDRESS_BAR_HEIGHT: f64 = 24.0;
 pub(crate) const ADDRESS_BAR_PADDING: f64 = spacing::STANDARD;
 
 pub(crate) const PRIVATE_ADDRESS_BAR_ALPHA: f64 = 0.35;
-
-/// Gap between the right edge and the bookmark star.
-pub(crate) const BOOKMARK_BUTTON_INSET: f64 = spacing::SMALL;
-
-const TRAILING_BUTTON_SPACING: f64 = spacing::SMALL;
 
 /// Shown only on pages with a password field.
 pub(super) const PASSWORD_SYMBOL: &str = "key";
@@ -290,90 +252,6 @@ impl WindowController {
         address_bar
     }
 
-    fn make_trailing_buttons(&self) -> (Retained<NSStackView>, [Retained<NSButton>; 6]) {
-        let mtm = self.mtm();
-        let popup_button = secondary_symbol_button(
-            mtm,
-            super::popups::POPUP_BLOCKED_SYMBOL,
-            &tr!("window-popups-blocked"),
-            self,
-            sel!(showBlockedPopups:),
-        );
-        popup_button.setToolTip(Some(&NSString::from_str(&tr!("window-popups-blocked"))));
-        let store_button = secondary_symbol_button(
-            mtm,
-            super::extension_store::STORE_SYMBOL,
-            &tr!("extensions-add-to-noctis"),
-            self,
-            sel!(addExtensionFromPage:),
-        );
-        store_button.setToolTip(Some(&NSString::from_str(&tr!("extensions-add-to-noctis"))));
-        store_button.setContentTintColor(Some(&color::text()));
-        let password_button = secondary_symbol_button(
-            mtm,
-            PASSWORD_SYMBOL,
-            &tr!("window-open-passwords"),
-            self,
-            sel!(openPasswordsApp:),
-        );
-        password_button.setToolTip(Some(&NSString::from_str(&tr!("window-open-passwords"))));
-        let translate_button = secondary_symbol_button(
-            mtm,
-            TRANSLATE_SYMBOL,
-            &tr!("window-translate"),
-            self,
-            sel!(translatePage:),
-        );
-        let blocker_button = secondary_symbol_button(
-            mtm,
-            BLOCKER_ON_SYMBOL,
-            &tr!("window-ad-blocking"),
-            self,
-            sel!(toggleSiteContentBlocking:),
-        );
-        let bookmark_button = secondary_symbol_button(
-            mtm,
-            "star",
-            &tr!("window-add-bookmark"),
-            self,
-            sel!(toggleBookmark:),
-        );
-        let trailing = NSStackView::stackViewWithViews(
-            &NSArray::from_slice(&[
-                store_button.as_super().as_super(),
-                popup_button.as_super().as_super(),
-                password_button.as_super().as_super(),
-                translate_button.as_super().as_super(),
-                blocker_button.as_super().as_super(),
-                bookmark_button.as_super().as_super(),
-            ]),
-            mtm,
-        );
-        trailing.setSpacing(TRAILING_BUTTON_SPACING);
-        trailing.setTranslatesAutoresizingMaskIntoConstraints(false);
-        for button in [
-            &store_button,
-            &popup_button,
-            &password_button,
-            &translate_button,
-            &blocker_button,
-            &bookmark_button,
-        ] {
-            button.setHidden(true);
-        }
-        (
-            trailing,
-            [
-                store_button,
-                popup_button,
-                password_button,
-                translate_button,
-                blocker_button,
-                bookmark_button,
-            ],
-        )
-    }
-
     /// Styles an address bar plate (also the second Split View capsule): rounded and filled for the
     /// current appearance, purple in private windows.
     pub(super) fn style_address_plate(&self, plate: &NSBox) {
@@ -398,7 +276,6 @@ impl WindowController {
     }
 
     pub(super) fn make_address_bar(&self) {
-        let mtm = self.mtm();
         let ivars = self.ivars();
         let address_bar = self.make_address_field();
 
@@ -409,74 +286,7 @@ impl WindowController {
                 "window-address-placeholder-private"
             ))));
         }
-        if self.add_swift_address_content(&address_box, &address_bar) {
-            address_box
-                .heightAnchor()
-                .constraintEqualToConstant(ADDRESS_BAR_HEIGHT)
-                .setActive(true);
-            let holder = self.make_address_holder(&address_box);
-            let _ = ivars.address_holder.set(holder);
-            let _ = ivars.address_box.set(address_box);
-            let _ = ivars.address_bar.set(address_bar);
-            return;
-        }
-        let content = AddressBarContent::new(mtm);
-        address_box.setContentView(Some(&content));
-        content.addSubview(&address_bar);
-        // Leading lock: clicking shows connection details and the certificate.
-        let security_button = secondary_symbol_button(
-            mtm,
-            "lock.fill",
-            &tr!("window-secure-connection"),
-            self,
-            sel!(showSecurityInfo:),
-        );
-        security_button.setHidden(true);
-        content.addSubview(&security_button);
-        security_button
-            .leadingAnchor()
-            .constraintEqualToAnchor_constant(&content.leadingAnchor(), BOOKMARK_BUTTON_INSET)
-            .setActive(true);
-        security_button
-            .centerYAnchor()
-            .constraintEqualToAnchor(&content.centerYAnchor())
-            .setActive(true);
-        let (
-            trailing,
-            [
-                store_button,
-                popup_button,
-                password_button,
-                translate_button,
-                blocker_button,
-                bookmark_button,
-            ],
-        ) = self.make_trailing_buttons();
-        content.addSubview(&trailing);
-        trailing
-            .trailingAnchor()
-            .constraintEqualToAnchor_constant(&content.trailingAnchor(), -BOOKMARK_BUTTON_INSET)
-            .setActive(true);
-        trailing
-            .centerYAnchor()
-            .constraintEqualToAnchor(&content.centerYAnchor())
-            .setActive(true);
-        // The field's leading edge depends on whether the lock is shown (draw_security_button).
-        let leading_plain = address_bar
-            .leadingAnchor()
-            .constraintEqualToAnchor_constant(&content.leadingAnchor(), ADDRESS_BAR_PADDING);
-        leading_plain.setActive(true);
-        let leading_with_icon = address_bar
-            .leadingAnchor()
-            .constraintEqualToAnchor_constant(&security_button.trailingAnchor(), spacing::SMALL);
-        address_bar
-            .trailingAnchor()
-            .constraintEqualToAnchor_constant(&trailing.leadingAnchor(), -spacing::SMALL)
-            .setActive(true);
-        address_bar
-            .centerYAnchor()
-            .constraintEqualToAnchor(&content.centerYAnchor())
-            .setActive(true);
+        self.add_swift_address_content(&address_box, &address_bar);
         address_box
             .heightAnchor()
             .constraintEqualToConstant(ADDRESS_BAR_HEIGHT)
@@ -485,15 +295,6 @@ impl WindowController {
         let holder = self.make_address_holder(&address_box);
         let _ = ivars.address_holder.set(holder);
         let _ = ivars.address_box.set(address_box);
-        let _ = ivars.bookmark_button.set(bookmark_button);
-        let _ = ivars.translate_button.set(translate_button);
-        let _ = ivars.password_button.set(password_button);
-        let _ = ivars.popup_button.set(popup_button);
-        let _ = ivars.store_button.set(store_button);
-        let _ = ivars.blocker_button.set(blocker_button);
-        let _ = ivars
-            .security_button
-            .set((security_button, leading_plain, leading_with_icon));
         let _ = ivars.address_bar.set(address_bar);
     }
 
@@ -523,24 +324,6 @@ impl WindowController {
             .filter(|_| !self.settings_visible())
             .and_then(|web_view| security::symbol(security::state(&web_view)))
     }
-
-    pub(super) fn draw_security_button(&self, symbol: Option<&(&'static str, String)>) {
-        let Some((button, leading_plain, leading_with_icon)) = self.ivars().security_button.get()
-        else {
-            return;
-        };
-        if let Some((name, label)) = symbol {
-            button.setImage(symbol_image(name, label).as_deref());
-            button.setToolTip(Some(&NSString::from_str(label)));
-            button.setHidden(false);
-            leading_plain.setActive(false);
-            leading_with_icon.setActive(true);
-        } else {
-            button.setHidden(true);
-            leading_with_icon.setActive(false);
-            leading_plain.setActive(true);
-        }
-    }
 }
 
 /// The translate button: whether it is shown, and the page's translation.
@@ -565,7 +348,6 @@ impl WindowController {
             self.check_page_language(tab);
         }
         let state = self.translate_button_state();
-        self.draw_translate_button(state);
         self.note_toolbar_drawn(|shown| shown.translate = state);
     }
 
@@ -577,35 +359,10 @@ impl WindowController {
         TranslateButton { shown, translation }
     }
 
-    pub(super) fn draw_translate_button(&self, state: TranslateButton) {
-        let Some(button) = self.ivars().translate_button.get() else {
-            return;
-        };
-        let TranslateButton { shown, translation } = state;
-        if button.isHidden() == shown {
-            button.setHidden(!shown);
-        }
-        let (tint, tip) = match translation {
-            super::translation::Translation::Original => {
-                (color::secondary_text(), tr!("window-translate-page"))
-            }
-            super::translation::Translation::Translating(_) => {
-                (color::text(), tr!("window-translating"))
-            }
-            // The one toggle shown in the accent: the page differs from what the site sent.
-            super::translation::Translation::Translated => {
-                (color::accent(), tr!("window-show-original"))
-            }
-        };
-        button.setContentTintColor(Some(&tint));
-        button.setToolTip(Some(&NSString::from_str(&tip)));
-    }
-
     /// Shown on web pages where an ad was blocked (`ad_blocks`), and on sites where blocking is
     /// off so it can be turned back on; hidden when ad blocking can't apply.
     pub(crate) fn refresh_blocker_button(&self) {
         let state = self.blocker_button_state();
-        self.draw_blocker_button(state.as_ref());
         self.note_toolbar_drawn(|shown| shown.blocker = state);
     }
 
@@ -623,30 +380,6 @@ impl WindowController {
             domain: crate::content_blocker::site_domain(&host),
             excepted,
         })
-    }
-
-    pub(super) fn draw_blocker_button(&self, state: Option<&BlockerButton>) {
-        let Some(button) = self.ivars().blocker_button.get() else {
-            return;
-        };
-        let shown = state.is_some();
-        if button.isHidden() == shown {
-            button.setHidden(!shown);
-        }
-        let Some(BlockerButton { domain, excepted }) = state else {
-            return;
-        };
-        let domain = domain.clone();
-        let (symbol, tip) = if *excepted {
-            (
-                BLOCKER_OFF_SYMBOL,
-                tr!("window-blocker-off", domain = domain),
-            )
-        } else {
-            (BLOCKER_ON_SYMBOL, tr!("window-blocker-on", domain = domain))
-        };
-        button.setImage(symbol_image(symbol, &tr!("window-ad-blocking")).as_deref());
-        button.setToolTip(Some(&NSString::from_str(&tip)));
     }
 }
 

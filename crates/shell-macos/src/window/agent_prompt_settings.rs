@@ -4,24 +4,10 @@
 
 //! Quick prompt list and editor sheet in the "agent" settings.
 
-use objc2::MainThreadOnly;
-use objc2::rc::Retained;
-use objc2_app_kit::{
-    NSAlert, NSAlertFirstButtonReturn, NSAlertStyle, NSModalResponse, NSPopUpButton,
-    NSTextAlignment, NSTextField, NSView,
-};
-use objc2_foundation::{NSPoint, NSRect, NSSize, NSString};
-
 use super::WindowController;
 use super::settings_window::Pane;
 use crate::agent_prompts::{self, PromptDelivery, PromptTarget, QuickPrompt};
 use crate::sheet::{Confirmation, Kind};
-
-/// Editor sheets (also for recipes): label width, field width, row height, prompt text height.
-pub(super) const EDITOR_LABEL_WIDTH: f64 = 90.0;
-pub(super) const EDITOR_FIELD_WIDTH: f64 = 320.0;
-pub(super) const EDITOR_ROW_HEIGHT: f64 = 32.0;
-pub(super) const EDITOR_TEXT_HEIGHT: f64 = 96.0;
 
 pub(super) fn truncate(text: &str, max: usize) -> String {
     let flat = text.replace('\n', " ");
@@ -140,14 +126,6 @@ fn prompt_reply(reply: &crate::sheet::Reply) -> Option<QuickPrompt> {
         .flatten()
 }
 
-struct EditorFields {
-    form: Retained<NSView>,
-    name: Retained<NSTextField>,
-    text: Retained<NSTextField>,
-    target: Retained<NSPopUpButton>,
-    delivery: Retained<NSPopUpButton>,
-}
-
 impl WindowController {
     pub(crate) fn add_agent_prompt(&self) {
         let blank = QuickPrompt {
@@ -219,153 +197,13 @@ impl WindowController {
         prompt: &QuickPrompt,
         done: impl Fn(QuickPrompt) + 'static,
     ) {
-        if crate::swift_ui::enabled() {
-            let confirmation = editor_confirmation(title, confirm, prompt);
-            self.confirm(&confirmation, move |reply| {
-                if let Some(prompt) = prompt_reply(&reply) {
-                    done(prompt);
-                }
-            });
-            return;
-        }
-        let mtm = self.mtm();
-        let alert = NSAlert::new(mtm);
-        alert.setAlertStyle(NSAlertStyle::Informational);
-        alert.setMessageText(&NSString::from_str(title));
-        alert.setInformativeText(&NSString::from_str(&tr!("agent-prompts-editor-message")));
-        let confirm = alert.addButtonWithTitle(&NSString::from_str(confirm));
-        crate::ui::add_cancel_button(&alert, &tr!("agent-cancel"));
-
-        let EditorFields {
-            form,
-            name,
-            text,
-            target,
-            delivery,
-        } = make_editor_fields(mtm, prompt);
-        alert.setAccessoryView(Some(&form));
-        alert.layout();
-        alert.window().setInitialFirstResponder(Some(&name));
-        let watch = crate::ui::enable_when_filled(&confirm, &[name.clone(), text.clone()]);
-        self.present_alert_sheet(&alert, move |response: NSModalResponse| {
-            let _ = &watch;
-            if response != NSAlertFirstButtonReturn {
-                return;
-            }
-            let index =
-                |popup: &NSPopUpButton| usize::try_from(popup.indexOfSelectedItem()).unwrap_or(0);
-            let saved = prompt_from(
-                &name.stringValue().to_string(),
-                &text.stringValue().to_string(),
-                index(&target),
-                index(&delivery),
-            );
-            if let Some(saved) = saved {
-                done(saved);
+        let confirmation = editor_confirmation(title, confirm, prompt);
+        self.confirm(&confirmation, move |reply| {
+            if let Some(prompt) = prompt_reply(&reply) {
+                done(prompt);
             }
         });
     }
-}
-
-fn make_editor_fields(mtm: objc2::MainThreadMarker, prompt: &QuickPrompt) -> EditorFields {
-    let height = EDITOR_ROW_HEIGHT * 3.0 + EDITOR_TEXT_HEIGHT + 8.0;
-    let width = EDITOR_LABEL_WIDTH + 8.0 + EDITOR_FIELD_WIDTH;
-    let form = NSView::initWithFrame(
-        NSView::alloc(mtm),
-        NSRect::new(NSPoint::new(0.0, 0.0), NSSize::new(width, height)),
-    );
-    let field_x = EDITOR_LABEL_WIDTH + 8.0;
-    // Bottom edge of each row, top to bottom; the prompt text row is taller.
-    let name_y = height - EDITOR_ROW_HEIGHT;
-    let text_y = name_y - EDITOR_TEXT_HEIGHT - 8.0;
-    let target_y = text_y - EDITOR_ROW_HEIGHT;
-    let delivery_y = target_y - EDITOR_ROW_HEIGHT;
-    for (y, text, top) in [
-        (name_y, tr!("agent-prompts-name-label"), 0.0),
-        (
-            text_y,
-            tr!("agent-prompts-text-label"),
-            EDITOR_TEXT_HEIGHT - 24.0,
-        ),
-        (target_y, tr!("agent-prompts-target-label"), 0.0),
-        (delivery_y, tr!("agent-prompts-delivery-label"), 0.0),
-    ] {
-        let label = NSTextField::labelWithString(&NSString::from_str(&text), mtm);
-        label.setAlignment(NSTextAlignment::Right);
-        label.setFrame(NSRect::new(
-            NSPoint::new(0.0, y + top + 4.0),
-            NSSize::new(EDITOR_LABEL_WIDTH, 20.0),
-        ));
-        form.addSubview(&label);
-    }
-    let name = crate::ui::field::text_field(mtm, &prompt.name);
-    name.setPlaceholderString(Some(&NSString::from_str(&tr!(
-        "agent-prompts-name-placeholder"
-    ))));
-    name.setFrame(NSRect::new(
-        NSPoint::new(field_x, name_y + 2.0),
-        NSSize::new(EDITOR_FIELD_WIDTH, 24.0),
-    ));
-    form.addSubview(&name);
-    let text = crate::ui::multiline_field::multiline_field(
-        mtm,
-        &prompt.text,
-        &tr!("agent-prompts-text-placeholder"),
-    );
-    text.setFrame(NSRect::new(
-        NSPoint::new(field_x, text_y + 2.0),
-        NSSize::new(EDITOR_FIELD_WIDTH, EDITOR_TEXT_HEIGHT),
-    ));
-    form.addSubview(&text);
-    let target = choice_popup(
-        mtm,
-        &PromptTarget::ALL.map(PromptTarget::title),
-        PromptTarget::ALL
-            .iter()
-            .position(|t| *t == prompt.target)
-            .unwrap_or(0),
-        NSRect::new(
-            NSPoint::new(field_x - 3.0, target_y),
-            NSSize::new(EDITOR_FIELD_WIDTH + 6.0, 26.0),
-        ),
-    );
-    form.addSubview(&target);
-    let delivery = choice_popup(
-        mtm,
-        &PromptDelivery::ALL.map(PromptDelivery::title),
-        PromptDelivery::ALL
-            .iter()
-            .position(|d| *d == prompt.delivery)
-            .unwrap_or(0),
-        NSRect::new(
-            NSPoint::new(field_x - 3.0, delivery_y),
-            NSSize::new(EDITOR_FIELD_WIDTH + 6.0, 26.0),
-        ),
-    );
-    form.addSubview(&delivery);
-
-    EditorFields {
-        form,
-        name,
-        text,
-        target,
-        delivery,
-    }
-}
-
-pub(super) fn choice_popup(
-    mtm: objc2::MainThreadMarker,
-    titles: &[impl AsRef<str>],
-    selected: usize,
-    frame: NSRect,
-) -> Retained<NSPopUpButton> {
-    let popup = NSPopUpButton::new(mtm);
-    for title in titles {
-        crate::cocoa::add_popup_item(&popup, title.as_ref());
-    }
-    popup.selectItemAtIndex(isize::try_from(selected).unwrap_or(0));
-    popup.setFrame(frame);
-    popup
 }
 
 /// Deleting a quick prompt or a recipe: cannot be undone.

@@ -14,11 +14,6 @@ pub(crate) mod radius {
     pub(crate) const ROW: f64 = 8.0;
     /// Pages, panels and cards.
     pub(crate) const PANEL: f64 = 10.0;
-
-    /// A capsule `height` tall.
-    pub(crate) const fn capsule(height: f64) -> f64 {
-        height / 2.0
-    }
 }
 
 /// Gaps, padding and insets.
@@ -50,13 +45,6 @@ pub(crate) mod text {
     pub(crate) fn body() -> f64 {
         NSFont::systemFontSize()
     }
-
-    /// Titles of sidebar rows.
-    pub(crate) const SIDEBAR_ROW: f64 = 14.0;
-    /// Headings of a window's or column's parts, and large search fields.
-    pub(crate) const HEADING: f64 = 17.0;
-    /// Titles of a page or pane.
-    pub(crate) const TITLE: f64 = 22.0;
 }
 
 /// Colors by role. They are AppKit's semantic colors, so they follow the theme, the accent color
@@ -75,11 +63,6 @@ pub(crate) mod color {
         NSColor::secondaryLabelColor()
     }
 
-    /// Only what can go unread: counts, chevrons, grips.
-    pub(crate) fn tertiary_text() -> Retained<NSColor> {
-        NSColor::tertiaryLabelColor()
-    }
-
     /// The window behind the sidebar and toolbar.
     pub(crate) fn window() -> Retained<NSColor> {
         NSColor::windowBackgroundColor()
@@ -92,27 +75,6 @@ pub(crate) mod color {
 
     /// Floating surfaces: menus, suggestions, popovers and panels over the window.
     pub(crate) const FLOATING: NSVisualEffectMaterial = NSVisualEffectMaterial::Menu;
-
-    /// Only for a switch that is on, the focus ring and notification dots, and for the address
-    /// bar's translate button while the page is translated.
-    pub(crate) fn accent() -> Retained<NSColor> {
-        NSColor::controlAccentColor()
-    }
-
-    /// Deleting, and errors.
-    pub(crate) fn danger() -> Retained<NSColor> {
-        NSColor::systemRedColor()
-    }
-
-    /// Something that needs a look or a decision.
-    pub(crate) fn warning() -> Retained<NSColor> {
-        NSColor::systemOrangeColor()
-    }
-
-    /// Done.
-    pub(crate) fn success() -> Retained<NSColor> {
-        NSColor::systemGreenColor()
-    }
 }
 
 /// Fills in the text color, as (light, dark) alpha; `color` resolves them by theme and makes
@@ -123,20 +85,11 @@ pub(crate) mod fill {
 
     /// Under the pointer, and the faint fill of cards and fields.
     pub(crate) const HOVER: (f64, f64) = (0.05, 0.09);
-    /// The surface of a Settings card: just apart from the page, so the controls on it keep their
-    /// own fill.
-    pub(crate) const CARD: (f64, f64) = (0.025, 0.045);
     /// Selected or current: the shown tab, the address bar, a pressed button.
     pub(crate) const SELECTED: (f64, f64) = (0.10, 0.18);
-    /// Borders of fields and cards, and separators, in both themes.
-    pub(crate) const BORDER: f64 = 0.14;
 
     pub(crate) fn color((light, dark): (f64, f64)) -> Retained<NSColor> {
         super::super::label_fill_color(light, dark)
-    }
-
-    pub(crate) fn border() -> Retained<NSColor> {
-        color((BORDER, BORDER))
     }
 }
 

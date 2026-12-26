@@ -10,29 +10,21 @@
 
 mod swift;
 
-use std::cell::Cell;
 use std::rc::Rc;
 
 use objc2::rc::Retained;
-use objc2::runtime::AnyObject;
 use objc2::{DefinedClass, MainThreadMarker, MainThreadOnly, Message, define_class, msg_send, sel};
 use objc2_app_kit::{
-    NSAutoresizingMaskOptions, NSBezierPath, NSBox, NSBoxType, NSButton, NSFont, NSImageView,
-    NSLayoutAttribute, NSLayoutConstraintOrientation, NSLineBreakMode, NSPopover,
-    NSPopoverBehavior, NSProgressIndicator, NSProgressIndicatorStyle, NSStackView,
-    NSStackViewDistribution, NSTextField, NSToolbarItem, NSUserInterfaceItemIdentification,
-    NSUserInterfaceLayoutOrientation, NSView, NSViewController, NSVisualEffectMaterial,
-    NSVisualEffectState, NSVisualEffectView,
+    NSAutoresizingMaskOptions, NSPopover, NSPopoverBehavior, NSToolbarItem, NSView,
+    NSViewController, NSVisualEffectMaterial, NSVisualEffectState, NSVisualEffectView,
 };
-use objc2_foundation::{NSEdgeInsets, NSPoint, NSRect, NSRectEdge, NSSize, NSString};
+use objc2_foundation::{NSPoint, NSRect, NSRectEdge, NSSize, NSString};
 
 use super::WindowController;
 use super::toolbar::toolbar_symbol;
-use super::toolbar_button::{ButtonToolbarItem, toolbar_button};
+use super::toolbar_button::toolbar_button;
 use crate::downloads::{self, Entry};
 use crate::swift_ui::SwiftView;
-use crate::ui::button::{Kind as ButtonKind, button as ui_button};
-use crate::ui::tokens::{color, spacing};
 
 pub(crate) const ITEM_DOWNLOADS: &str = "noctis.downloads";
 
@@ -44,25 +36,12 @@ const RUNNING_SYMBOL: &str = "arrow.down";
 
 const RING_DIAMETER: f64 = 19.0;
 
-const RING_LINE_WIDTH: f64 = 2.0;
-
-const RING_TRACK_ALPHA: f64 = 0.25;
-
 /// Arc drawn while the total size is unknown.
 const UNKNOWN_FRACTION: f64 = 0.25;
 
 const PANEL_WIDTH: f64 = 340.0;
 
-const PANEL_PADDING: f64 = spacing::MEDIUM;
-
-const PANEL_ROW_SPACING: f64 = spacing::STANDARD;
-
-const PANEL_ICON_SIZE: f64 = 32.0;
-
-/// Icon opacity for downloads whose file is gone or never finished.
-const UNAVAILABLE_ALPHA: f64 = 0.5;
-
-/// Identifiers of the row buttons; the tag is the download ID.
+/// What the row buttons do.
 const ROW_OPEN: &str = "open";
 const ROW_REVEAL: &str = "reveal";
 const ROW_CANCEL: &str = "cancel";
@@ -74,21 +53,14 @@ const ROW_RETRY: &str = "retry";
 #[derive(Clone)]
 pub(crate) struct Panel {
     popover: Retained<NSPopover>,
-    content: Content,
-}
-
-#[derive(Clone)]
-enum Content {
-    AppKit(Retained<NSStackView>),
-    Swift(Rc<SwiftView>),
+    content: Rc<SwiftView>,
 }
 
 define_class!(
-    /// Progress ring drawn over the toolbar button; lets clicks through.
+    /// Holds the progress ring over the toolbar button; lets clicks through.
     #[unsafe(super(NSView))]
     #[thread_kind = MainThreadOnly]
     #[name = "NoctisDownloadRing"]
-    #[ivars = Cell<Option<f64>>]
     pub(crate) struct DownloadRing;
 
     impl DownloadRing {
@@ -96,59 +68,19 @@ define_class!(
         fn hit_test(&self, _point: NSPoint) -> *mut NSView {
             std::ptr::null_mut()
         }
-
-        #[unsafe(method(drawRect:))]
-        fn draw_rect(&self, _rect: NSRect) {
-            if let Some(fraction) = self.ivars().get() {
-                let bounds = self.bounds();
-                let center = NSPoint::new(
-                    bounds.origin.x + bounds.size.width / 2.0,
-                    bounds.origin.y + bounds.size.height / 2.0,
-                );
-                let radius = (RING_DIAMETER - RING_LINE_WIDTH) / 2.0;
-                let track = NSBezierPath::bezierPath();
-                track.appendBezierPathWithArcWithCenter_radius_startAngle_endAngle(
-                    center, radius, 0.0, 360.0,
-                );
-                track.setLineWidth(RING_LINE_WIDTH);
-                color::secondary_text()
-                    .colorWithAlphaComponent(RING_TRACK_ALPHA)
-                    .setStroke();
-                track.stroke();
-                let arc = NSBezierPath::bezierPath();
-                arc.appendBezierPathWithArcWithCenter_radius_startAngle_endAngle_clockwise(
-                    center,
-                    radius,
-                    90.0,
-                    90.0 - 360.0 * fraction,
-                    true,
-                );
-                arc.setLineWidth(RING_LINE_WIDTH);
-                color::text().setStroke();
-                arc.stroke();
-            }
-        }
     }
 );
 
 impl DownloadRing {
     fn new(mtm: MainThreadMarker) -> Retained<Self> {
-        let this = Self::alloc(mtm).set_ivars(Cell::new(None));
         let frame = NSRect::new(
             NSPoint::new(0.0, 0.0),
             NSSize::new(RING_DIAMETER, RING_DIAMETER),
         );
         // SAFETY: Calls NSView's designated initializer.
-        let this: Retained<Self> = unsafe { msg_send![super(this), initWithFrame: frame] };
+        let this: Retained<Self> = unsafe { msg_send![Self::alloc(mtm), initWithFrame: frame] };
         this.setTranslatesAutoresizingMaskIntoConstraints(false);
         this
-    }
-
-    fn set_fraction(&self, fraction: Option<f64>) {
-        if self.ivars().get() != fraction {
-            self.ivars().set(fraction);
-            self.setNeedsDisplay(true);
-        }
     }
 }
 
@@ -159,7 +91,6 @@ impl WindowController {
         let image = toolbar_symbol(IDLE_SYMBOL, &label);
         let button = toolbar_button(
             mtm,
-            ITEM_DOWNLOADS,
             image.as_deref(),
             &label,
             self,
@@ -180,26 +111,23 @@ impl WindowController {
         if let Some(view) = swift::make_ring() {
             view.view.setFrame(ring.bounds());
             ring.addSubview(&view.view);
-            let _ = self.ivars().downloads_ring_swift.set(view);
+            let _ = self.ivars().downloads_ring.set(view);
         }
-        let item = ButtonToolbarItem::new(mtm, identifier, &button);
+        let item = NSToolbarItem::initWithItemIdentifier(NSToolbarItem::alloc(mtm), identifier);
+        item.setView(Some(&button));
         item.setLabel(&NSString::from_str(&label));
         let ivars = self.ivars();
         let _ = ivars.downloads_button.set(button);
-        let _ = ivars.downloads_ring.set(ring);
-        let _ = ivars.downloads_item.set(Retained::into_super(item.clone()));
+        let _ = ivars.downloads_item.set(item.clone());
         self.refresh_downloads_button();
-        Retained::into_super(item)
+        item
     }
 
     /// Shows or hides the button, updates its ring, and refreshes the open panel.
     pub(crate) fn refresh_downloads_button(&self) {
         let ivars = self.ivars();
-        let (Some(item), Some(button), Some(ring)) = (
-            ivars.downloads_item.get(),
-            ivars.downloads_button.get(),
-            ivars.downloads_ring.get(),
-        ) else {
+        let (Some(item), Some(button)) = (ivars.downloads_item.get(), ivars.downloads_button.get())
+        else {
             return;
         };
         let state = downloads::manager(self.mtm()).toolbar_state(self.is_private());
@@ -211,10 +139,8 @@ impl WindowController {
         let fraction = state
             .filter(|s| s.running)
             .map(|s| s.fraction.unwrap_or(UNKNOWN_FRACTION));
-        if let Some(swift) = ivars.downloads_ring_swift.get() {
-            swift::update_ring(swift, fraction);
-        } else {
-            ring.set_fraction(fraction);
+        if let Some(ring) = ivars.downloads_ring.get() {
+            swift::update_ring(ring, fraction);
         }
         if item.isHidden() {
             self.close_downloads_panel();
@@ -240,73 +166,28 @@ impl WindowController {
         let Some(button) = self.ivars().downloads_button.get() else {
             return;
         };
+        let Some(content) = self.make_swift_downloads_panel() else {
+            return;
+        };
         let popover = NSPopover::new(self.mtm());
         popover.setBehavior(NSPopoverBehavior::Transient);
         let controller = NSViewController::new(self.mtm());
         popover.setContentViewController(Some(&controller));
-        let content = if let Some(swift) = self.make_swift_downloads_panel() {
-            let size = swift.view.frame().size;
-            let background = popover_background(self.mtm());
-            background.setFrameSize(size);
-            swift.view.setAutoresizingMask(
-                NSAutoresizingMaskOptions::ViewWidthSizable
-                    | NSAutoresizingMaskOptions::ViewHeightSizable,
-            );
-            background.addSubview(&swift.view);
-            controller.setView(&background);
-            popover.setContentSize(size);
-            Content::Swift(Rc::new(swift))
-        } else {
-            Content::AppKit(self.make_appkit_downloads_panel(&controller))
-        };
-        let panel = Panel {
-            popover: popover.clone(),
-            content,
-        };
-        self.ivars().downloads_panel.replace(Some(panel.clone()));
-        if let Content::AppKit(content) = &panel.content {
-            self.fill_downloads_panel(&popover, content);
-        }
-        popover.showRelativeToRect_ofView_preferredEdge(button.bounds(), button, NSRectEdge::MaxY);
-    }
-
-    fn make_appkit_downloads_panel(&self, controller: &NSViewController) -> Retained<NSStackView> {
-        let mtm = self.mtm();
-        let content = NSStackView::new(mtm);
-        content.setOrientation(NSUserInterfaceLayoutOrientation::Vertical);
-        content.setAlignment(NSLayoutAttribute::Leading);
-        content.setSpacing(PANEL_ROW_SPACING);
-        content.setEdgeInsets(NSEdgeInsets {
-            top: PANEL_PADDING,
-            left: PANEL_PADDING,
-            bottom: PANEL_PADDING,
-            right: PANEL_PADDING,
-        });
-        content
-            .widthAnchor()
-            .constraintEqualToConstant(PANEL_WIDTH)
-            .setActive(true);
-        let background = popover_background(mtm);
-        content.setTranslatesAutoresizingMaskIntoConstraints(false);
-        background.addSubview(&content);
-        for constraint in [
-            content
-                .leadingAnchor()
-                .constraintEqualToAnchor(&background.leadingAnchor()),
-            content
-                .trailingAnchor()
-                .constraintEqualToAnchor(&background.trailingAnchor()),
-            content
-                .topAnchor()
-                .constraintEqualToAnchor(&background.topAnchor()),
-            content
-                .bottomAnchor()
-                .constraintEqualToAnchor(&background.bottomAnchor()),
-        ] {
-            constraint.setActive(true);
-        }
+        let size = content.view.frame().size;
+        let background = popover_background(self.mtm());
+        background.setFrameSize(size);
+        content.view.setAutoresizingMask(
+            NSAutoresizingMaskOptions::ViewWidthSizable
+                | NSAutoresizingMaskOptions::ViewHeightSizable,
+        );
+        background.addSubview(&content.view);
         controller.setView(&background);
-        content
+        popover.setContentSize(size);
+        self.ivars().downloads_panel.replace(Some(Panel {
+            popover: popover.clone(),
+            content: Rc::new(content),
+        }));
+        popover.showRelativeToRect_ofView_preferredEdge(button.bounds(), button, NSRectEdge::MaxY);
     }
 
     pub(crate) fn close_downloads_panel(&self) {
@@ -322,150 +203,7 @@ impl WindowController {
         let Some(panel) = panel.filter(|panel| panel.popover.isShown()) else {
             return;
         };
-        match &panel.content {
-            Content::AppKit(content) => self.fill_downloads_panel(&panel.popover, content),
-            Content::Swift(swift) => self.update_swift_downloads_panel(swift),
-        }
-    }
-
-    fn fill_downloads_panel(&self, popover: &NSPopover, content: &NSStackView) {
-        for view in &content.arrangedSubviews() {
-            content.removeView(&view);
-        }
-        let mtm = self.mtm();
-        let title =
-            NSTextField::labelWithString(&NSString::from_str(&tr!("downloads-recent")), mtm);
-        title.setFont(Some(
-            &NSFont::boldSystemFontOfSize(NSFont::systemFontSize()),
-        ));
-        content.addArrangedSubview(&title);
-        let entries = downloads::manager(mtm).recent_entries(self.is_private());
-        if entries.is_empty() {
-            let empty = NSTextField::labelWithString(
-                &NSString::from_str(&tr!("downloads-recent-empty")),
-                mtm,
-            );
-            empty.setTextColor(Some(&color::secondary_text()));
-            content.addArrangedSubview(&empty);
-        }
-        for entry in &entries {
-            let row = self.downloads_panel_row_view(entry);
-            content.addArrangedSubview(&row);
-            row.widthAnchor()
-                .constraintEqualToConstant(PANEL_WIDTH - PANEL_PADDING * 2.0)
-                .setActive(true);
-        }
-        let separator = NSBox::new(mtm);
-        separator.setBoxType(NSBoxType::Separator);
-        content.addArrangedSubview(&separator);
-        separator
-            .widthAnchor()
-            .constraintEqualToConstant(PANEL_WIDTH - PANEL_PADDING * 2.0)
-            .setActive(true);
-        let all = ui_button(
-            mtm,
-            ButtonKind::Normal,
-            &tr!("downloads-show-all"),
-            self,
-            sel!(showAllDownloads:),
-        );
-        content.addArrangedSubview(&all);
-        popover.setContentSize(content.fittingSize());
-    }
-
-    fn downloads_panel_row_view(&self, entry: &Entry) -> Retained<NSView> {
-        let mtm = self.mtm();
-        let row = NSStackView::new(mtm);
-        row.setOrientation(NSUserInterfaceLayoutOrientation::Horizontal);
-        row.setAlignment(NSLayoutAttribute::CenterY);
-        row.setSpacing(PANEL_ROW_SPACING);
-        row.setDistribution(NSStackViewDistribution::Fill);
-
-        let icon = NSImageView::imageViewWithImage(&entry.icon(), mtm);
-        for constraint in [
-            icon.widthAnchor()
-                .constraintEqualToConstant(PANEL_ICON_SIZE),
-            icon.heightAnchor()
-                .constraintEqualToConstant(PANEL_ICON_SIZE),
-        ] {
-            constraint.setActive(true);
-        }
-        if entry.existing_file().is_none() && !entry.is_running() && !entry.is_paused() {
-            icon.setAlphaValue(UNAVAILABLE_ALPHA);
-        }
-        row.addArrangedSubview(&icon);
-
-        let text = NSStackView::new(mtm);
-        text.setOrientation(NSUserInterfaceLayoutOrientation::Vertical);
-        text.setAlignment(NSLayoutAttribute::Leading);
-        text.setSpacing(spacing::TIGHT);
-        let name = crate::cocoa::button(mtm, &entry.name, self, sel!(downloadsPanelRow:));
-        name.setBordered(false);
-        name.setAlignment(objc2_app_kit::NSTextAlignment::Left);
-        name.setLineBreakMode(NSLineBreakMode::ByTruncatingMiddle);
-        name.setTag(row_tag(entry.id));
-        name.setIdentifier(Some(&NSString::from_str(ROW_OPEN)));
-        name.setEnabled(entry.existing_file().is_some());
-        name.setToolTip(Some(&NSString::from_str(&entry.name)));
-        name.setContentCompressionResistancePriority_forOrientation(
-            1.0,
-            NSLayoutConstraintOrientation::Horizontal,
-        );
-        text.addArrangedSubview(&name);
-        if entry.is_running() {
-            let bar = NSProgressIndicator::new(mtm);
-            bar.setStyle(NSProgressIndicatorStyle::Bar);
-            bar.setControlSize(objc2_app_kit::NSControlSize::Small);
-            bar.setMinValue(0.0);
-            bar.setMaxValue(1.0);
-            if let Some(fraction) = entry.fraction() {
-                bar.setIndeterminate(false);
-                bar.setDoubleValue(fraction);
-            } else {
-                bar.setIndeterminate(true);
-                // SAFETY: Starts the indeterminate animation; takes no arguments.
-                unsafe { bar.startAnimation(None) };
-            }
-            text.addArrangedSubview(&bar);
-            bar.widthAnchor()
-                .constraintEqualToAnchor(&text.widthAnchor())
-                .setActive(true);
-        }
-        let status = crate::ui::caption_label(mtm, &entry.status_text());
-        text.addArrangedSubview(&status);
-        text.setContentHuggingPriority_forOrientation(
-            1.0,
-            NSLayoutConstraintOrientation::Horizontal,
-        );
-        row.addArrangedSubview(&text);
-
-        for (identifier, symbol, label) in row_actions(entry) {
-            let button = crate::ui::secondary_symbol_button(
-                mtm,
-                symbol,
-                &label,
-                self,
-                sel!(downloadsPanelRow:),
-            );
-            button.setTag(row_tag(entry.id));
-            button.setIdentifier(Some(&NSString::from_str(identifier)));
-            button.setToolTip(Some(&NSString::from_str(&label)));
-            row.addArrangedSubview(&button);
-        }
-        Retained::into_super(row)
-    }
-
-    /// A row's name or one of its buttons was clicked.
-    pub(crate) fn downloads_panel_row_pressed(&self, sender: &AnyObject) {
-        let Some(button) = sender.downcast_ref::<NSButton>() else {
-            return;
-        };
-        let Ok(id) = u64::try_from(button.tag()) else {
-            return;
-        };
-        if let Some(identifier) = button.identifier() {
-            self.act_on_download(&identifier.to_string(), id);
-        }
+        self.update_swift_downloads_panel(&panel.content);
     }
 
     /// Does what the panel's button `identifier` does to download `id`.
@@ -536,10 +274,6 @@ fn offers(entry: &Entry, identifier: &str) -> bool {
             .iter()
             .any(|action| action.0 == identifier)
     }
-}
-
-fn row_tag(id: u64) -> isize {
-    isize::try_from(id).unwrap_or(-1)
 }
 
 impl WindowController {

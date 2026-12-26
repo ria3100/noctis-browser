@@ -54,53 +54,17 @@ impl WindowController {
 
     /// Draws the parts of `snapshot` that differ from what is shown; an older snapshot is dropped.
     pub(super) fn draw_toolbar(&self, seq: u64, snapshot: ToolbarSnapshot) {
-        let old = {
+        let old_title = {
             let shown = self.ivars().toolbar_shown.borrow();
             if shown.as_ref().is_some_and(|shown| shown.seq >= seq) {
                 return;
             }
-            shown.as_ref().map(|shown| shown.snapshot.clone())
+            shown.as_ref().map(|shown| shown.snapshot.title.clone())
         };
-        if old.as_ref().is_none_or(|old| old.title != snapshot.title)
+        if old_title.is_none_or(|old| old != snapshot.title)
             && let Some(window) = self.ivars().window.get()
         {
             window.setTitle(&NSString::from_str(&snapshot.title));
-        }
-        if old
-            .as_ref()
-            .is_none_or(|old| old.security != snapshot.security)
-        {
-            self.draw_security_button(snapshot.security.as_ref());
-        }
-        if old
-            .as_ref()
-            .is_none_or(|old| old.translate != snapshot.translate)
-        {
-            self.draw_translate_button(snapshot.translate);
-        }
-        if old
-            .as_ref()
-            .is_none_or(|old| old.blocker != snapshot.blocker)
-        {
-            self.draw_blocker_button(snapshot.blocker.as_ref());
-        }
-        if old
-            .as_ref()
-            .is_none_or(|old| old.password != snapshot.password)
-        {
-            self.draw_password_button(snapshot.password);
-        }
-        if old.as_ref().is_none_or(|old| old.popup != snapshot.popup) {
-            self.draw_popup_button(snapshot.popup);
-        }
-        if old.as_ref().is_none_or(|old| old.store != snapshot.store) {
-            self.draw_store_button(snapshot.store);
-        }
-        if old
-            .as_ref()
-            .is_none_or(|old| old.bookmark != snapshot.bookmark)
-        {
-            self.draw_bookmark_button(snapshot.bookmark);
         }
         self.draw_swift_address_bar(&snapshot);
         *self.ivars().toolbar_shown.borrow_mut() = Some(ToolbarShown { seq, snapshot });

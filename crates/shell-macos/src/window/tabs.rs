@@ -573,9 +573,7 @@ impl WindowController {
     /// window closed, its terminal shell and Split View.
     pub(super) fn release_tab(&self, tab: &Tab, teardown: Teardown) {
         self.detach_web_view(&tab.web_view);
-        if self.sidebar_in_swift() {
-            self.cancel_swift_tab_drag(super::sidebar_swift::tab_key(tab.id));
-        }
+        self.cancel_swift_tab_drag(super::sidebar_swift::tab_key(tab.id));
         crate::agent::translate::forget_page(tab.id.raw());
         super::favicon::forget_tab(tab.id);
         if teardown == Teardown::WindowClosed {
@@ -883,13 +881,6 @@ impl WindowController {
         save_all_sessions();
     }
 
-    pub(crate) fn activate_tab_at(&self, index: usize) {
-        let id = self.ivars().tabs.borrow().get(index).map(|t| t.id);
-        if let Some(id) = id {
-            self.activate_tab(id);
-        }
-    }
-
     pub(crate) fn activate_tab_number(&self, number: usize) {
         if let Some(id) = tab_layout::numbered(&self.visible_tabs(), number) {
             self.activate_tab(id);
@@ -939,7 +930,7 @@ impl WindowController {
         if let Some(tab) = self.active_tab() {
             self.check_page_language(tab);
         }
-        self.refresh_extension_site_mark();
+        self.refresh_extension_buttons();
         self.refresh_approval_bar();
         let Some(web_view) = self.active_web_view() else {
             // The parts that don't need a page.

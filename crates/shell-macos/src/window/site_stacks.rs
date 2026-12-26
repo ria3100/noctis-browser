@@ -15,20 +15,13 @@ use noctis_core::tab_layout::Section;
 use std::collections::{HashMap, HashSet};
 
 use objc2::rc::Retained;
-use objc2::{DefinedClass, MainThreadOnly, msg_send, sel};
-use objc2_app_kit::{
-    NSAccessibility, NSBoxType, NSColor, NSImage, NSImageView, NSLineBreakMode, NSMenu, NSMenuItem,
-    NSStackView, NSTextField, NSTitlePosition, NSView,
-};
-use objc2_foundation::{NSArray, NSSize, NSString};
+use objc2::{DefinedClass, MainThreadOnly, sel};
+use objc2_app_kit::{NSMenu, NSMenuItem};
+use objc2_foundation::{NSArray, NSString};
 
-use super::sidebar::{FAVICON_SIZE, default_favicon};
-use super::tab_groups::{FOLDER_HEADER_HEIGHT, FolderHeaderView};
 use super::{Tab, TabId, WindowController, all_controllers, save_all_sessions};
 use crate::cocoa::{TargetAction, menu_item, set_represented_object};
 use crate::space::SpaceId;
-use crate::ui::tokens::{color, radius, spacing};
-use crate::ui::{is_same_object, symbol_image};
 
 /// Tab count that starts a group.
 const STACK_MIN: usize = 3;
@@ -49,18 +42,7 @@ pub(crate) struct SiteStacks {
     /// Currently grouped hosts per space, so groups survive dropping to `STACK_KEEP` tabs.
     stacked: HashMap<SpaceId, HashSet<String>>,
     collapsed: HashSet<(SpaceId, String)>,
-    headers: Vec<StackHeader>,
     members: HashMap<TabId, (String, String)>,
-}
-
-struct StackHeader {
-    space: SpaceId,
-    host: String,
-    view: Retained<FolderHeaderView>,
-    icon: Retained<NSImageView>,
-    title: Retained<NSTextField>,
-    count: Retained<NSTextField>,
-    chevron: Retained<NSImageView>,
 }
 
 /// Host used for grouping: http(s) only, lowercased, leading www. removed.
@@ -329,31 +311,6 @@ impl WindowController {
             .collect()
     }
 
-    /// The header of the group of `members` (from `host`), updated.
-    pub(crate) fn group_header(
-        &self,
-        tab_list: &NSStackView,
-        space: &SpaceId,
-        host: &str,
-        members: &[&Tab],
-        collapsed: bool,
-        text_alpha: f64,
-    ) -> Option<Retained<FolderHeaderView>> {
-        let first = members.first()?;
-        let name = self.site_stack_name(first.id)?;
-        let favicon = first.favicon.clone().unwrap_or_else(default_favicon);
-        let header = self.stack_header(tab_list, space, host);
-        self.refresh_stack_header(
-            &header,
-            &name,
-            members.len(),
-            &favicon,
-            collapsed,
-            text_alpha,
-        );
-        Some(header)
-    }
-
     pub(crate) fn site_stack_name(&self, id: TabId) -> Option<String> {
         self.ivars()
             .site_stacks
@@ -370,31 +327,6 @@ impl WindowController {
         }
     }
 
-    pub(crate) fn prune_stack_headers(&self, keep: &[(SpaceId, String)]) {
-        self.ivars().site_stacks.borrow_mut().headers.retain(|h| {
-            let alive = keep
-                .iter()
-                .any(|(s, host)| *s == h.space && *host == h.host);
-            if !alive {
-                h.view.removeFromSuperview();
-            }
-            alive
-        });
-    }
-
-    pub(super) fn stack_header_chevron(
-        &self,
-        view: &FolderHeaderView,
-    ) -> Option<Retained<NSImageView>> {
-        self.ivars()
-            .site_stacks
-            .borrow()
-            .headers
-            .iter()
-            .find(|h| is_same_object(&*h.view, view))
-            .map(|h| h.chevron.clone())
-    }
-
     /// Collapses or expands the site group of `host` in `space`, in this window.
     pub(crate) fn toggle_stack(&self, space: SpaceId, host: String) {
         {
@@ -405,23 +337,6 @@ impl WindowController {
             }
         }
         self.refresh_tab_list();
-    }
-
-    /// Called for headers that are not folder headers; returns true if a group was found.
-    pub(crate) fn toggle_stack_of_header(&self, view: &FolderHeaderView) -> bool {
-        let key = {
-            let stacks = self.ivars().site_stacks.borrow();
-            stacks
-                .headers
-                .iter()
-                .find(|h| is_same_object(&*h.view, view))
-                .map(|h| (h.space.clone(), h.host.clone()))
-        };
-        let Some((space, host)) = key else {
-            return false;
-        };
-        self.toggle_stack(space, host);
-        true
     }
 
     pub(crate) fn reveal_tab_stack(&self, id: TabId) {
@@ -484,165 +399,6 @@ impl WindowController {
             controller.refresh_tab_list();
         }
         save_all_sessions();
-    }
-
-    /// The site group headers, for their background under the pointer.
-    pub(crate) fn stack_header_views(&self) -> Vec<Retained<FolderHeaderView>> {
-        self.ivars()
-            .site_stacks
-            .borrow()
-            .headers
-            .iter()
-            .map(|h| h.view.clone())
-            .collect()
-    }
-
-    fn stack_header(
-        &self,
-        tab_list: &NSStackView,
-        space: &SpaceId,
-        host: &str,
-    ) -> Retained<FolderHeaderView> {
-        let existing = self
-            .ivars()
-            .site_stacks
-            .borrow()
-            .headers
-            .iter()
-            .find(|h| h.space == *space && h.host == host)
-            .map(|h| h.view.clone());
-        if let Some(view) = existing {
-            return view;
-        }
-        let header = self.make_stack_header(tab_list, space, host);
-        let view = header.view.clone();
-        self.ivars().site_stacks.borrow_mut().headers.push(header);
-        view
-    }
-
-    fn refresh_stack_header(
-        &self,
-        view: &FolderHeaderView,
-        name: &str,
-        count: usize,
-        favicon: &NSImage,
-        collapsed: bool,
-        text_alpha: f64,
-    ) {
-        let stacks = self.ivars().site_stacks.borrow();
-        let Some(header) = stacks
-            .headers
-            .iter()
-            .find(|h| is_same_object(&*h.view, view))
-        else {
-            return;
-        };
-        header
-            .title
-            .setStringValue(&NSString::from_str(&crate::ui::display_text(name)));
-        header
-            .count
-            .setStringValue(&NSString::from_str(&count.to_string()));
-        header.icon.setImage(Some(favicon));
-        for part in [&*header.title, &*header.count] {
-            part.setAlphaValue(text_alpha);
-        }
-        header.chevron.setAlphaValue(text_alpha);
-        let (symbol, label) = if collapsed {
-            ("chevron.right", tr!("sidebar-expand"))
-        } else {
-            ("chevron.down", tr!("sidebar-collapse"))
-        };
-        header
-            .chevron
-            .setImage(symbol_image(symbol, &label).as_deref());
-        let tooltip = tr!(
-            "sidebar-site-stack-tooltip",
-            name = name,
-            host = header.host.as_str(),
-            count = count
-        );
-        let tooltip = crate::ui::display_text(&tooltip);
-        header.view.setToolTip(Some(&NSString::from_str(&tooltip)));
-        header
-            .view
-            .setAccessibilityLabel(Some(&NSString::from_str(&tooltip)));
-    }
-
-    fn make_stack_header(
-        &self,
-        tab_list: &NSStackView,
-        space: &SpaceId,
-        host: &str,
-    ) -> StackHeader {
-        let mtm = self.mtm();
-        // SAFETY: FolderHeaderView subclasses NSBox and is ready after init.
-        let view: Retained<FolderHeaderView> =
-            unsafe { msg_send![FolderHeaderView::alloc(mtm), init] };
-        view.setCornerRadius(radius::ROW);
-        crate::ui::hover::track_hover(&view);
-        view.setBoxType(NSBoxType::Custom);
-        view.setTitlePosition(NSTitlePosition::NoTitle);
-        view.setBorderWidth(0.0);
-        view.setFillColor(&NSColor::clearColor());
-        view.setContentViewMargins(NSSize::new(0.0, 0.0));
-        view.setTranslatesAutoresizingMaskIntoConstraints(false);
-        let icon = NSImageView::new(mtm);
-        let title = NSTextField::labelWithString(&NSString::from_str(""), mtm);
-        title.setFont(Some(&super::sidebar::row_title_font()));
-        title.setLineBreakMode(NSLineBreakMode::ByTruncatingTail);
-        title.setTextColor(Some(&color::secondary_text()));
-        title.setContentCompressionResistancePriority_forOrientation(
-            1.0,
-            objc2_app_kit::NSLayoutConstraintOrientation::Horizontal,
-        );
-        let count = NSTextField::labelWithString(&NSString::from_str(""), mtm);
-        count.setTextColor(Some(&color::tertiary_text()));
-        let chevron = NSImageView::new(mtm);
-        chevron.setContentTintColor(Some(&color::tertiary_text()));
-        let views: [&NSView; 4] = [&icon, &title, &count, &chevron];
-        let stack = NSStackView::stackViewWithViews(&NSArray::from_slice(&views), mtm);
-        stack.setSpacing(spacing::STANDARD);
-        stack.setCustomSpacing_afterView(super::sidebar::ROW_TITLE_GAP, &icon);
-        stack.setTranslatesAutoresizingMaskIntoConstraints(false);
-        let content = view.contentView().expect("NSBox has a content view");
-        content.addSubview(&stack);
-        tab_list.addArrangedSubview(&view);
-        for constraint in [
-            view.heightAnchor()
-                .constraintEqualToConstant(FOLDER_HEADER_HEIGHT),
-            view.widthAnchor()
-                .constraintEqualToAnchor(&tab_list.widthAnchor()),
-            icon.widthAnchor().constraintEqualToConstant(FAVICON_SIZE),
-            icon.heightAnchor().constraintEqualToConstant(FAVICON_SIZE),
-            stack.leadingAnchor().constraintEqualToAnchor_constant(
-                &content.leadingAnchor(),
-                super::sidebar::TAB_ICON_LEADING,
-            ),
-            stack
-                .trailingAnchor()
-                .constraintLessThanOrEqualToAnchor_constant(
-                    &content.trailingAnchor(),
-                    -spacing::STANDARD,
-                ),
-            stack
-                .centerYAnchor()
-                .constraintEqualToAnchor(&content.centerYAnchor()),
-        ] {
-            constraint.setActive(true);
-        }
-        let menu = self.stack_menu(space, host);
-        // SAFETY: Only sets the header view's context menu, which the view retains.
-        unsafe { view.setMenu(Some(&menu)) };
-        StackHeader {
-            space: space.clone(),
-            host: host.to_owned(),
-            view,
-            icon,
-            title,
-            count,
-            chevron,
-        }
     }
 
     /// The menu of a site group's header.

@@ -5,14 +5,12 @@
 //! Address bar bookmark star and the Bookmarks menu.
 
 use crate::cocoa::{TargetAction, menu_item, set_represented_object};
-use objc2::{DefinedClass, MainThreadOnly, sel};
-use objc2_app_kit::{NSColor, NSMenu, NSMenuItem};
+use objc2::{MainThreadOnly, sel};
+use objc2_app_kit::{NSMenu, NSMenuItem};
 use objc2_foundation::NSString;
 
 use crate::library;
 use crate::menu::{BOOKMARKS_MENU_FIXED_ITEMS, BOOKMARKS_MENU_LIMIT};
-use crate::ui::symbol_image;
-use crate::ui::tokens::color;
 use crate::window::WindowController;
 use crate::window::sidebar::default_favicon;
 
@@ -20,7 +18,6 @@ impl WindowController {
     /// Updates the address bar star for whether the current page is bookmarked.
     pub(crate) fn refresh_bookmark_button(&self) {
         let state = self.bookmark_button_state();
-        self.draw_bookmark_button(state);
         self.note_toolbar_drawn(|s| s.bookmark = state);
     }
 
@@ -34,30 +31,6 @@ impl WindowController {
             self.library_profile()
                 .is_some_and(|profile| library::is_bookmarked(&profile, &url)),
         )
-    }
-
-    pub(super) fn draw_bookmark_button(&self, state: Option<bool>) {
-        let Some(button) = self.ivars().bookmark_button.get() else {
-            return;
-        };
-        let Some(bookmarked) = state else {
-            button.setHidden(true);
-            return;
-        };
-        let (symbol, label) = if bookmarked {
-            ("star.fill", tr!("sidebar-bookmark-remove"))
-        } else {
-            ("star", tr!("sidebar-bookmark-add"))
-        };
-        button.setImage(symbol_image(symbol, &label).as_deref());
-        button.setToolTip(Some(&NSString::from_str(&label)));
-        let tint = if bookmarked {
-            NSColor::systemYellowColor()
-        } else {
-            color::secondary_text()
-        };
-        button.setContentTintColor(Some(&tint));
-        button.setHidden(false);
     }
 
     /// Repopulates the menu bar Bookmarks menu before it opens.
