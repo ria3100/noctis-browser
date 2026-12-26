@@ -77,6 +77,44 @@ pub(crate) mod color {
     pub(crate) const FLOATING: NSVisualEffectMaterial = NSVisualEffectMaterial::Menu;
 }
 
+/// The glass under everything in a browser window: its look, and its color in one place.
+pub(crate) mod glass {
+    use objc2::rc::Retained;
+    use objc2_app_kit::{NSColor, NSGlassEffectViewStyle};
+
+    pub(crate) const STYLE: NSGlassEffectViewStyle = NSGlassEffectViewStyle::Regular;
+
+    /// How much of the color is under the glass, as (light, dark) alpha: enough for the sidebar's
+    /// text and the toolbar's symbols over any color behind the window (measured; see the design
+    /// system's DESIGN.md).
+    const ACTIVE: (f64, f64) = (0.2, 0.4);
+    /// The same in an inactive window, whose glass shows more of what is behind it.
+    const INACTIVE: (f64, f64) = (0.35, 0.55);
+    /// Added with Increase Contrast.
+    const INCREASED_CONTRAST: f64 = 0.2;
+
+    /// The frame with Reduce Transparency, as white: apart from the pages and panels on it.
+    const OPAQUE_WHITE: (f64, f64) = (0.92, 0.19);
+
+    /// Shown instead of the glass with Reduce Transparency.
+    pub(crate) fn opaque_color() -> Retained<NSColor> {
+        let gray = |white| NSColor::colorWithWhite_alpha(white, 1.0);
+        super::super::appearance_color(gray(OPAQUE_WHITE.0), gray(OPAQUE_WHITE.1))
+    }
+
+    pub(crate) fn color(active: bool) -> Retained<NSColor> {
+        let (light, dark) = if active { ACTIVE } else { INACTIVE };
+        super::super::with_alpha_by_theme(&super::color::window(), |is_dark, strong| {
+            let alpha = if is_dark { dark } else { light };
+            if strong {
+                (alpha + INCREASED_CONTRAST).min(1.0)
+            } else {
+                alpha
+            }
+        })
+    }
+}
+
 /// Fills in the text color, as (light, dark) alpha; `color` resolves them by theme and makes
 /// them stronger with Increase Contrast.
 pub(crate) mod fill {

@@ -182,7 +182,7 @@ struct Values {
 }
 
 fn overrides(values: &Values) -> String {
-    // Transparent background, so the blur behind it shows through. ⌃⇥ / ⌃⇧⇥ go to the program
+    // Transparent background, so the panel behind it shows through. ⌃⇥ / ⌃⇧⇥ go to the program
     // in the terminal instead of switching Ghostty's own tabs.
     let mut lines = vec![
         "background-opacity = 0".to_owned(),

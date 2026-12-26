@@ -21,7 +21,6 @@ use objc2_app_kit::{
     NSAccessibility, NSApplication, NSAutoresizingMaskOptions, NSColor, NSControlStateValueOff,
     NSControlStateValueOn, NSEvent, NSEventModifierFlags, NSFont, NSLayoutConstraint, NSMenu,
     NSMenuItem, NSScrollView, NSTextDelegate, NSTextField, NSTextView, NSTextViewDelegate, NSView,
-    NSVisualEffectView,
 };
 use objc2_foundation::{
     NSArray, NSNotification, NSNumber, NSObject, NSObjectProtocol, NSRect, NSSize, NSString,
@@ -40,13 +39,8 @@ use crate::cocoa::{
 use crate::space::{Scope, SpaceId};
 use crate::ui;
 use crate::ui::tokens::{radius, spacing};
+use crate::ui::window_glass::{self, PAGE_PANEL};
 use crate::window::{TabId, WindowController, all_controllers, controller_for_view};
-
-/// Alpha of the window background tint over the column's backdrop while active; higher than the sidebar for legibility.
-const BACKDROP_ACTIVE_TINT_ALPHA: f64 = 0.85;
-
-/// Same, while inactive (25% translucent).
-const BACKDROP_INACTIVE_TINT_ALPHA: f64 = 0.75;
 
 /// Column width (default, min, max), in points.
 pub(crate) const CHAT_DEFAULT_WIDTH: f64 = 360.0;
@@ -87,7 +81,7 @@ mod swift;
 
 #[derive(Default)]
 pub(crate) struct ChatPanelIvars {
-    root: OnceCell<Retained<NSVisualEffectView>>,
+    root: OnceCell<Retained<NSView>>,
     web_view: OnceCell<Retained<WKWebView>>,
     input: OnceCell<Retained<NSTextView>>,
     placeholder: OnceCell<Retained<NSTextField>>,
@@ -370,7 +364,7 @@ impl ChatPanel {
         this
     }
 
-    pub(crate) fn view(&self) -> &NSVisualEffectView {
+    pub(crate) fn view(&self) -> &NSView {
         self.ivars().root.get().expect("built in new")
     }
 
@@ -381,7 +375,7 @@ impl ChatPanel {
 
     fn build(&self) {
         let mtm = self.mtm();
-        let root = ui::chrome_backdrop(mtm);
+        let root = window_glass::make_panel(PAGE_PANEL, mtm);
         // Rounded panel matching the page.
         ui::round_corners(&root, radius::PANEL);
         root.setAutoresizingMask(NSAutoresizingMaskOptions::ViewHeightSizable);
@@ -1421,12 +1415,7 @@ pub(crate) fn install() {
 impl ChatPanel {
     /// Adjusts the backdrop tint to the window's active state; stays translucent while inactive.
     pub(crate) fn set_active(&self, active: bool) {
-        ui::set_translucent_backdrop_active(
-            self.view(),
-            active,
-            BACKDROP_ACTIVE_TINT_ALPHA,
-            BACKDROP_INACTIVE_TINT_ALPHA,
-        );
+        window_glass::set_panel_active(self.view(), PAGE_PANEL, active);
     }
 }
 

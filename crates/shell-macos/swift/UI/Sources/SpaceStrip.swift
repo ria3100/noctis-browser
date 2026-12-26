@@ -242,7 +242,7 @@ struct SpaceStripView: View {
             if let profile = model.strip.profile {
                 Text(profile)
                     .textRole(.caption)
-                    .foregroundStyle(ColorRole.secondaryText)
+                    .foregroundStyle(ColorRole.secondaryTextOnGlass)
                     .materialInk()
                     .lineLimit(1)
                     .truncationMode(.tail)

@@ -14,8 +14,8 @@ use objc2::rc::{Retained, Weak};
 use objc2::runtime::{AnyObject, ProtocolObject};
 use objc2::{DefinedClass, MainThreadMarker, MainThreadOnly, Message, define_class, msg_send, sel};
 use objc2_app_kit::{
-    NSBox, NSBoxType, NSColor, NSControl, NSEvent, NSEventModifierFlags, NSEventType,
-    NSLineBreakMode, NSResponder, NSTextField, NSTextView, NSTitlePosition, NSView,
+    NSAutoresizingMaskOptions, NSBox, NSBoxType, NSColor, NSControl, NSEvent, NSEventModifierFlags,
+    NSEventType, NSLineBreakMode, NSResponder, NSTextField, NSTextView, NSTitlePosition, NSView,
     NSVisualEffectMaterial, NSVisualEffectView, NSWindowOrderingMode,
 };
 use objc2_foundation::{
@@ -484,6 +484,18 @@ impl WindowController {
             web_view.setNavigationDelegate(Some(ProtocolObject::from_ref(&*delegate)));
             web_view.setUIDelegate(Some(ProtocolObject::from_ref(&*delegate)));
         }
+        // Keeps the page below from showing while the preview has nothing to show.
+        let ground = NSBox::new(mtm);
+        ground.setBoxType(NSBoxType::Custom);
+        ground.setTitlePosition(NSTitlePosition::NoTitle);
+        ground.setBorderWidth(0.0);
+        ground.setFillColor(&color::window());
+        ground.setFrame(card.bounds());
+        ground.setAutoresizingMask(
+            NSAutoresizingMaskOptions::ViewWidthSizable
+                | NSAutoresizingMaskOptions::ViewHeightSizable,
+        );
+        card.addSubview(&ground);
         card.addSubview(&web_view);
         card.addSubview(&header);
         if let Some(content) = overlay.contentView() {

@@ -13,6 +13,13 @@ public enum ColorRole {
     public static let text = Color(nsColor: .labelColor)
     /// Descriptions, details, subdued symbols.
     public static let secondaryText = Color(nsColor: .secondaryLabelColor)
+    /// `secondaryText` on the window's glass (the sidebar): in light the system color stays under
+    /// 4.5:1 even on white, so it is a little darker there.
+    public static let secondaryTextOnGlass = Color(nsColor: NSColor(name: nil) { appearance in
+        appearance.bestMatch(from: [.aqua, .darkAqua, .accessibilityHighContrastAqua, .accessibilityHighContrastDarkAqua]) == .aqua
+            ? .black.withAlphaComponent(0.55)
+            : .secondaryLabelColor
+    })
     /// Marks that can go unread (a field's clear button). Instructions use `secondaryText`,
     /// placeholders `placeholder(increasedContrast:)`.
     public static let tertiaryText = Color(nsColor: .tertiaryLabelColor)
@@ -35,10 +42,13 @@ public enum ColorRole {
 
     /// A field's placeholder: the text color, light enough to tell from typed text yet readable,
     /// since it can say what the field does (which search engine searches). At least 4.5:1 on a
-    /// field in both themes; darker with Increase Contrast, whose fields are lighter.
-    public static func placeholder(increasedContrast: Bool) -> NSColor {
-        let alpha = placeholderAlpha(increasedContrast: increasedContrast)
+    /// field in both themes; darker with Increase Contrast, whose fields are lighter, and lighter
+    /// in dark on the window's glass, which a white page behind the window brightens.
+    public static func placeholder(increasedContrast: Bool, onWindowGlass: Bool = false) -> NSColor {
+        let base = placeholderAlpha(increasedContrast: increasedContrast)
         return NSColor(name: nil) { appearance in
+            let dark = appearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua
+            let alpha = onWindowGlass && dark ? max(base, 0.75) : base
             var color = NSColor.labelColor
             appearance.performAsCurrentDrawingAppearance {
                 color = NSColor.labelColor.usingColorSpace(.sRGB) ?? .labelColor
@@ -49,6 +59,18 @@ public enum ColorRole {
 
     public nonisolated static func placeholderAlpha(increasedContrast: Bool) -> Double {
         increasedContrast ? 0.66 : 0.6
+    }
+}
+
+nonisolated extension EnvironmentValues {
+    /// Whether the view is on the window's glass.
+    @Entry var onWindowGlass = false
+}
+
+extension View {
+    /// For parts on the window's glass: their placeholders keep their contrast there.
+    public func onWindowGlass() -> some View {
+        environment(\.onWindowGlass, true)
     }
 }
 

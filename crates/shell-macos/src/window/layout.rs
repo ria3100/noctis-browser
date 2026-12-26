@@ -186,12 +186,6 @@ impl WindowController {
         let bounds = root.bounds();
         // Top area hidden under the toolbar.
         let top = (bounds.size.height - window.contentLayoutRect().size.height).max(0.0);
-        if let Some(backdrop) = ivars.toolbar_backdrop.get() {
-            backdrop.setFrame(NSRect::new(
-                NSPoint::new(0.0, bounds.size.height - top),
-                NSSize::new(bounds.size.width, top),
-            ));
-        }
         self.fit_toolbar();
         let Some(fit) = self.settle_panels() else {
             return;
@@ -199,7 +193,6 @@ impl WindowController {
         self.layout_settings_overlay(bounds.size.width, bounds.size.height - top);
         let hidden = fit.sidebar_hidden;
         let full_width = fit.sidebar;
-        let sidebar_width = if hidden { 0.0 } else { full_width };
         let state = PanelState {
             width: bounds.size.width,
             height: bounds.size.height,
@@ -246,7 +239,6 @@ impl WindowController {
             frames.full_terminal_height,
         );
         let page = frames.page;
-        self.layout_frame_backdrop(bounds, top, sidebar_width);
         if let Some(container) = ivars.container.get() {
             container.setFrame(page);
             self.layout_tab_views(page.size);
@@ -341,18 +333,6 @@ impl WindowController {
                 NSSize::new(
                     inner_width,
                     (full_terminal_height - 2.0 * TERMINAL_INSET - strip_height).max(0.0),
-                ),
-            ));
-        }
-    }
-
-    fn layout_frame_backdrop(&self, bounds: NSRect, top: f64, sidebar_width: f64) {
-        if let Some(backdrop) = self.ivars().frame_backdrop.get() {
-            backdrop.setFrame(NSRect::new(
-                NSPoint::new(sidebar_width, 0.0),
-                NSSize::new(
-                    (bounds.size.width - sidebar_width).max(0.0),
-                    (bounds.size.height - top).max(0.0),
                 ),
             ));
         }

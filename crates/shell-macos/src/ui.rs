@@ -7,6 +7,7 @@
 pub(crate) mod hover;
 pub(crate) mod icon_button;
 pub(crate) mod tokens;
+pub(crate) mod window_glass;
 
 use crate::cocoa::keep_when_closed;
 use block2::RcBlock;
@@ -16,10 +17,9 @@ use objc2::{MainThreadMarker, MainThreadOnly, Message, define_class, msg_send};
 use objc2_app_kit::{
     NSAppearance, NSAppearanceCustomization, NSAppearanceNameAccessibilityHighContrastAqua,
     NSAppearanceNameAccessibilityHighContrastDarkAqua, NSAppearanceNameAqua,
-    NSAppearanceNameDarkAqua, NSApplication, NSAutoresizingMaskOptions, NSBackingStoreType, NSBox,
-    NSBoxType, NSButton, NSColor, NSEventModifierFlags, NSEventType, NSImage, NSResponder,
-    NSTitlePosition, NSView, NSVisualEffectBlendingMode, NSVisualEffectMaterial,
-    NSVisualEffectState, NSVisualEffectView, NSWindow, NSWindowStyleMask, NSWorkspace,
+    NSAppearanceNameDarkAqua, NSApplication, NSBackingStoreType, NSButton, NSColor,
+    NSEventModifierFlags, NSEventType, NSImage, NSResponder, NSView, NSWindow, NSWindowStyleMask,
+    NSWorkspace,
 };
 use objc2_foundation::{NSArray, NSObject, NSPoint, NSRect, NSSize, NSString};
 use std::cell::Cell;
@@ -139,67 +139,6 @@ impl OverflowView {
     }
 }
 
-/// Alpha of the window background color tinting the chrome's backdrop blur while inactive (and initially).
-const CHROME_BACKDROP_TINT_ALPHA: f64 = 0.25;
-
-/// Same, while active; slightly higher to reduce translucency.
-const CHROME_BACKDROP_ACTIVE_TINT_ALPHA: f64 = 0.4;
-
-/// New tab page backdrop tint while active; higher than the sidebar for legibility.
-const NEW_TAB_PAGE_ACTIVE_TINT_ALPHA: f64 = 0.85;
-
-/// Same, while inactive (25% translucent).
-const NEW_TAB_PAGE_INACTIVE_TINT_ALPHA: f64 = 0.75;
-
-/// Switches the new tab page backdrop tint; stays translucent while inactive.
-pub(crate) fn set_new_tab_page_backdrop_active(backdrop: &NSVisualEffectView, active: bool) {
-    set_translucent_backdrop_active(
-        backdrop,
-        active,
-        NEW_TAB_PAGE_ACTIVE_TINT_ALPHA,
-        NEW_TAB_PAGE_INACTIVE_TINT_ALPHA,
-    );
-}
-
-/// Keeps a `chrome_backdrop` view translucent while inactive and tints it with `active_alpha` or
-/// `inactive_alpha` depending on window state.
-pub(crate) fn set_translucent_backdrop_active(
-    backdrop: &NSVisualEffectView,
-    active: bool,
-    active_alpha: f64,
-    inactive_alpha: f64,
-) {
-    // The default FollowsWindowActiveState stops the blur and turns opaque while inactive.
-    backdrop.setState(NSVisualEffectState::Active);
-    set_chrome_backdrop_tint(backdrop, if active { active_alpha } else { inactive_alpha });
-}
-
-fn chrome_backdrop_tint(alpha: f64) -> Retained<NSColor> {
-    with_alpha(&tokens::color::window(), alpha)
-}
-
-/// Matches the chrome backdrop to the window's active state: translucent even while inactive, slightly
-/// denser tint while active.
-pub(crate) fn set_chrome_backdrop_active(backdrop: &NSVisualEffectView, active: bool) {
-    set_translucent_backdrop_active(
-        backdrop,
-        active,
-        CHROME_BACKDROP_ACTIVE_TINT_ALPHA,
-        CHROME_BACKDROP_TINT_ALPHA,
-    );
-}
-
-fn set_chrome_backdrop_tint(backdrop: &NSVisualEffectView, alpha: f64) {
-    // The tint view is the first subview added by chrome_backdrop.
-    let subviews = backdrop.subviews();
-    if let Some(tint) = subviews
-        .firstObject()
-        .and_then(|view| view.downcast::<NSBox>().ok())
-    {
-        tint.setFillColor(&chrome_backdrop_tint(alpha));
-    }
-}
-
 /// Rounds the corners and clips overflowing content.
 pub(crate) fn round_corners(view: &NSView, radius: f64) {
     view.setWantsLayer(true);
@@ -212,29 +151,6 @@ pub(crate) fn round_corners(view: &NSView, radius: f64) {
             let _: () = objc2::msg_send![&*layer, setMasksToBounds: true];
         }
     }
-}
-
-/// Blurred, translucent backdrop showing what is behind the window, for the toolbar and sidebar.
-/// Translucent only while active until set_chrome_backdrop_active is applied.
-///
-/// FullScreenUI keeps color through the blur (Popover desaturates to gray); a light tint of the
-/// window background color keeps it from being too bright.
-pub(crate) fn chrome_backdrop(mtm: MainThreadMarker) -> Retained<NSVisualEffectView> {
-    let backdrop = NSVisualEffectView::new(mtm);
-    backdrop.setMaterial(NSVisualEffectMaterial::FullScreenUI);
-    backdrop.setBlendingMode(NSVisualEffectBlendingMode::BehindWindow);
-    backdrop.setState(NSVisualEffectState::FollowsWindowActiveState);
-    let tint = NSBox::new(mtm);
-    tint.setBoxType(NSBoxType::Custom);
-    tint.setTitlePosition(NSTitlePosition::NoTitle);
-    tint.setBorderWidth(0.0);
-    tint.setFillColor(&chrome_backdrop_tint(CHROME_BACKDROP_TINT_ALPHA));
-    tint.setFrame(backdrop.bounds());
-    tint.setAutoresizingMask(
-        NSAutoresizingMaskOptions::ViewWidthSizable | NSAutoresizingMaskOptions::ViewHeightSizable,
-    );
-    backdrop.addSubview(&tint);
-    backdrop
 }
 
 pub(crate) fn is_dark(appearance: &NSAppearance) -> bool {
@@ -298,16 +214,27 @@ pub(crate) fn label_fill_color(light_alpha: f64, dark_alpha: f64) -> Retained<NS
 /// `base` at `alpha`, resolved for the theme it is drawn in. `colorWithAlphaComponent` alone
 /// resolves `base` once, for the theme current when it is called.
 pub(crate) fn with_alpha(base: &NSColor, alpha: f64) -> Retained<NSColor> {
+    with_alpha_by_theme(base, |_, _| alpha)
+}
+
+/// `with_alpha` with an alpha for each theme: `alpha` takes whether it is dark, and whether
+/// Increase Contrast is on.
+fn with_alpha_by_theme(base: &NSColor, alpha: impl Fn(bool, bool) -> f64) -> Retained<NSColor> {
     // SAFETY: Reads AppKit-defined constants.
     let names = unsafe {
         [
-            NSAppearanceNameAqua,
-            NSAppearanceNameDarkAqua,
-            NSAppearanceNameAccessibilityHighContrastAqua,
-            NSAppearanceNameAccessibilityHighContrastDarkAqua,
+            (NSAppearanceNameAqua, false, false),
+            (NSAppearanceNameDarkAqua, true, false),
+            (NSAppearanceNameAccessibilityHighContrastAqua, false, true),
+            (
+                NSAppearanceNameAccessibilityHighContrastDarkAqua,
+                true,
+                true,
+            ),
         ]
     };
-    let [light, dark, light_strong, dark_strong] = names.map(|name| {
+    let [light, dark, light_strong, dark_strong] = names.map(|(name, dark, strong)| {
+        let alpha = alpha(dark, strong);
         let resolved = Cell::new(None);
         if let Some(appearance) = NSAppearance::appearanceNamed(name) {
             let resolve = RcBlock::new(|| resolved.set(Some(base.colorWithAlphaComponent(alpha))));

@@ -25,14 +25,15 @@ use objc2::rc::{Retained, Weak};
 use objc2::runtime::AnyObject;
 use objc2::{AnyThread, MainThreadOnly, msg_send};
 use objc2_app_kit::{
-    NSAppearanceCustomization, NSAutoresizingMaskOptions, NSBitmapImageRep, NSImage,
-    NSVisualEffectView, NSWindowOrderingMode,
+    NSAppearanceCustomization, NSAutoresizingMaskOptions, NSBitmapImageRep, NSImage, NSView,
+    NSWindowOrderingMode,
 };
 use objc2_foundation::{NSError, NSNumber, NSString};
 use objc2_web_kit::{WKContentWorld, WKSnapshotConfiguration, WKWebView};
 
 use crate::cocoa::WebViewExt;
 use crate::ui::tokens::radius;
+use crate::ui::window_glass::{self, PAGE_PANEL};
 
 /// Width in points of the picture looked at for something drawn; small, but enough for a letter.
 const LOOK_WIDTH: f64 = 600.0;
@@ -175,7 +176,7 @@ struct State {
 #[derive(Clone, Default)]
 struct Applied {
     clear: bool,
-    view: Option<Retained<NSVisualEffectView>>,
+    view: Option<Retained<NSView>>,
 }
 
 thread_local! {
@@ -267,15 +268,15 @@ fn update(web_view: &WKWebView, change: impl FnOnce(Page) -> Page) -> Page {
     page
 }
 
-fn add_backdrop(web_view: &WKWebView) -> Option<Retained<NSVisualEffectView>> {
+fn add_backdrop(web_view: &WKWebView) -> Option<Retained<NSView>> {
     // SAFETY: Only reads the parent view.
     let host = unsafe { web_view.superview() }?;
-    let backdrop = crate::ui::chrome_backdrop(web_view.mtm());
+    let backdrop = window_glass::make_panel(PAGE_PANEL, web_view.mtm());
     crate::ui::round_corners(&backdrop, radius::PANEL);
     let active = web_view
         .window()
         .is_some_and(|w| w.isKeyWindow() || w.isMainWindow());
-    crate::ui::set_new_tab_page_backdrop_active(&backdrop, active);
+    window_glass::set_panel_active(&backdrop, PAGE_PANEL, active);
     backdrop.setFrame(host.bounds());
     backdrop.setAutoresizingMask(
         NSAutoresizingMaskOptions::ViewWidthSizable | NSAutoresizingMaskOptions::ViewHeightSizable,

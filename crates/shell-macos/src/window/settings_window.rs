@@ -11,10 +11,7 @@ use std::cell::{Cell, RefCell};
 use objc2::rc::Retained;
 use objc2::runtime::{AnyObject, NSObjectProtocol};
 use objc2::{DefinedClass, MainThreadMarker, MainThreadOnly, Message, define_class, msg_send};
-use objc2_app_kit::{
-    NSAccessibilityUnignoredChildren, NSResponder, NSView, NSVisualEffectView, NSWindow,
-    NSWindowOrderingMode,
-};
+use objc2_app_kit::{NSAccessibilityUnignoredChildren, NSResponder, NSView, NSWindow};
 use objc2_foundation::{NSArray, NSObject, NSPoint, NSRect, NSSize, NSString};
 
 use super::WindowController;
@@ -186,8 +183,6 @@ impl WindowContent {
 
 pub(crate) struct SettingsUi {
     overlay: Retained<SettingsOverlay>,
-    /// Overlay background; its translucency follows window activity.
-    backdrop: Retained<NSVisualEffectView>,
     /// The category column's width with room to spare: the sidebar's when settings opened.
     nav_width: Cell<f64>,
     /// The column's width now; `None` while a bar above the pane replaces it.
@@ -253,35 +248,14 @@ pub(super) fn chat_width_beside_settings(width: f64, chat_width: f64) -> f64 {
     chat_width.min(room.max(CHAT_MIN_WIDTH))
 }
 
-/// Pins `view` to all edges of `parent`; `insets` are top, left, bottom, right.
-fn pin(view: &NSView, parent: &NSView, insets: (f64, f64, f64, f64)) {
-    view.setTranslatesAutoresizingMaskIntoConstraints(false);
-    for constraint in [
-        view.topAnchor()
-            .constraintEqualToAnchor_constant(&parent.topAnchor(), insets.0),
-        view.leadingAnchor()
-            .constraintEqualToAnchor_constant(&parent.leadingAnchor(), insets.1),
-        view.bottomAnchor()
-            .constraintEqualToAnchor_constant(&parent.bottomAnchor(), -insets.2),
-        view.trailingAnchor()
-            .constraintEqualToAnchor_constant(&parent.trailingAnchor(), -insets.3),
-    ] {
-        constraint.setActive(true);
-    }
-}
-
 impl WindowController {
     fn make_settings_ui(&self) -> SettingsUi {
         let mtm = self.mtm();
         // SAFETY: SettingsOverlay is an NSView subclass that is usable after init.
         let overlay: Retained<SettingsOverlay> =
             unsafe { msg_send![SettingsOverlay::alloc(mtm), init] };
-        let backdrop = crate::ui::chrome_backdrop(mtm);
-        overlay.addSubview(&backdrop);
-        pin(&backdrop, &overlay, (0.0, 0.0, 0.0, 0.0));
         SettingsUi {
             overlay,
-            backdrop,
             nav_width: Cell::new(SIDEBAR_WIDTH),
             column: Cell::new(Some(SIDEBAR_WIDTH)),
             page: Cell::default(),
@@ -340,7 +314,6 @@ impl WindowController {
                 .set(ivars.sidebar_width.get().max(SIDEBAR_WIDTH));
             root.addSubview(&ui.overlay);
             self.layout_content();
-            self.refresh_chrome_backdrop_for_settings();
             window.makeFirstResponder(Some(&*ui.overlay));
         }
         self.refresh_active_tab_info(super::tabs::AddressText::Replace);
@@ -368,6 +341,9 @@ impl WindowController {
         if let Some(ui) = ivars.settings_ui.get() {
             focus_was_in = self.focus_is_in(&ui.overlay);
             ui.overlay.removeFromSuperview();
+            if let Some(root) = ivars.window.get().and_then(|w| w.contentView()) {
+                self.show_behind_settings(&root, true);
+            }
             ui.slow.take();
         }
         self.layout_content();
@@ -459,6 +435,26 @@ impl WindowController {
         if order != shown {
             root.setSubviews(&NSArray::from_retained_slice(&order));
         }
+        self.show_behind_settings(&root, false);
+    }
+
+    /// Shows or stops drawing what settings cover: they rest on the window's glass themselves, so
+    /// it would show through them. Pages still count as shown.
+    fn show_behind_settings(&self, root: &NSView, shown: bool) {
+        let ivars = self.ivars();
+        let is_glass = |view: &NSView| {
+            ivars
+                .glass
+                .get()
+                .is_some_and(|glass| crate::ui::is_same_object(view, &**glass))
+        };
+        let overlay = ivars.settings_ui.get().map(|ui| &ui.overlay);
+        let covered = root.subviews().into_iter().take_while(|view| {
+            shown || overlay.is_none_or(|o| !crate::ui::is_same_object(&**view, &**o))
+        });
+        for view in covered.filter(|view| !is_glass(view)) {
+            view.setAlphaValue(if shown { 1.0 } else { 0.0 });
+        }
     }
 
     /// Starts the shown pane below the confirmation over it.
@@ -500,16 +496,6 @@ impl WindowController {
             .then(|| tr!("settings-window-title", pane = self.settings_pane().title()))
     }
 
-    pub(crate) fn refresh_chrome_backdrop_for_settings(&self) {
-        let Some(window) = self.ivars().window.get() else {
-            return;
-        };
-        if let Some(ui) = self.ivars().settings_ui.get() {
-            let active = window.isKeyWindow() || window.isMainWindow();
-            crate::ui::set_chrome_backdrop_active(&ui.backdrop, active);
-        }
-    }
-
     pub(crate) fn show_extension_settings(&self) {
         self.open_settings(Some(Pane::Extensions));
     }
@@ -518,8 +504,7 @@ impl WindowController {
         self.refresh_settings_pane(Pane::Extensions);
     }
 
-    /// Puts the screen over the overlay's backdrop, once per window; false if it could not be
-    /// made.
+    /// Puts the screen in the overlay, once per window; false if it could not be made.
     fn add_settings_screen(&self, ui: &SettingsUi) -> bool {
         if ui.screen.borrow().is_some() {
             return true;
@@ -527,11 +512,7 @@ impl WindowController {
         let Some(swift) = crate::swift_ui::settings::make(self, &mut ui.slow.borrow_mut()) else {
             return false;
         };
-        ui.overlay.addSubview_positioned_relativeTo(
-            &swift.view,
-            NSWindowOrderingMode::Above,
-            Some(&ui.backdrop),
-        );
+        ui.overlay.addSubview(&swift.view);
         swift.placed_by_frame();
         ui.screen.replace(Some(swift));
         true

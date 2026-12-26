@@ -10,6 +10,7 @@
 
 use crate::cocoa::pasteboard_string_type;
 use crate::ui::tokens::radius;
+use crate::ui::window_glass::{self, TERMINAL_PANEL};
 use std::cell::{Cell, OnceCell, RefCell};
 use std::ffi::{CStr, CString, c_char, c_void};
 use std::ptr::{self, NonNull};
@@ -1719,77 +1720,21 @@ fn write_overrides() -> Option<std::ffi::CString> {
     std::ffi::CString::new(path.to_str()?).ok()
 }
 
-/// Backdrop tint opacity while active (5% shows through), slightly denser than inactive.
-const BACKDROP_ACTIVE_TINT_ALPHA: f64 = 0.95;
-
-/// Backdrop tint opacity while inactive (10% shows through).
-const BACKDROP_INACTIVE_TINT_ALPHA: f64 = 0.9;
-
-/// Blurred backdrop behind the terminal.
-fn make_backdrop(
-    mtm: MainThreadMarker,
-    frame: NSRect,
-) -> Retained<objc2_app_kit::NSVisualEffectView> {
-    let backdrop = crate::ui::chrome_backdrop(mtm);
-    backdrop.setFrame(frame);
-    backdrop.setAutoresizingMask(
-        NSAutoresizingMaskOptions::ViewWidthSizable | NSAutoresizingMaskOptions::ViewHeightSizable,
-    );
-    crate::ui::set_translucent_backdrop_active(
-        &backdrop,
-        true,
-        BACKDROP_ACTIVE_TINT_ALPHA,
-        BACKDROP_INACTIVE_TINT_ALPHA,
-    );
-    backdrop
-}
-
-/// Updates the backdrop (first subview from make_panel) for the window's active state.
+/// Matches a panel from `make_panel` to the window's active state.
 pub fn set_panel_active(panel: &NSView, active: bool) {
-    if let Some(backdrop) = panel
-        .subviews()
-        .firstObject()
-        .and_then(|view| view.downcast::<objc2_app_kit::NSVisualEffectView>().ok())
-    {
-        crate::ui::set_translucent_backdrop_active(
-            &backdrop,
-            active,
-            BACKDROP_ACTIVE_TINT_ALPHA,
-            BACKDROP_INACTIVE_TINT_ALPHA,
-        );
-    }
+    window_glass::set_panel_active(panel, TERMINAL_PANEL, active);
 }
 
-/// Creates the bottom terminal panel (backdrop and resize divider). Terminals are added with
+/// Creates the bottom terminal panel (its color and resize divider). Terminals are added with
 /// `add_terminal_view`.
 pub fn make_panel(mtm: MainThreadMarker, frame: NSRect) -> Retained<NSView> {
-    let panel = NSView::initWithFrame(NSView::alloc(mtm), frame);
+    let panel = window_glass::make_panel(TERMINAL_PANEL, mtm);
+    panel.setFrame(frame);
     crate::ui::round_corners(&panel, radius::PANEL);
     let width = frame.size.width;
     let height = frame.size.height;
-    let backdrop = make_backdrop(mtm, NSRect::new(NSPoint::new(0.0, 0.0), frame.size));
-    panel.addSubview(&backdrop);
     set_panel_appearance(&panel);
     PANELS.with(|list| list.borrow_mut().push(objc2::rc::Weak::from(&*panel)));
-    // Pin to all four edges with constraints: autoresizing drifts when the panel height goes to 0
-    // and back while toggling, leaving the backdrop shrunk.
-    backdrop.setTranslatesAutoresizingMaskIntoConstraints(false);
-    for constraint in [
-        backdrop
-            .topAnchor()
-            .constraintEqualToAnchor(&panel.topAnchor()),
-        backdrop
-            .bottomAnchor()
-            .constraintEqualToAnchor(&panel.bottomAnchor()),
-        backdrop
-            .leadingAnchor()
-            .constraintEqualToAnchor(&panel.leadingAnchor()),
-        backdrop
-            .trailingAnchor()
-            .constraintEqualToAnchor(&panel.trailingAnchor()),
-    ] {
-        constraint.setActive(true);
-    }
 
     // SAFETY: TerminalDivider is an NSView subclass, made usable by initWithFrame:.
     let divider: Retained<TerminalDivider> = unsafe {
@@ -1823,7 +1768,7 @@ pub fn make_panel(mtm: MainThreadMarker, frame: NSRect) -> Retained<NSView> {
     panel
 }
 
-/// Adds a terminal to `panel`, above the backdrop and below the divider.
+/// Adds a terminal to `panel`, above its color and below the divider.
 pub fn add_terminal_view(mtm: MainThreadMarker, panel: &NSView) -> Retained<TerminalView> {
     let size = panel.bounds().size;
     let terminal = TerminalView::new(
@@ -1838,11 +1783,11 @@ pub fn add_terminal_view(mtm: MainThreadMarker, panel: &NSView) -> Retained<Term
     // isn't sent repeated resizes.
     terminal.setAutoresizingMask(NSAutoresizingMaskOptions::empty());
     // The part that overflows while closing is clipped by the panel's rounded corners.
-    let backdrop = panel.subviews().firstObject();
+    let color = panel.subviews().firstObject();
     panel.addSubview_positioned_relativeTo(
         &terminal,
         objc2_app_kit::NSWindowOrderingMode::Above,
-        backdrop.as_deref(),
+        color.as_deref(),
     );
     terminal
 }

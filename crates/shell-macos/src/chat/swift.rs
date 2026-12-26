@@ -7,7 +7,7 @@
 
 use objc2::rc::Weak;
 use objc2::{DefinedClass, Message};
-use objc2_app_kit::{NSLayoutConstraint, NSScrollView, NSTextField, NSVisualEffectView};
+use objc2_app_kit::{NSLayoutConstraint, NSScrollView, NSTextField, NSView};
 use objc2_foundation::{NSArray, NSPoint};
 use objc2_web_kit::WKWebView;
 
@@ -32,7 +32,7 @@ impl ChatPanel {
     /// input `scroll` and its `placeholder`.
     pub(super) fn add_swift_parts(
         &self,
-        root: &NSVisualEffectView,
+        root: &NSView,
         web_view: &WKWebView,
         scroll: &NSScrollView,
         placeholder: &NSTextField,

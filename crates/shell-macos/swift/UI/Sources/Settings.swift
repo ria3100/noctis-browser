@@ -258,6 +258,7 @@ private struct SettingsSearchField: View {
                 return true
             }
         )
+        .onWindowGlass()
     }
 }
 

@@ -211,12 +211,13 @@ use objc2::runtime::{AnyObject, ProtocolObject, Sel};
 use objc2::{DefinedClass, MainThreadMarker, MainThreadOnly, Message, define_class, msg_send, sel};
 use objc2_app_kit::{
     NSAppearance, NSAppearanceCustomization, NSAppearanceNameDarkAqua, NSApplication,
-    NSAutoresizingMaskOptions, NSBackingStoreType, NSBox, NSControl, NSControlTextEditingDelegate,
-    NSEvent, NSEventModifierFlags, NSImage, NSMenu, NSMenuDelegate, NSMenuItem, NSModalResponse,
+    NSBackingStoreType, NSBox, NSControl, NSControlTextEditingDelegate, NSEvent,
+    NSEventModifierFlags, NSImage, NSMenu, NSMenuDelegate, NSMenuItem, NSModalResponse,
     NSModalResponseOK, NSResponder, NSSavePanel, NSSearchFieldDelegate, NSTextField,
     NSTextFieldDelegate, NSTextView, NSToolbar, NSToolbarDelegate, NSToolbarItem,
-    NSToolbarItemValidation, NSView, NSVisualEffectView, NSWindow, NSWindowDelegate,
-    NSWindowStyleMask, NSWindowTitleVisibility, NSWindowToolbarStyle,
+    NSToolbarItemValidation, NSView, NSWindow, NSWindowDelegate, NSWindowStyleMask,
+    NSWindowTitleVisibility, NSWindowToolbarStyle, NSWorkspace,
+    NSWorkspaceAccessibilityDisplayOptionsDidChangeNotification,
 };
 use objc2_foundation::{
     NSArray, NSError, NSKeyValueObservingOptions, NSNotification, NSObject,
@@ -382,9 +383,7 @@ pub(crate) struct Ivars {
     /// Generations of address bar typing, to discard late search suggestions.
     suggestion_rounds: RefCell<address_suggestions::SuggestionRounds>,
     toolbar: OnceCell<Retained<NSToolbar>>,
-    /// Blur showing the desktop behind the toolbar.
-    toolbar_backdrop: OnceCell<Retained<NSVisualEffectView>>,
-    sidebar: OnceCell<Retained<NSVisualEffectView>>,
+    sidebar: OnceCell<Retained<NSView>>,
     /// Document view of the tab list.
     tab_list_document: OnceCell<Retained<FlippedView>>,
     tab_drag: RefCell<Option<TabDrag>>,
@@ -433,7 +432,7 @@ pub(crate) struct Ivars {
     favicon_session: OnceCell<Retained<NSURLSession>>,
     /// Area holding the web views, right of the sidebar; its top extends under the toolbar.
     container: OnceCell<Retained<NSView>>,
-    frame_backdrop: OnceCell<Retained<NSVisualEffectView>>,
+    glass: OnceCell<Retained<ui::window_glass::WindowGlass>>,
     /// Shared by private-window tabs; normal windows use per-profile configurations.
     configuration: OnceCell<Retained<WKWebViewConfiguration>>,
     tabs: RefCell<tab_list::TabList>,
@@ -644,20 +643,19 @@ define_class!(
             self.window_closed();
         }
 
-        /// Switches toolbar/sidebar background intensity.
         #[unsafe(method(windowDidBecomeMain:))]
         fn window_did_become_main(&self, _notification: &NSNotification) {
-            self.refresh_chrome_backdrop();
+            self.refresh_window_glass();
         }
 
         #[unsafe(method(windowDidResignMain:))]
         fn window_did_resign_main(&self, _notification: &NSNotification) {
-            self.refresh_chrome_backdrop();
+            self.refresh_window_glass();
         }
 
         #[unsafe(method(windowDidBecomeKey:))]
         fn window_did_become_key(&self, _notification: &NSNotification) {
-            self.refresh_chrome_backdrop();
+            self.refresh_window_glass();
             self.clear_watched_attention();
             self.note_space_seen();
             Self::notify_extension_window(&self.retain(), extension_bridge::WindowEvent::Focused);
@@ -665,7 +663,7 @@ define_class!(
 
         #[unsafe(method(windowDidResignKey:))]
         fn window_did_resign_key(&self, _notification: &NSNotification) {
-            self.refresh_chrome_backdrop();
+            self.refresh_window_glass();
         }
     }
 
@@ -1179,6 +1177,12 @@ define_class!(
     }
 
     impl WindowController {
+        /// Reduce Transparency, Increase Contrast and the like.
+        #[unsafe(method(displayOptionsDidChange:))]
+        fn display_options_did_change(&self, _notification: &NSNotification) {
+            self.refresh_window_glass();
+        }
+
         #[unsafe(method(observeValueForKeyPath:ofObject:change:context:))]
         fn observe_value(
             &self,
@@ -2336,24 +2340,17 @@ impl WindowController {
         }
     }
 
-    /// Matches toolbar and sidebar backgrounds to whether the window is active.
-    pub(crate) fn refresh_chrome_backdrop(&self) {
+    /// Matches the window's glass and the panels on it to whether the window is active, and to
+    /// Reduce Transparency.
+    pub(crate) fn refresh_window_glass(&self) {
         let ivars = self.ivars();
         let Some(window) = ivars.window.get() else {
             return;
         };
         let active = window.isKeyWindow() || window.isMainWindow();
-        for backdrop in [
-            ivars.toolbar_backdrop.get(),
-            ivars.sidebar.get(),
-            ivars.frame_backdrop.get(),
-        ]
-        .into_iter()
-        .flatten()
-        {
-            ui::set_chrome_backdrop_active(backdrop, active);
+        if let Some(glass) = ivars.glass.get() {
+            glass.set_active(active);
         }
-        self.refresh_chrome_backdrop_for_settings();
         if let Some(panel) = self.chat_panel() {
             panel.set_active(active);
         }
@@ -2361,7 +2358,6 @@ impl WindowController {
         if let Some(panel) = ivars.terminal_panel.get() {
             crate::terminal::set_panel_active(panel, active);
         }
-        // Changing the theme deactivates the window, so refresh floating Glass backgrounds here too.
     }
 
     pub(crate) fn is_private(&self) -> bool {
@@ -2445,23 +2441,14 @@ impl WindowController {
         let root = window.contentView().expect("window has a content view");
         let bounds = root.bounds();
 
-        // Blur around the page panel (backmost; positioned in layout_content).
-        let frame_backdrop = ui::chrome_backdrop(mtm);
-        root.addSubview(&frame_backdrop);
-        let _ = ivars.frame_backdrop.set(frame_backdrop);
+        if let Some(glass) = ui::window_glass::WindowGlass::install(&window, mtm) {
+            let _ = ivars.glass.set(glass);
+        }
 
         // Web view area: a rounded panel slightly inset from the window (positioned in layout_content).
         let container = NSView::initWithFrame(NSView::alloc(mtm), bounds);
         ui::round_corners(&container, radius::PANEL);
         root.addSubview(&container);
-
-        // Toolbar background blur, above the page (height set in layout_content).
-        let backdrop = ui::chrome_backdrop(mtm);
-        backdrop.setAutoresizingMask(
-            NSAutoresizingMaskOptions::ViewWidthSizable | NSAutoresizingMaskOptions::ViewMinYMargin,
-        );
-        root.addSubview(&backdrop);
-        let _ = ivars.toolbar_backdrop.set(backdrop);
 
         let sidebar = self.make_sidebar();
         root.addSubview(&sidebar);
@@ -2496,6 +2483,18 @@ impl WindowController {
                 NSKeyValueObservingOptions::New,
                 std::ptr::null_mut(),
             );
+        }
+        // SAFETY: AppKit drops the observation when the controller goes away;
+        // displayOptionsDidChange: takes the notification.
+        unsafe {
+            NSWorkspace::sharedWorkspace()
+                .notificationCenter()
+                .addObserver_selector_name_object(
+                    self,
+                    sel!(displayOptionsDidChange:),
+                    Some(NSWorkspaceAccessibilityDisplayOptionsDidChangeNotification),
+                    None,
+                );
         }
         // A field of the new tab page on the other side of Split View took the focus.
         // SAFETY: Removed in window_closed with the same self and key; context is unused (null).
@@ -2584,7 +2583,7 @@ impl WindowController {
             | NSWindowStyleMask::Closable
             | NSWindowStyleMask::Miniaturizable
             | NSWindowStyleMask::Resizable
-            // Extend the page under a translucent toolbar.
+            // Extend the content, and the glass under it, below the toolbar.
             | NSWindowStyleMask::FullSizeContentView;
         // SAFETY: NSWindow's designated initializer initWithContentRect:styleMask:backing:defer:, with correctly typed arguments.
         let window: Retained<BrowserWindow> = unsafe {
@@ -2611,7 +2610,7 @@ impl WindowController {
         // Window menu and Mission Control). Compact height (~38pt) is the thinnest NSToolbar allows.
         window.setTitleVisibility(NSWindowTitleVisibility::Hidden);
         window.setToolbarStyle(NSWindowToolbarStyle::UnifiedCompact);
-        // Hide the standard title bar background; toolbar_backdrop provides a desktop-revealing blur.
+        // Hide the standard title bar background: the window's glass shows there.
         window.setTitlebarAppearsTransparent(true);
         window.setDelegate(Some(ProtocolObject::from_ref(self)));
         window
@@ -2856,7 +2855,7 @@ pub(crate) fn choose_theme(mtm: MainThreadMarker, theme: Theme) {
     theme.save();
     theme.apply(mtm);
     for controller in all_controllers() {
-        controller.refresh_chrome_backdrop();
+        controller.refresh_window_glass();
     }
 }
 

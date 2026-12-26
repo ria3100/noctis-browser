@@ -1147,7 +1147,7 @@ private struct SlidePaneView: View {
 
 /// Cuts the list out where the dragged copy is, so that two titles are never drawn over each
 /// other, not even while rows pass under it. A clip rather than a mask: a mask composites the
-/// rows on their own, and their ink no longer blends with the sidebar's material.
+/// rows on their own, and their ink no longer blends with the window's glass.
 private struct RowsUnderCopy: ViewModifier {
     let model: SidebarModel
     let cue: SidebarDropCue
@@ -1489,7 +1489,7 @@ private struct TabFavicon: View {
                 image.resizable().scaledToFit()
             } else {
                 Image(systemName: "globe")
-                    .foregroundStyle(ColorRole.secondaryText)
+                    .foregroundStyle(ColorRole.secondaryTextOnGlass)
                     .materialInk()
                     .accessibilityLabel(SidebarText.webPage)
             }
@@ -1560,7 +1560,7 @@ private struct StatusDot: View {
         case .attention: Circle().fill(ColorRole.accent).frame(width: SidebarLayout.dotSize, height: SidebarLayout.dotSize)
         case .unread:
             Circle()
-                .strokeBorder(ColorRole.secondaryText, lineWidth: SidebarLayout.unreadRingWidth)
+                .strokeBorder(ColorRole.secondaryTextOnGlass, lineWidth: SidebarLayout.unreadRingWidth)
                 .frame(width: SidebarLayout.dotSize, height: SidebarLayout.dotSize)
                 .materialInk()
         case .none: Color.clear.frame(width: SidebarLayout.dotSize, height: SidebarLayout.dotSize)
@@ -1632,7 +1632,7 @@ private struct SpaceHeaderRow: View {
         let compact = model.compact
         // The current space's name stands out among the names of all spaces.
         let emphasized = collapsible && current
-        let color = emphasized ? ColorRole.text : ColorRole.secondaryText
+        let color = emphasized ? ColorRole.text : ColorRole.secondaryTextOnGlass
         let help = collapsed ? L10n.spacesExpand(name: name) : L10n.spacesCollapse(name: name)
         Group {
             if compact {
@@ -1725,7 +1725,7 @@ private struct FolderHeaderRow: View {
 
     private var icon: some View {
         Image(systemName: "folder")
-            .foregroundStyle(ColorRole.secondaryText)
+            .foregroundStyle(ColorRole.secondaryTextOnGlass)
             .materialInk()
             .frame(width: Sizing.icon)
             .accessibilityLabel(SidebarText.folder)
@@ -1795,7 +1795,7 @@ private struct DropCue: View {
             ZStack(alignment: .topLeading) {
                 if cue.kind != .none {
                     RoundedRectangle.rounded(Radius.row)
-                        .strokeBorder(ColorRole.secondaryText, lineWidth: SidebarLayout.dropBorderWidth)
+                        .strokeBorder(ColorRole.secondaryTextOnGlass, lineWidth: SidebarLayout.dropBorderWidth)
                         .frame(height: cue.frame.height)
                         .offset(y: cue.frame.minY)
                 }
@@ -1865,7 +1865,7 @@ private struct DropCue: View {
 
     private func symbol(_ name: String) -> some View {
         Image(systemName: name)
-            .foregroundStyle(ColorRole.secondaryText)
+            .foregroundStyle(ColorRole.secondaryTextOnGlass)
             .materialInk()
             .frame(height: Sizing.icon)
     }
@@ -1873,7 +1873,7 @@ private struct DropCue: View {
     private func word(_ label: String) -> some View {
         Text(label)
             .textRole(.caption)
-            .foregroundStyle(ColorRole.secondaryText)
+            .foregroundStyle(ColorRole.secondaryTextOnGlass)
             .materialInk()
             .lineLimit(1)
             .fixedSize()
@@ -1905,7 +1905,7 @@ private struct GroupHeaderRow: View {
                 if let image = model.icon(icon) {
                     image.resizable().scaledToFit()
                 } else {
-                    Image(systemName: "globe").foregroundStyle(ColorRole.secondaryText).materialInk()
+                    Image(systemName: "globe").foregroundStyle(ColorRole.secondaryTextOnGlass).materialInk()
                 }
             }
             .frame(width: Sizing.icon, height: Sizing.icon)
@@ -1945,7 +1945,7 @@ private struct HeaderRowLayout<Icon: View, Title: View, Detail: View>: View {
                         .padding(.trailing, SidebarLayout.titleGap - Spacing.standard)
                     title
                         .textRole(.listRow)
-                        .foregroundStyle(ColorRole.secondaryText)
+                        .foregroundStyle(ColorRole.secondaryTextOnGlass)
                         .materialInk()
                         .lineLimit(1)
                         .truncationMode(.tail)
@@ -1979,7 +1979,7 @@ private struct NewTabRow: View {
 
     var body: some View {
         let state = model.state(.newTab(space))
-        let color = state.hovered ? ColorRole.text : ColorRole.secondaryText
+        let color = state.hovered ? ColorRole.text : ColorRole.secondaryTextOnGlass
         let label = L10n.spacesNewTabInNamedSpace(name: name)
         Button {
             model.rust.sidebar(.newTab(space: space))

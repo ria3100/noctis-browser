@@ -15,7 +15,7 @@ use std::cell::{Cell, OnceCell, RefCell};
 
 use objc2::rc::Retained;
 use objc2::{DefinedClass, MainThreadMarker, MainThreadOnly, define_class, msg_send};
-use objc2_app_kit::{NSImage, NSTextField, NSView, NSVisualEffectView};
+use objc2_app_kit::{NSImage, NSTextField, NSView};
 use objc2_foundation::{
     NSCalendar, NSDate, NSDateFormatter, NSDateFormatterStyle, NSObject, NSObjectProtocol, NSPoint,
     NSRect,
@@ -26,6 +26,7 @@ use crate::cocoa::WebViewExt;
 use crate::shortcuts;
 use crate::space::SpaceId;
 use crate::ui::tokens::radius;
+use crate::ui::window_glass::{self, PAGE_PANEL};
 use crate::window::{Tab, TabId, WindowController, all_controllers, controller_for_view};
 
 const FIELD_RETRIES: u8 = 20;
@@ -50,7 +51,7 @@ pub(crate) struct RecentTab {
 #[derive(Default)]
 pub(crate) struct NewTabPageIvars {
     tab: Cell<TabId>,
-    root: OnceCell<Retained<NSVisualEffectView>>,
+    root: OnceCell<Retained<NSView>>,
     time_formatter: OnceCell<Retained<NSDateFormatter>>,
     /// `None` in private windows, which show no shortcuts.
     space: RefCell<Option<SpaceId>>,
@@ -81,7 +82,7 @@ impl NewTabPage {
         this
     }
 
-    pub(crate) fn view(&self) -> &NSVisualEffectView {
+    pub(crate) fn view(&self) -> &NSView {
         self.ivars().root.get().expect("built in new")
     }
 
@@ -124,8 +125,7 @@ impl NewTabPage {
     }
 
     fn build(&self) {
-        // Same backdrop as the chat column: tinted desktop blur whose density follows the window's active state.
-        let root = crate::ui::chrome_backdrop(self.mtm());
+        let root = window_glass::make_panel(PAGE_PANEL, self.mtm());
         crate::ui::round_corners(&root, radius::PANEL);
         if !self.build_swift(&root) {
             eprintln!("noctis: could not make the new tab page");
@@ -476,8 +476,9 @@ impl WindowController {
         let page = NewTabPage::new(self.mtm());
         page.view().setHidden(true);
         if let Some(window) = ivars.window.get() {
-            crate::ui::set_new_tab_page_backdrop_active(
+            window_glass::set_panel_active(
                 page.view(),
+                PAGE_PANEL,
                 window.isKeyWindow() || window.isMainWindow(),
             );
         }
@@ -497,7 +498,7 @@ impl WindowController {
     /// Adjusts the backdrop tint to the window's active state; stays translucent while inactive.
     pub(crate) fn set_new_tab_page_active(&self, active: bool) {
         for page in self.ivars().new_tab_pages.borrow().iter() {
-            crate::ui::set_new_tab_page_backdrop_active(page.view(), active);
+            window_glass::set_panel_active(page.view(), PAGE_PANEL, active);
         }
     }
 

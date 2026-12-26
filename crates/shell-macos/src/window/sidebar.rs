@@ -13,12 +13,11 @@ use objc2::{DefinedClass, MainThreadMarker, MainThreadOnly, define_class, msg_se
 use objc2_app_kit::{NSAccessibility, NSAccessibilitySplitterRole, NSCursor};
 use objc2_app_kit::{
     NSAutoresizingMaskOptions, NSEvent, NSImage, NSResponder, NSScrollView, NSView,
-    NSVisualEffectView,
 };
 use objc2_foundation::{NSObject, NSString};
 
 use crate::ui::tokens::spacing;
-use crate::ui::{self, FlippedView, symbol_image};
+use crate::ui::{FlippedView, symbol_image};
 use crate::webkit::{is_muted, is_playing_audio, tab_label};
 
 use crate::window::{TabId, WindowController, controller_for_view};
@@ -99,10 +98,9 @@ fn make_tab_list(mtm: MainThreadMarker) -> (Retained<NSScrollView>, Retained<Fli
 }
 
 impl WindowController {
-    pub(crate) fn make_sidebar(&self) -> Retained<NSVisualEffectView> {
+    pub(crate) fn make_sidebar(&self) -> Retained<NSView> {
         let mtm = self.mtm();
-        // Same blur as the toolbar so they read as one surface.
-        let sidebar = ui::chrome_backdrop(mtm);
+        let sidebar = NSView::new(mtm);
         sidebar.setAutoresizingMask(NSAutoresizingMaskOptions::ViewHeightSizable);
         // Keep overflowing text from drawing over the page during the narrowing animation.
         sidebar.setClipsToBounds(true);
