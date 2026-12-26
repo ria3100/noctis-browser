@@ -46,14 +46,6 @@ impl Theme {
             Self::System => "system",
         }
     }
-
-    pub(crate) fn title(self) -> String {
-        match self {
-            Self::Dark => tr!("settings-terminal-theme-dark"),
-            Self::Light => tr!("settings-terminal-theme-light"),
-            Self::System => tr!("settings-terminal-theme-system"),
-        }
-    }
 }
 
 fn string(key: &str) -> String {

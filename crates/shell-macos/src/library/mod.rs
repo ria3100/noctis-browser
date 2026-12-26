@@ -9,51 +9,31 @@
 
 mod swift;
 
-use crate::cocoa::{TargetAction, button, menu_item};
 use crate::space::{ProfileId, SpaceId};
-use crate::ui::tokens::{color, spacing};
 use std::cell::{Cell, OnceCell, RefCell};
 use std::collections::HashMap;
 
 use noctis_storage::Storage;
 use objc2::rc::Retained;
-use objc2::runtime::{AnyObject, ProtocolObject, Sel};
 use objc2::{DefinedClass, MainThreadMarker, MainThreadOnly, Message, define_class, msg_send, sel};
 use objc2_app_kit::{
-    NSAutoresizingMaskOptions, NSBezelStyle, NSButton, NSControlStateValueOn,
-    NSControlTextEditingDelegate, NSFont, NSLineBreakMode, NSMenu, NSMenuItem, NSPasteboard,
-    NSPasteboardTypeString, NSPopUpButton, NSScrollView, NSSearchField, NSTableColumn, NSTableView,
-    NSTableViewDataSource, NSTableViewDelegate, NSTableViewStyle, NSTextField,
-    NSUserInterfaceItemIdentification, NSView, NSViewBoundsDidChangeNotification, NSWindow,
-    NSWindowDidChangeOcclusionStateNotification, NSWindowOcclusionState, NSWindowStyleMask,
+    NSWindow, NSWindowDidChangeOcclusionStateNotification, NSWindowOcclusionState,
+    NSWindowStyleMask,
 };
 use objc2_foundation::{
-    NSCalendar, NSDate, NSDateFormatter, NSDateFormatterStyle, NSIndexSet, NSInteger, NSLocale,
-    NSMutableIndexSet, NSNotification, NSNotificationCenter, NSObject, NSObjectProtocol, NSPoint,
-    NSRect, NSSize, NSString,
+    NSCalendar, NSDate, NSLocale, NSNotification, NSNotificationCenter, NSObject, NSObjectProtocol,
+    NSSize, NSString,
 };
 
 const WINDOW_WIDTH: f64 = 680.0;
 const WINDOW_HEIGHT: f64 = 460.0;
-const MARGIN: f64 = spacing::MEDIUM;
-const SEARCH_HEIGHT: f64 = 24.0;
-const BOTTOM_BAR_HEIGHT: f64 = 44.0;
 /// History entries loaded at a time; more load when scrolling near the end.
 const HISTORY_PAGE: usize = 200;
 /// Visits within this many seconds refresh the History window once.
 const REFRESH_DELAY: f64 = 0.5;
 
-/// Points from the end of the list at which the next page loads.
-const LOAD_MORE_MARGIN: f64 = 400.0;
-
-const PERIOD_POPUP_WIDTH: f64 = 150.0;
-
 /// In the profile's folder.
 const LIBRARY_FILE: &str = "library.sqlite3";
-
-const COLUMN_TITLE: &str = "title";
-const COLUMN_URL: &str = "url";
-const COLUMN_TIME: &str = "time";
 
 thread_local! {
     static STORAGE: RefCell<HashMap<ProfileId, Storage>> = RefCell::new(HashMap::new());
@@ -291,17 +271,6 @@ enum Period {
 }
 
 impl Period {
-    const ALL: [Self; 4] = [Self::Today, Self::Yesterday, Self::LastWeek, Self::All];
-
-    fn title(self) -> String {
-        match self {
-            Self::Today => tr!("library-period-today"),
-            Self::Yesterday => tr!("library-period-yesterday"),
-            Self::LastWeek => tr!("library-period-week"),
-            Self::All => tr!("library-period-all"),
-        }
-    }
-
     /// `since..until` in Unix seconds.
     fn range(self) -> (Option<i64>, Option<i64>) {
         match self {
@@ -355,10 +324,7 @@ pub struct Ivars {
     kind: Kind,
     space: RefCell<Option<SpaceId>>,
     window: OnceCell<Retained<NSWindow>>,
-    table: OnceCell<Retained<NSTableView>>,
-    search: OnceCell<Retained<NSSearchField>>,
     rows: RefCell<Vec<Row>>,
-    date_formatter: OnceCell<Retained<NSDateFormatter>>,
     period: Cell<Period>,
     grouped: Cell<bool>,
     /// All history for the current search and period is loaded.
@@ -367,9 +333,9 @@ pub struct Ivars {
     stale: Cell<bool>,
     /// A reload after a change is scheduled.
     refresh_pending: Cell<bool>,
-    /// The Swift screen, which then fills the window instead of the AppKit views.
+    /// The screen that fills the window.
     swift: OnceCell<crate::swift_ui::SwiftView>,
-    /// The Swift screen's search.
+    /// The screen's search.
     query: RefCell<String>,
     /// See `LibrarySnapshot::generation` and `shown`.
     generation: Cell<u64>,
@@ -385,139 +351,12 @@ define_class!(
 
     unsafe impl NSObjectProtocol for LibraryWindow {}
 
-    unsafe impl NSTableViewDataSource for LibraryWindow {
-        #[unsafe(method(numberOfRowsInTableView:))]
-        fn number_of_rows(&self, _table_view: &NSTableView) -> NSInteger {
-            self.ivars().rows.borrow().len().cast_signed()
-        }
-    }
-
-    unsafe impl NSControlTextEditingDelegate for LibraryWindow {}
-
-    unsafe impl NSTableViewDelegate for LibraryWindow {
-        #[unsafe(method_id(tableView:viewForTableColumn:row:))]
-        fn view_for_cell(
-            &self,
-            table_view: &NSTableView,
-            column: Option<&NSTableColumn>,
-            row: NSInteger,
-        ) -> Option<Retained<NSView>> {
-            self.cell_view(table_view, column, row)
-        }
-
-        #[unsafe(method(tableView:isGroupRow:))]
-        fn is_group_row(&self, _table_view: &NSTableView, row: NSInteger) -> bool {
-            usize::try_from(row)
-                .ok()
-                .and_then(|row| self.ivars().rows.borrow().get(row).map(|r| r.group.is_some()))
-                .unwrap_or(false)
-        }
-    }
-
     impl LibraryWindow {
-        #[unsafe(method(openClickedRow:))]
-        fn open_clicked_row(&self, _sender: Option<&AnyObject>) {
-            let Some(table) = self.ivars().table.get() else {
-                return;
-            };
-            if let Ok(row) = usize::try_from(table.clickedRow()) {
-                self.open_rows(&[row]);
-            }
-        }
-
-        #[unsafe(method(searchChanged:))]
-        fn search_changed(&self, _sender: Option<&AnyObject>) {
-            self.reload();
-        }
-
-        #[unsafe(method(periodChanged:))]
-        fn period_changed(&self, sender: &NSPopUpButton) {
-            let period = usize::try_from(sender.indexOfSelectedItem())
-                .ok()
-                .and_then(|i| Period::ALL.get(i).copied())
-                .unwrap_or_default();
-            self.ivars().period.set(period);
-            self.reload();
-        }
-
-        #[unsafe(method(groupBySiteChanged:))]
-        fn group_by_site_changed(&self, sender: &NSButton) {
-            self.ivars().grouped.set(sender.state() == NSControlStateValueOn);
-            self.reload();
-        }
-
         #[unsafe(method(windowOcclusionChanged:))]
         fn window_occlusion_changed(&self, _notification: &NSNotification) {
             if self.ivars().stale.get() && self.is_on_screen() {
                 self.reload_in_place();
             }
-        }
-
-        /// The list scrolled: loads the next page when near the end.
-        #[unsafe(method(listScrolled:))]
-        fn list_scrolled(&self, _notification: &NSNotification) {
-            self.load_more_if_needed();
-        }
-
-        #[unsafe(method(deleteSiteHistory:))]
-        fn delete_site_history(&self, _sender: Option<&AnyObject>) {
-            self.confirm_delete_site_history();
-        }
-
-        #[unsafe(method(openInNewTab:))]
-        fn open_in_new_tab(&self, _sender: Option<&AnyObject>) {
-            let rows = self.target_rows();
-            self.open_rows(&rows);
-        }
-
-        #[unsafe(method(copyURL:))]
-        fn copy_url(&self, _sender: Option<&AnyObject>) {
-            let urls: Vec<String> = {
-                let rows = self.ivars().rows.borrow();
-                self.target_rows()
-                    .into_iter()
-                    .filter_map(|i| rows.get(i).map(|r| r.url.clone()))
-                    .filter(|url| !url.is_empty())
-                    .collect()
-            };
-            if urls.is_empty() {
-                return;
-            }
-            let pasteboard = NSPasteboard::generalPasteboard();
-            pasteboard.clearContents();
-            // SAFETY: Reads an AppKit-defined constant.
-            pasteboard.setString_forType(&NSString::from_str(&urls.join("\n")), unsafe {
-                NSPasteboardTypeString
-            });
-        }
-
-        #[unsafe(method(deleteRows:))]
-        fn delete_rows(&self, _sender: Option<&AnyObject>) {
-            let urls: Vec<String> = {
-                let rows = self.ivars().rows.borrow();
-                self.target_rows()
-                    .into_iter()
-                    .filter_map(|i| rows.get(i).map(|r| r.url.clone()))
-                    .collect()
-            };
-            self.delete_urls(&urls);
-        }
-
-        #[unsafe(method(renameRow:))]
-        fn rename_row(&self, _sender: Option<&AnyObject>) {
-            let url = self
-                .target_rows()
-                .first()
-                .and_then(|&index| self.ivars().rows.borrow().get(index).map(|r| r.url.clone()));
-            if let Some(url) = url {
-                self.rename(&url);
-            }
-        }
-
-        /// Opens Clear Browsing Data with History checked.
-        #[unsafe(method(clearHistory:))]
-        fn clear_history(&self, _sender: Option<&AnyObject>) {
-            self.open_clear_history();
         }
     }
 );
@@ -584,53 +423,6 @@ impl LibraryWindow {
 }
 
 impl LibraryWindow {
-    fn cell_view(
-        &self,
-        table_view: &NSTableView,
-        column: Option<&NSTableColumn>,
-        row: NSInteger,
-    ) -> Option<Retained<NSView>> {
-        let rows = self.ivars().rows.borrow();
-        let row = rows.get(usize::try_from(row).ok()?)?;
-        if let Some(count) = row.group {
-            let label = NSTextField::labelWithString(
-                &NSString::from_str(&tr!(
-                    "library-site-group",
-                    site = row.title.clone(),
-                    count = count
-                )),
-                self.mtm(),
-            );
-            label.setFont(Some(
-                &NSFont::boldSystemFontOfSize(NSFont::systemFontSize()),
-            ));
-            return Some(Retained::into_super(Retained::into_super(label)));
-        }
-        let column = column?;
-        let identifier = column.identifier();
-        let text = match identifier.to_string().as_str() {
-            COLUMN_TITLE if row.title.is_empty() => row.url.clone(),
-            COLUMN_TITLE => row.title.clone(),
-            COLUMN_URL => row.url.clone(),
-            COLUMN_TIME => self.format_time(row.time),
-            _ => return None,
-        };
-        // SAFETY: Dequeues a reusable cell view by identifier, with no owner.
-        let label = unsafe { table_view.makeViewWithIdentifier_owner(&identifier, None) }
-            .and_then(|view| view.downcast::<NSTextField>().ok())
-            .unwrap_or_else(|| {
-                let label = NSTextField::labelWithString(&NSString::new(), self.mtm());
-                label.setIdentifier(Some(&identifier));
-                label.setLineBreakMode(NSLineBreakMode::ByTruncatingTail);
-                if identifier.to_string() != COLUMN_TITLE {
-                    label.setTextColor(Some(&color::secondary_text()));
-                }
-                label
-            });
-        label.setStringValue(&NSString::from_str(&text));
-        Some(Retained::into_super(Retained::into_super(label)))
-    }
-
     fn new(mtm: MainThreadMarker, kind: Kind) -> Retained<Self> {
         let this = Self::alloc(mtm).set_ivars(Ivars {
             kind,
@@ -642,14 +434,19 @@ impl LibraryWindow {
 
     fn show(&self, space: &SpaceId) {
         *self.ivars().space.borrow_mut() = Some(space.clone());
-        let window = self.ivars().window.get_or_init(|| self.make_window());
+        let window = if let Some(window) = self.ivars().window.get() {
+            window
+        } else {
+            let Some(window) = self.make_window() else {
+                eprintln!("noctis: could not make the library window");
+                return;
+            };
+            self.ivars().window.get_or_init(|| window)
+        };
         self.refresh_title();
         self.ivars().shown.set(self.ivars().shown.get() + 1);
         self.reload();
         window.makeKeyAndOrderFront(None);
-        if let Some(search) = self.ivars().search.get() {
-            window.makeFirstResponder(Some(search));
-        }
     }
 
     /// Open, not minimized and at least partly visible.
@@ -689,38 +486,11 @@ impl LibraryWindow {
         window.setTitle(&NSString::from_str(&title));
     }
 
-    /// Reloads after a change made elsewhere (a visit, a deletion), keeping the loaded rows, the
-    /// selection and the scroll position.
+    /// Reloads after a change made elsewhere (a visit, a deletion), keeping the loaded rows; the
+    /// list keeps its selection and scroll position by itself.
     fn reload_in_place(&self) {
-        // The Swift list keeps its selection and scroll position by itself.
-        if self.ivars().swift.get().is_some() {
-            let loaded = self.ivars().rows.borrow().len();
-            self.load_rows(loaded);
-            return;
-        }
-        let Some(table) = self.ivars().table.get() else {
-            return;
-        };
-        let selected: Vec<String> = {
-            let rows = self.ivars().rows.borrow();
-            let indexes = table.selectedRowIndexes();
-            rows.iter()
-                .enumerate()
-                .filter(|(index, _)| indexes.containsIndex(*index))
-                .map(|(_, row)| row.url.clone())
-                .collect()
-        };
         let loaded = self.ivars().rows.borrow().len();
-        let origin = table.visibleRect().origin;
         self.load_rows(loaded);
-        let indexes = NSMutableIndexSet::new();
-        for (index, row) in self.ivars().rows.borrow().iter().enumerate() {
-            if selected.contains(&row.url) {
-                indexes.addIndex(index);
-            }
-        }
-        table.selectRowIndexes_byExtendingSelection(&indexes, false);
-        table.scrollPoint(origin);
     }
 
     /// Reloads for a new search, period or grouping: back to the top.
@@ -729,14 +499,11 @@ impl LibraryWindow {
             .generation
             .set(self.ivars().generation.get() + 1);
         self.load_rows(0);
-        if let Some(table) = self.ivars().table.get() {
-            table.scrollRowToVisible(0);
-        }
     }
 
     /// Loads the rows; history loads at least `at_least` entries (whole pages).
     fn load_rows(&self, at_least: usize) {
-        if self.ivars().table.get().is_none() && self.ivars().swift.get().is_none() {
+        if self.ivars().swift.get().is_none() {
             return;
         }
         let query = self.search_query();
@@ -769,20 +536,11 @@ impl LibraryWindow {
                 .collect(),
         };
         *self.ivars().rows.borrow_mut() = rows;
-        if let Some(table) = self.ivars().table.get() {
-            table.reloadData();
-        }
         self.update_swift();
     }
 
     fn search_query(&self) -> String {
-        if self.ivars().swift.get().is_some() {
-            return self.ivars().query.borrow().trim().to_owned();
-        }
-        self.ivars()
-            .search
-            .get()
-            .map_or_default(|s| s.stringValue().to_string().trim().to_owned())
+        self.ivars().query.borrow().trim().to_owned()
     }
 
     fn history_rows(&self, query: &str, limit: usize, offset: usize) -> Vec<Row> {
@@ -798,55 +556,6 @@ impl LibraryWindow {
                 group: None,
             })
             .collect()
-    }
-
-    /// Appends the next page of history once the list is scrolled near its end.
-    fn load_more_if_needed(&self) {
-        let Some(table) = self.ivars().table.get() else {
-            return;
-        };
-        if self.ivars().kind != Kind::History || self.ivars().complete.get() {
-            return;
-        }
-        let visible = table.visibleRect();
-        if visible.origin.y + visible.size.height < table.frame().size.height - LOAD_MORE_MARGIN {
-            return;
-        }
-        let offset = self.ivars().rows.borrow().len();
-        let more = self.history_rows(&self.search_query(), HISTORY_PAGE, offset);
-        self.ivars().complete.set(more.len() < HISTORY_PAGE);
-        if more.is_empty() {
-            return;
-        }
-        let first = self.ivars().rows.borrow().len();
-        self.ivars().rows.borrow_mut().extend(more);
-        let count = self.ivars().rows.borrow().len() - first;
-        table.insertRowsAtIndexes_withAnimation(
-            &NSIndexSet::indexSetWithIndexesInRange(objc2_foundation::NSRange::new(first, count)),
-            objc2_app_kit::NSTableViewAnimationOptions::empty(),
-        );
-    }
-
-    /// The site of the clicked row (or else the selected one): a heading or a page.
-    fn clicked_site(&self) -> Option<String> {
-        let table = self.ivars().table.get()?;
-        let row = usize::try_from(table.clickedRow())
-            .or_else(|_| usize::try_from(table.selectedRow()))
-            .ok()?;
-        let rows = self.ivars().rows.borrow();
-        let row = rows.get(row)?;
-        if row.group.is_some() {
-            Some(row.title.clone())
-        } else {
-            site_of(&row.url)
-        }
-    }
-
-    /// Asks, then deletes every history entry for the clicked row's site.
-    fn confirm_delete_site_history(&self) {
-        if let Some(site) = self.clicked_site() {
-            self.confirm_delete_site(site);
-        }
     }
 
     /// Asks, then deletes every history entry for `site`.
@@ -868,29 +577,6 @@ impl LibraryWindow {
             this.reload();
         });
     }
-
-    /// The clicked row, or all selected rows if the clicked row is selected.
-    fn target_rows(&self) -> Vec<usize> {
-        let Some(table) = self.ivars().table.get() else {
-            return Vec::new();
-        };
-        let clicked = table.clickedRow();
-        let selected = table.selectedRowIndexes();
-        match usize::try_from(clicked) {
-            Ok(clicked) if !selected.containsIndex(clicked) => vec![clicked],
-            _ => index_set_to_vec(&selected),
-        }
-    }
-
-    fn open_rows(&self, rows: &[usize]) {
-        let urls: Vec<String> = {
-            let all = self.ivars().rows.borrow();
-            rows.iter()
-                .filter_map(|&i| all.get(i).map(|r| r.url.clone()))
-                .collect()
-        };
-        open_urls(urls);
-    }
 }
 
 /// Opens `urls` in new tabs of the front window and brings it forward.
@@ -910,90 +596,14 @@ fn open_urls(urls: Vec<String>) {
 }
 
 impl LibraryWindow {
-    fn format_time(&self, time: i64) -> String {
-        let formatter = self.ivars().date_formatter.get_or_init(|| {
-            let formatter = NSDateFormatter::new();
-            formatter.setDateStyle(NSDateFormatterStyle::MediumStyle);
-            formatter.setTimeStyle(NSDateFormatterStyle::ShortStyle);
-            formatter.setDoesRelativeDateFormatting(true);
-            formatter.setLocale(Some(&ui_locale()));
-            formatter
-        });
-        #[expect(
-            clippy::cast_precision_loss,
-            reason = "Unix seconds are exactly representable in f64"
-        )]
-        let date = NSDate::dateWithTimeIntervalSince1970(time as f64);
-        formatter.stringFromDate(&date).to_string()
-    }
-
-    /// Column widths and order are saved under the `autosave` name.
-    fn make_table(&self, autosave: &str) -> Retained<NSTableView> {
-        let mtm = self.mtm();
-        let table = NSTableView::initWithFrame(NSTableView::alloc(mtm), NSRect::ZERO);
-        table.setStyle(NSTableViewStyle::FullWidth);
-        table.setUsesAlternatingRowBackgroundColors(true);
-        table.setAllowsMultipleSelection(true);
-        table.setRowHeight(22.0);
-        let columns = match self.ivars().kind {
-            Kind::History => vec![
-                (COLUMN_TITLE, tr!("library-column-title"), 300.0),
-                (COLUMN_URL, tr!("library-column-url"), 220.0),
-                (COLUMN_TIME, tr!("library-column-time"), 130.0),
-            ],
-            Kind::Bookmarks => vec![
-                (COLUMN_TITLE, tr!("library-column-name"), 300.0),
-                (COLUMN_URL, tr!("library-column-url"), 350.0),
-            ],
-        };
-        for (identifier, title, width) in columns {
-            let column = NSTableColumn::initWithIdentifier(
-                NSTableColumn::alloc(mtm),
-                &NSString::from_str(identifier),
-            );
-            column.setTitle(&NSString::from_str(&title));
-            column.setWidth(width);
-            column.setMinWidth(60.0);
-            table.addTableColumn(&column);
-        }
-        // AppKit saves these in the app's defaults itself, which a temporary profile leaves alone.
-        if !crate::profile::is_temporary() {
-            table.setAutosaveName(Some(&NSString::from_str(&format!("{autosave}.table"))));
-            table.setAutosaveTableColumns(true);
-        }
-        // SAFETY: self lives as long as the window; data source, delegate and target are weak references.
-        unsafe {
-            table.setDataSource(Some(ProtocolObject::from_ref(self)));
-            table.setDelegate(Some(ProtocolObject::from_ref(self)));
-            table.setTarget(Some(self));
-            table.setDoubleAction(Some(sel!(openClickedRow:)));
-        }
-        // SAFETY: The menu was just created and is valid.
-        unsafe { table.setMenu(Some(&self.make_context_menu())) };
-        table
-    }
-
-    fn make_window(&self) -> Retained<NSWindow> {
-        let mtm = self.mtm();
-        let kind = self.ivars().kind;
-        let (title, autosave, placeholder) = match kind {
-            Kind::History => (
-                tr!("library-history"),
-                "noctis.history",
-                tr!("library-search-history"),
-            ),
-            Kind::Bookmarks => (
-                tr!("library-bookmarks"),
-                "noctis.bookmarks",
-                tr!("library-search-bookmarks"),
-            ),
-        };
-        let bottom = match kind {
-            Kind::History => BOTTOM_BAR_HEIGHT,
-            Kind::Bookmarks => 0.0,
+    /// `None` if its screen could not be made.
+    fn make_window(&self) -> Option<Retained<NSWindow>> {
+        let (title, autosave) = match self.ivars().kind {
+            Kind::History => (tr!("library-history"), "noctis.history"),
+            Kind::Bookmarks => (tr!("library-bookmarks"), "noctis.bookmarks"),
         };
         let window = crate::ui::make_panel_window(
-            mtm,
+            self.mtm(),
             NSSize::new(WINDOW_WIDTH, WINDOW_HEIGHT),
             NSWindowStyleMask::Titled
                 | NSWindowStyleMask::Closable
@@ -1004,78 +614,11 @@ impl LibraryWindow {
         window.setMinSize(NSSize::new(360.0, 240.0));
         window.center();
         autosave_frame(&window, autosave);
+        if !self.build_swift(&window) {
+            return None;
+        }
         self.observe_occlusion(&window);
-        if crate::swift_ui::enabled() && self.build_swift(&window) {
-            return window;
-        }
-        let content = window.contentView().expect("window has a content view");
-        let size = content.bounds().size;
-
-        // History has the period menu to the right of the search field.
-        let period_width = match kind {
-            Kind::History => PERIOD_POPUP_WIDTH + MARGIN,
-            Kind::Bookmarks => 0.0,
-        };
-        let search = NSSearchField::initWithFrame(
-            NSSearchField::alloc(mtm),
-            NSRect::new(
-                NSPoint::new(MARGIN, size.height - MARGIN - SEARCH_HEIGHT),
-                NSSize::new(size.width - MARGIN * 2.0 - period_width, SEARCH_HEIGHT),
-            ),
-        );
-        search.setPlaceholderString(Some(&NSString::from_str(&placeholder)));
-        search.setAutoresizingMask(
-            NSAutoresizingMaskOptions::ViewWidthSizable | NSAutoresizingMaskOptions::ViewMinYMargin,
-        );
-        search.set_target_action(self, sel!(searchChanged:));
-        content.addSubview(&search);
-
-        let table = self.make_table(autosave);
-
-        let scroll = NSScrollView::initWithFrame(
-            NSScrollView::alloc(mtm),
-            NSRect::new(
-                NSPoint::new(0.0, bottom),
-                NSSize::new(
-                    size.width,
-                    size.height - bottom - MARGIN * 2.0 - SEARCH_HEIGHT,
-                ),
-            ),
-        );
-        scroll.setHasVerticalScroller(true);
-        scroll.setDocumentView(Some(&table));
-        scroll.setAutoresizingMask(
-            NSAutoresizingMaskOptions::ViewWidthSizable
-                | NSAutoresizingMaskOptions::ViewHeightSizable,
-        );
-        content.addSubview(&scroll);
-
-        let _ = self.ivars().table.set(table);
-        let _ = self.ivars().search.set(search);
-        if kind != Kind::History {
-            return window;
-        }
-        self.add_history_controls(&content, &scroll);
-
-        let clear = button(
-            mtm,
-            &tr!("library-clear-history"),
-            self,
-            sel!(clearHistory:),
-        );
-        clear.setBezelStyle(NSBezelStyle::Push);
-        clear.setFont(Some(&NSFont::systemFontOfSize(NSFont::systemFontSize())));
-        clear.sizeToFit();
-        let button_size = clear.frame().size;
-        clear.setFrameOrigin(NSPoint::new(
-            size.width - MARGIN - button_size.width,
-            (BOTTOM_BAR_HEIGHT - button_size.height) / 2.0,
-        ));
-        clear.setAutoresizingMask(
-            NSAutoresizingMaskOptions::ViewMinXMargin | NSAutoresizingMaskOptions::ViewMaxYMargin,
-        );
-        content.addSubview(&clear);
-        window
+        Some(window)
     }
 
     /// Reloads a list that went stale while the window was minimized or covered.
@@ -1090,104 +633,6 @@ impl LibraryWindow {
                 Some(window),
             );
         }
-    }
-
-    /// The period menu, Group by Site and loading more history while scrolling.
-    fn add_history_controls(&self, content: &NSView, scroll: &NSScrollView) {
-        let mtm = self.mtm();
-        let size = content.bounds().size;
-        let titles: Vec<String> = Period::ALL.iter().map(|p| p.title()).collect();
-        let items: Vec<(&str, isize)> = titles.iter().map(|t| (t.as_str(), 0)).collect();
-        let selected = Period::ALL
-            .iter()
-            .position(|p| *p == self.ivars().period.get())
-            .unwrap_or_default();
-        let popup = crate::ui::form::popup(
-            mtm,
-            &items,
-            selected,
-            self,
-            sel!(periodChanged:),
-            PERIOD_POPUP_WIDTH,
-        );
-        popup.setFrame(NSRect::new(
-            NSPoint::new(
-                size.width - MARGIN - PERIOD_POPUP_WIDTH,
-                size.height - MARGIN - SEARCH_HEIGHT,
-            ),
-            NSSize::new(PERIOD_POPUP_WIDTH, SEARCH_HEIGHT),
-        ));
-        popup.setTranslatesAutoresizingMaskIntoConstraints(true);
-        popup.setAutoresizingMask(
-            NSAutoresizingMaskOptions::ViewMinXMargin | NSAutoresizingMaskOptions::ViewMinYMargin,
-        );
-        content.addSubview(&popup);
-
-        // SAFETY: The target is the library window object, which lives until exit; the action
-        // takes the sender.
-        let group = unsafe {
-            NSButton::checkboxWithTitle_target_action(
-                &NSString::from_str(&tr!("library-group-by-site")),
-                Some(self),
-                Some(sel!(groupBySiteChanged:)),
-                mtm,
-            )
-        };
-        group.sizeToFit();
-        let group_size = group.frame().size;
-        group.setFrameOrigin(NSPoint::new(
-            MARGIN,
-            (BOTTOM_BAR_HEIGHT - group_size.height) / 2.0,
-        ));
-        group.setAutoresizingMask(NSAutoresizingMaskOptions::ViewMaxYMargin);
-        content.addSubview(&group);
-
-        let clip = scroll.contentView();
-        clip.setPostsBoundsChangedNotifications(true);
-        // SAFETY: The library window object lives until exit, so the observer never dangles;
-        // listScrolled: takes the notification.
-        unsafe {
-            NSNotificationCenter::defaultCenter().addObserver_selector_name_object(
-                self,
-                sel!(listScrolled:),
-                Some(NSViewBoundsDidChangeNotification),
-                Some(&clip),
-            );
-        }
-    }
-
-    fn make_context_menu(&self) -> Retained<NSMenu> {
-        let mtm = self.mtm();
-        let menu = NSMenu::new(mtm);
-        let open = vec![
-            (tr!("library-open-in-new-tab"), sel!(openInNewTab:)),
-            (tr!("library-copy-url"), sel!(copyURL:)),
-        ];
-        let groups: Vec<Vec<(String, Sel)>> = match self.ivars().kind {
-            Kind::History => vec![
-                open,
-                vec![
-                    (tr!("library-delete-from-history"), sel!(deleteRows:)),
-                    (tr!("library-delete-site-history"), sel!(deleteSiteHistory:)),
-                ],
-            ],
-            Kind::Bookmarks => vec![
-                open,
-                vec![(tr!("library-rename-row"), sel!(renameRow:))],
-                vec![(tr!("library-delete-from-bookmarks"), sel!(deleteRows:))],
-            ],
-        };
-        for (index, group) in groups.into_iter().enumerate() {
-            if index > 0 {
-                menu.addItem(&NSMenuItem::separatorItem(mtm));
-            }
-            for (title, action) in group {
-                let item = menu_item(mtm, &title, None, "");
-                item.set_target_action(self, action);
-                menu.addItem(&item);
-            }
-        }
-        menu
     }
 }
 
@@ -1211,17 +656,6 @@ pub(crate) fn start_of_day(days: i64) -> i64 {
     )]
     let today = today.timeIntervalSince1970() as i64;
     today + days * 24 * 60 * 60
-}
-
-pub(crate) fn index_set_to_vec(set: &NSIndexSet) -> Vec<usize> {
-    let mut indexes = Vec::new();
-    let mut index = set.firstIndex();
-    // The end marker is NSNotFound (NSIntegerMax, not usize::MAX).
-    while index != objc2_foundation::NSNotFound.cast_unsigned() {
-        indexes.push(index);
-        index = set.indexGreaterThanIndex(index);
-    }
-    indexes
 }
 
 /// Saves the window's frame under `name`; AppKit writes it to the app's defaults itself, which a

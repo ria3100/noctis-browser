@@ -203,7 +203,7 @@ check that the address bar does not drop below `ADDRESS_BAR_MIN_WIDTH` (240pt) i
 - Context menus list frequent items first, then editing and organizing, then closing and deleting (an irreversible delete last), separated by lines when they have three or more items
   (`spaces::add_groups` builds grouped menus). The same action uses the same `menu-*` string as the menu bar and the "…" menu.
 - Tab row context menu (`tab_context_menu`, `window/split.rs`): page items first (`add_tab_page_items`, `window/tab_menu.rs`: reload, duplicate, copy page URL, add/remove bookmark, mute/unmute) and Split View | pin, folder, sleep | close.
-  A site group header: Move to New Folder, Never Group This Site | Close All. History and bookmark lists (`library.rs`): open, copy URL | delete (history) or rename | delete (bookmarks).
+  A site group header: Move to New Folder, Never Group This Site | Close All. History and bookmark lists (`swift/UI/Sources/Library.swift`): open, copy URL | delete (history) or rename | delete (bookmarks).
 - Split View (`window/split.rs`; a window has any number of pairs, kept in `noctis_core::split_pairs`, and shows the active tab's): starting it (View > Split View, ⌃⌘V, which also ends it; View > Exit Split View) opens a new tab to the right of the current tab and pairs them (the new tab page overlays only the right side). Dragging a sidebar tab onto the outer `PAGE_EDGE_FRACTION` of the page (`window/tab_drag.rs`) highlights the half it will take with an `NSBox` at the selected fill and pairs it with the tab shown before the drag.
   Each tab's web view lives in a per-tab container (`tab_host` in `tabs.rs`) placed on the panel; in Split View the containers occupy the left and right halves of the panel
   (because the Web Inspector is positioned to match the web view's parent size; show/hide and corner rounding are also applied to the container).
@@ -364,19 +364,19 @@ check that the address bar does not drop below `ADDRESS_BAR_MIN_WIDTH` (240pt) i
 ### New tab page (`window/new_tab_page/`)
 
 - Overlays tabs with nothing loaded (no URL or about:blank, not loading, not awaiting restore).
-  Built from AppKit components rather than a web page (so page scripts cannot touch it).
-- The background is `ui::chrome_backdrop`, same as the chat column, and its active/inactive opacity is matched via `set_work_area_backdrop_active`.
-- From the top, centered in a column up to 640pt wide (`CONTENT_MAX_WIDTH`): the search field (`ui::field::large_search_field`, searching on Return;
-  `noctis_core::resolve_location` decides URL vs. search) at 18% of the page height (`CONTENT_TOP_RATIO`, less when the page is short),
-  the space's shortcuts (`shortcuts.rs`; up to 10, in up to 5 columns of 120 × 108pt tiles with a 56pt rounded icon; fewer columns when narrow),
-  then "Recently Closed Tabs" (「最近閉じたタブ」): up to 3 of the window's closed tabs of the same space, newest first (`ui::list_row`: favicon, title, the time closed, with the day when not today).
-  Pressing one reopens it as History > Recently Closed does and closes the empty tab that showed the page (kept when it is in Split View); the heading is hidden when the list is empty.
-  The list follows `closed_tabs`, so tabs removed by clearing history are not shown, and it is rebuilt when a tab closes (`close_tab_by_id`) or history is cleared (`recently_closed::forget`).
-  The content sits in a transparent `NSScrollView`, so it scrolls when the page is too short (a short window, one side of Split View, beside the agent column).
-  Shortcuts are edited or deleted via the context menu and added with the final "Add Shortcut" (「ショートカットを追加」). Icons are the site's
-  apple-touch-icon or favicon.ico, fetched in a session that keeps no cookies, falling back to a globe symbol.
+  Drawn natively rather than as a web page (so page scripts cannot touch it).
+- The content is SwiftUI (`swift/UI/Sources/NewTab.swift`) on the page surface; the backdrop (`ui::chrome_backdrop`, same
+  opacity as the agent column), placement, opening, the shortcut sheet and the checks that a shortcut or closed tab is
+  still there are in Rust (`new_tab_page/swift.rs`). It never takes the focus by itself.
+- A search field (searching on Return; `noctis_core::resolve_location` decides URL vs. search), the space's shortcuts
+  (`shortcuts.rs`; up to 10), then "Recently Closed Tabs" (「最近閉じたタブ」): up to 3 of the window's closed tabs of the
+  same space, newest first, with the time closed. Pressing one reopens it as History > Recently Closed does and closes
+  the empty tab that showed the page (kept when it is in Split View); the heading is hidden when the list is empty.
+  The list follows `closed_tabs`, so tabs removed by clearing history are not shown, and it is rebuilt when a tab closes
+  (`close_tab_by_id`) or history is cleared (`recently_closed::forget`).
+  Shortcuts are edited or deleted via the context menu and added with "Add Shortcut" (「ショートカットを追加」). Icons are
+  the site's apple-touch-icon or favicon.ico, fetched in a session that keeps no cookies, falling back to a globe symbol.
 - Private windows show only the search field.
-- With `NOCTIS_SWIFT_UI=1` the content is the Swift screen (`new_tab_page/swift.rs`, `swift/UI/Sources/NewTab.swift`) on the page surface; the backdrop, placement, opening, the shortcut sheet and the checks that a shortcut or closed tab is still there stay in Rust. It never takes the focus, so ⌘T leaves it in the address bar.
 - Opening a new tab focuses the address bar, not this field, so typing at once goes there.
 
 ## 6. Auxiliary windows, sheets, and popovers
@@ -418,8 +418,9 @@ active tab (`close_front_item`), and nothing while one of its panels (the comman
 - Auxiliary windows are created with `ui::make_panel_window` and not released on close (`keep_when_closed`).
   Use `setFrameAutosaveName` for those that remember their size and `setMinSize` for those that must not shrink too far.
 - Settings (`window/settings_window.rs`) is not an auxiliary window; it shows a `SettingsOverlay` over the main window's content below the toolbar
-  (the toolbar stays). The left is a category column with the same width and backdrop as the sidebar (× at the top right,
-  title "Settings" (「設定」), a search field below the title, selected row filled like the sidebar's current tab); the right is a rounded panel like the page panel. It also closes on Esc and on switching to another tab (`activate_tab`).
+  (the toolbar stays). Its content is SwiftUI (`swift/UI/Sources/Settings.swift`, `SettingsPanes.swift`): the category
+  column with the sidebar's width (close button, title, search field) and the selected category as a rounded panel.
+  It also closes on Esc and on switching to another tab (`activate_tab`).
   While open, the address bar shows `noctis://settings/<category>`, and the blocked pop-ups button, key, translate, ad block, and star are hidden.
   Entering a settings URL in the address bar opens it (`parse_settings_url`); entering any other URL closes it and opens that page. An unknown category opens General.
   Settings sheets and panels (clear confirmation, extension file selection) are shown on the main window (`settings_window()`).
@@ -437,23 +438,15 @@ active tab (`close_front_item`), and nothing while one of its panels (the comman
   | Extensions | `extensions` | `add`, then one section per extension (its id) |
   | Site Permissions | `site-permissions` | `defaults` (card above the table) |
 
-  The content of each category is in `window/settings_panes.rs` (`settings_sections` returns `Section`s of `Row`s; nested rows go in `Section::children`).
+  The content of each category is in `SettingsPanes.swift` (`SettingsSection`s of `SettingsItem`s), drawn from the
+  snapshot `swift_ui/settings.rs` builds; the screen sends typed actions back to it.
   Links into Settings open a section, not just the category: `open_settings_at(Pane::Agent, Some("prompts"))` or `noctis://settings/agent#prompts`.
-  `reveal_settings_item` scrolls there, and when a row is named, flashes it with the selected fill (no fade with Reduce Motion).
-- The search field (`window/settings_search.rs`) matches every word against row titles, descriptions, section headings, category names and pop-up choices, hides categories without results, and lists the results by category with a Show button. Return opens the first result: the window controller, as the field's delegate, acts on `insertNewline:` (so Return that confirms composed text, Esc, leaving the field and the clear button never open one).
-- Each section is a `form::group`: the heading (and the extension's icon), the description if any, then a bordered card of the rows with separators from edge to edge; the cards are 320–720pt wide and centered in the panel (`fit_settings_content`; description wrap widths follow), the same at every width.
-  The title, headings and descriptions are inset by `form::TEXT_INSET` (`form::text_inset`), so they start where the row titles do and the cards reach that far out. Site Permissions keeps its card and the table at the table's full width, with the title and heading inset the same way. Rows have no hover fill.
-  Every section has a heading, except a lone master switch at the top of a category (Use terminal) and the add row of Extensions.
-  A section can have a description shown above its rows; a section with only a description is an empty list explained in words.
-  Category icons sit centered in a fixed-width frame (`ui::symbol_in_column`, `NAV_ICON_WIDTH`), so the names start at the same place.
-  `Row::help` puts the text behind a "?" beside the title (`form::row_with_help`, VoiceOver name `settings-help-label`); search matches it too.
-  `Row::reveal` makes the row a `ui::reveal::reveal_row`: the control (edit, delete, reorder, Revoke, Reset, Block Again) is transparent until the pointer is over the row or it has the focus, and stays in the key loop and for VoiceOver.
-  On/off uses `form::switch`, choices use `form::popup` (200pt wide; `settings_popup` widens it to its longest choice up to 300pt, and it narrows back before the row title is cut off), and actions use `ui::button::button` (`Kind::Normal`, `Kind::Destructive` for Clear… and Delete…).
-  `form::row` gives a row's switch or pop-up button (also a switch inside a stack) the row title as its accessibility label; controls without a row title of their own (the filter list disclosure) get `setAccessibilityLabel`.
-  Descriptions: none when the name says it all; one short line when useful; longer explanations in `help`. What deletes data, sends data outside, costs or risks keeps a short note on screen (`*-note` keys) with the full text in `help`.
-  Rows that only apply in some state are hidden or disabled (a recipe's weekday and time when the schedule does not use them).
-  Long or rarely needed status goes behind a disclosure (`NSBezelStyle::Disclosure`, filter list details).
-  Deleting an item from a list asks first (`confirm_delete`, Cancel is the default); an editing sheet keeps Add / Save disabled until the required fields are filled (`ui::enable_when_filled`).
+- Search matches every word against row titles, descriptions, help texts and popup choices (`SettingsItem::matches`)
+  and hides categories without results.
+- Descriptions: none when the name says it all; one short line when useful; longer explanations in `help` (the "?"
+  beside the title). What deletes data, sends data outside, costs or risks keeps a short note on screen (`*-note` keys)
+  with the full text in `help`. A row's edit, delete or reorder controls show under the pointer or with the focus
+  (`reveals`). Deleting an item from a list asks first (Cancel is the default).
 - Wording in Settings:
   - Switch titles say what turning it on does, as an action phrase (ja 「広告とトラッカーをブロックする」, en "Block ads and trackers"). Pop-up rows are named by the setting (「翻訳エンジン」).
   - Descriptions and help texts are full sentences ending with 「。」 / "." in every language; Japanese descriptions use です・ます.
@@ -462,32 +455,15 @@ active tab (`close_front_item`), and nothing while one of its panels (the comman
   - Theme choices are ordered System, Light, Dark everywhere.
   - Use 「拡張機能」 (not 「拡張」) and 「選択…」 for choosing a file or folder.
   - Buttons that open a confirmation or ask for more input end with "…" (Register…, Revoke…, Delete…, Run… for a recipe with variables, Choose…); buttons that act at once do not (Update Now), nor does the button inside the confirmation sheet (Delete).
-- Form values (`ui/form.rs`, measured against the system's settings on macOS 26) are shared by Settings and the tour:
-
-  | Item | Value |
-  |---|---|
-  | Settings group | heading 13pt semibold, text color, inset `TEXT_INSET` (16pt), 8pt above the card; 24pt between groups |
-  | Settings card | `radius::PANEL`, 1pt border `fill::border()`, fill `fill::CARD`, separators from edge to edge |
-  | Card (tour) | `radius::PANEL`, fill `fill::HOVER` |
-  | Card heading | 13pt bold, secondary label color, 8pt above the card |
-  | Row | min height 44pt, insets 12pt (top/bottom and left/right; left/right 16pt in Settings), 16pt between labels and control |
-  | Row text | title 13pt regular, description 11pt secondary, 2pt apart |
-  | Between rows | `NSBoxType::Separator`, inset 12pt on each side |
-  | Switch | `NSControlSize::Small` (44 × 20pt) |
-  | Popup, button | regular size (24pt high) |
-
-  Do not set these values elsewhere; change them in `ui/form.rs`.
-  "Site Permissions" (「サイトの許可」) is a table, so the list from `site_permissions_window::make_page` is placed directly on the panel below the section of default permissions.
-  To add a setting, add a row to `settings_sections` (value reading/writing is in `window/settings.rs`).
-  The "Extensions" pane (「拡張機能」) is `window/extension_settings.rs`. Per-extension switches and buttons encode which extension and which action in their identifier.
+- To add a setting, add a `SettingsItem` in `SettingsPanes.swift`, its value and action in `swift_ui/contract.rs` and
+  `swift_ui/settings.rs` (value reading/writing is in `window/settings.rs`).
+- `ui/form.rs` (bordered groups of rows) is for the AppKit sheets and popovers that remain.
 - The tour (`tour/`) is its own window (`make_panel_window`, `WINDOW_WIDTH` × `WINDOW_HEIGHT` = 880 × 600pt,
-  transparent full-size title bar, only the close button, always `NSAppearanceNameDarkAqua`). Step dots at the top (VoiceOver "step n of m"),
-  pages in the middle, and a bottom bar (Back on the left; Skip/Close and Continue with Return on the right) on the middle steps only;
-  the welcome and done pages have a large centered Return button instead. Pages cross-fade over `STEP_FADE_DURATION` (0.25 s, none with Reduce Motion).
-  Rows use `ui::form` like Settings (fixed card widths), and every control saves the real setting immediately.
-  The appearance step shows a mini window drawn with `NSBox`es (`tour/preview.rs`) (in the text color) that follows the theme, search engine,
-  blocking and cookie choices. On first launch (`Launch::First`) it is shown instead of the browser window, which opens when it closes;
-  from Help > Show Tour… or Settings (`Launch::Later`) Esc and the Skip button close it. `NOCTIS_DEBUG_TOUR=<step>` forces it.
+  transparent full-size title bar, only the close button, always `NSAppearanceNameDarkAqua`). Its pages are SwiftUI
+  (`swift/UI/Sources/Tour.swift`); the window, how it ends, importing and registering agents are in Rust, and every control
+  saves the real setting immediately. On first launch (`Launch::First`) it is shown instead of the browser window, which
+  opens when it closes (or at once if the screen could not be made); from Help > Show Tour… or Settings (`Launch::Later`)
+  Esc and the Skip button close it. `NOCTIS_DEBUG_TOUR=<step>` forces it.
 - Avoid app-modal dialogs (`runModal`); use sheets instead (except where a sheet is impossible, such as inside libghostty callbacks).
 
 ## HIG

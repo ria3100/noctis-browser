@@ -116,6 +116,9 @@ window-sleep-tab = Tab ruhen lassen
 window-agent-approval-title = Bestätigung für den Agenten
 window-agent-approval-site = { $agent } möchte auf { $site } „{ $action }“
 window-agent-approval-risk = { $agent } möchte Folgendes tun: { $reason }
+window-agent-approval-risk-site =
+    { $agent } auf { $site }
+    Grund: { $reason }
 window-find-case-sensitive = Groß-/Kleinschreibung beachten
 window-find-not-found = Nicht gefunden
 window-copied-page-url = Seiten-URL kopiert

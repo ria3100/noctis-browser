@@ -107,6 +107,21 @@ fn prompt_rows() -> Vec<QuickPromptRow> {
         .collect()
 }
 
+fn row_schedule(schedule: Schedule) -> RecipeSchedule {
+    match schedule {
+        Schedule::None => RecipeSchedule::None,
+        Schedule::Daily { minute } => RecipeSchedule::Daily { minute },
+        Schedule::Weekly { weekday, minute } => RecipeSchedule::Weekly {
+            weekday_name: agent_recipes::weekday_names()
+                .get(weekday as usize % 7)
+                .cloned()
+                .unwrap_or_default(),
+            minute,
+        },
+        Schedule::Every { hours } => RecipeSchedule::Every { hours },
+    }
+}
+
 fn recipe_rows() -> Vec<RecipeRow> {
     agent_recipes::recipes()
         .into_iter()
@@ -114,18 +129,7 @@ fn recipe_rows() -> Vec<RecipeRow> {
             asks_variables: !agent_recipes::variables(&recipe.prompt).is_empty(),
             space_label: crate::space::label_of(&recipe.space),
             agent: recipe.kind.title().to_owned(),
-            schedule: match recipe.schedule {
-                Schedule::None => RecipeSchedule::None,
-                Schedule::Daily { minute } => RecipeSchedule::Daily { minute },
-                Schedule::Weekly { weekday, minute } => RecipeSchedule::Weekly {
-                    weekday_name: agent_recipes::weekday_names()
-                        .get(weekday as usize % 7)
-                        .cloned()
-                        .unwrap_or_default(),
-                    minute,
-                },
-                Schedule::Every { hours } => RecipeSchedule::Every { hours },
-            },
+            schedule: row_schedule(recipe.schedule),
             id: recipe.id,
             name: recipe.name,
             prompt: recipe.prompt,
@@ -149,4 +153,21 @@ pub(crate) fn client_rows() -> Vec<AgentClientRow> {
             },
         })
         .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_weekly_recipe_names_its_day() {
+        let weekly = row_schedule(Schedule::Weekly {
+            weekday: 1,
+            minute: 545,
+        });
+        assert!(matches!(
+            weekly,
+            RecipeSchedule::Weekly { weekday_name, minute: 545 } if weekday_name == "Monday"
+        ));
+    }
 }

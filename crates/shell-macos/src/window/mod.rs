@@ -49,7 +49,6 @@ pub(crate) mod responsive;
 mod screenshot;
 pub(crate) mod settings;
 pub(crate) mod settings_panes;
-mod settings_search;
 pub(crate) mod settings_window;
 mod sidebar;
 mod sidebar_order;
@@ -211,12 +210,12 @@ use objc2::runtime::{AnyObject, ProtocolObject, Sel};
 use objc2::{DefinedClass, MainThreadMarker, MainThreadOnly, Message, define_class, msg_send, sel};
 use objc2_app_kit::{
     NSAppearance, NSAppearanceCustomization, NSAppearanceNameDarkAqua, NSApplication,
-    NSAutoresizingMaskOptions, NSBackingStoreType, NSBox, NSButton, NSControl,
-    NSControlTextEditingDelegate, NSEvent, NSEventModifierFlags, NSImage, NSMenu, NSMenuDelegate,
-    NSMenuItem, NSModalResponse, NSModalResponseOK, NSResponder, NSSavePanel,
-    NSSearchFieldDelegate, NSTextField, NSTextFieldDelegate, NSTextView, NSToolbar,
-    NSToolbarDelegate, NSToolbarItem, NSToolbarItemValidation, NSView, NSVisualEffectView,
-    NSWindow, NSWindowDelegate, NSWindowStyleMask, NSWindowTitleVisibility, NSWindowToolbarStyle,
+    NSAutoresizingMaskOptions, NSBackingStoreType, NSBox, NSControl, NSControlTextEditingDelegate,
+    NSEvent, NSEventModifierFlags, NSImage, NSMenu, NSMenuDelegate, NSMenuItem, NSModalResponse,
+    NSModalResponseOK, NSResponder, NSSavePanel, NSSearchFieldDelegate, NSTextField,
+    NSTextFieldDelegate, NSTextView, NSToolbar, NSToolbarDelegate, NSToolbarItem,
+    NSToolbarItemValidation, NSView, NSVisualEffectView, NSWindow, NSWindowDelegate,
+    NSWindowStyleMask, NSWindowTitleVisibility, NSWindowToolbarStyle,
 };
 use objc2_foundation::{
     NSArray, NSError, NSKeyValueObservingOptions, NSNotification, NSObject,
@@ -471,8 +470,6 @@ pub(crate) struct Ivars {
     /// Incremented per notice so an earlier timer does not hide a later one.
     copy_notice_generation: Cell<u64>,
     link_status: OnceCell<link_status::LinkStatus>,
-    /// The value shown under the space for external agents in Settings, and the line for each choice.
-    connect_lines: RefCell<Option<(Retained<NSTextField>, Vec<String>)>>,
     /// The new tab page opened for an empty space, closed if the space is left unused.
     auto_tab: Cell<Option<TabId>>,
     space_strip_swift: OnceCell<space_strip_swift::SpaceStripSwift>,
@@ -718,12 +715,6 @@ define_class!(
         ) -> bool {
             if self.is_address_bar(control) {
                 self.address_bar_command(text_view, command)
-            } else if self.is_settings_search_field(control) {
-                let newline = command == sel!(insertNewline:);
-                if let Some(field) = control.downcast_ref::<objc2_app_kit::NSSearchField>().filter(|_| newline) {
-                    self.open_first_settings_search_result(field);
-                }
-                newline
             } else if !self.is_find_field(control) {
                 // Other fields (sheets' name and key) keep the default: Return and Esc reach the
                 // window's buttons.
@@ -1627,13 +1618,6 @@ define_class!(
             }
         }
 
-        #[unsafe(method(autoPictureInPictureChanged:))]
-        fn auto_picture_in_picture_changed(&self, sender: &objc2_app_kit::NSSwitch) {
-            picture_in_picture::set_auto_enabled(
-                sender.state() == objc2_app_kit::NSControlStateValueOn,
-            );
-        }
-
         #[unsafe(method(toggleActiveTabMute:))]
         fn toggle_active_tab_mute(&self, _sender: Option<&AnyObject>) {
             if let Some(web_view) = self.active_web_view() {
@@ -1655,44 +1639,6 @@ define_class!(
         #[unsafe(method(showExtensionSettings:))]
         fn show_extension_settings_action(&self, _sender: Option<&AnyObject>) {
             self.show_extension_settings();
-        }
-
-        #[unsafe(method(addExtensionFromStore:))]
-        fn add_extension_from_store_action(&self, _sender: Option<&AnyObject>) {
-            self.add_extension_from_store();
-        }
-
-        #[unsafe(method(addExtensionFromFile:))]
-        fn add_extension_from_file_action(&self, _sender: Option<&AnyObject>) {
-            self.add_extension_from_file();
-        }
-
-        /// The tag is the list index.
-        #[unsafe(method(addSafariExtension:))]
-        fn add_safari_extension_action(&self, sender: &NSMenuItem) {
-            self.add_safari_extension(sender.tag());
-        }
-
-        /// The switch's identifier names the extension.
-        #[unsafe(method(extensionSwitchChanged:))]
-        fn extension_switch_changed_action(&self, sender: &objc2_app_kit::NSSwitch) {
-            Self::extension_switch_changed(sender);
-        }
-
-        /// The button's identifier names the extension and action.
-        #[unsafe(method(extensionSpacesChanged:))]
-        fn extension_spaces_changed_action(&self, sender: &objc2_app_kit::NSPopUpButton) {
-            self.extension_spaces_changed(sender);
-        }
-
-        #[unsafe(method(extensionSiteAccessChanged:))]
-        fn extension_site_access_changed_action(&self, sender: &objc2_app_kit::NSPopUpButton) {
-            Self::extension_site_access_changed(sender);
-        }
-
-        #[unsafe(method(extensionButtonPressed:))]
-        fn extension_button_pressed_action(&self, sender: &NSButton) {
-            self.extension_button_pressed(sender);
         }
 
         #[unsafe(method(explainSelectionInline:))]
@@ -1827,77 +1773,9 @@ define_class!(
             self.responsive_toggle_mobile();
         }
 
-        #[unsafe(method(translationEngineChanged:))]
-        fn translation_engine_changed(&self, sender: &objc2_app_kit::NSPopUpButton) {
-            if let Some(engine) = usize::try_from(sender.indexOfSelectedItem())
-                .ok()
-                .and_then(|index| settings::TranslationEngine::ALL.get(index))
-            {
-                settings::save_translation_engine(*engine);
-            }
-            // Shows or hides the model row.
-            self.refresh_settings_pane(settings_window::Pane::Browsing);
-        }
-
-        #[unsafe(method(translationModelChanged:))]
-        fn translation_model_changed(&self, sender: &objc2_app_kit::NSPopUpButton) {
-            if let Some(kind) = settings::translation_engine().agent()
-                && let Some(choice) = usize::try_from(sender.indexOfSelectedItem())
-                    .ok()
-                    .and_then(|index| kind.models().get(index))
-            {
-                settings::save_translation_model(kind, choice.id);
-            }
-        }
-
-        #[unsafe(method(searchEngineChanged:))]
-        fn search_engine_changed(&self, sender: &objc2_app_kit::NSPopUpButton) {
-            if let Some(engine) = usize::try_from(sender.indexOfSelectedItem())
-                .ok()
-                .and_then(|index| noctis_core::SearchEngine::ALL.get(index))
-            {
-                settings::save_search_engine(*engine);
-                // Update the new tab page's input placeholder.
-                shortcuts_changed();
-            }
-        }
-
-        #[unsafe(method(themeChanged:))]
-        fn theme_changed(&self, sender: &objc2_app_kit::NSPopUpButton) {
-            let Some(theme) = Theme::from_tag(sender.selectedTag()) else {
-                return;
-            };
-            choose_theme(self.mtm(), theme);
-        }
-
-        #[unsafe(method(languageChanged:))]
-        fn language_changed(&self, sender: &objc2_app_kit::NSPopUpButton) {
-            let language = usize::try_from(sender.selectedTag())
-                .ok()
-                .and_then(|index| crate::i18n::LANGUAGES.get(index))
-                .map(|(code, _)| *code);
-            crate::i18n::choose_language(language);
-            self.refresh_settings_pane(settings_window::Pane::General);
-        }
-
-        #[unsafe(method(restartApp:))]
-        fn restart_app(&self, _sender: Option<&AnyObject>) {
-            crate::app::restart(self.mtm());
-        }
-
-        #[unsafe(method(settingsPaneSelected:))]
-        fn settings_pane_selected(&self, sender: &NSButton) {
-            self.select_settings_pane(sender.tag());
-        }
-
         #[unsafe(method(showSettings:))]
         fn show_settings(&self, _sender: Option<&AnyObject>) {
             self.open_settings(None);
-        }
-
-        #[unsafe(method(addAgentPrompt:))]
-        fn add_agent_prompt_action(&self, _sender: Option<&AnyObject>) {
-            self.add_agent_prompt();
         }
 
         /// A menu item or button carrying a `Command`.
@@ -1906,26 +1784,6 @@ define_class!(
             if let Some(command) = command::command_of(sender) {
                 self.perform(command);
             }
-        }
-
-        #[unsafe(method(closeSettings:))]
-        fn close_settings_action(&self, _sender: Option<&AnyObject>) {
-            self.close_settings();
-        }
-
-        #[unsafe(method(settingsSearchChanged:))]
-        fn settings_search_changed_action(&self, sender: &objc2_app_kit::NSSearchField) {
-            self.settings_search_changed(sender);
-        }
-
-        #[unsafe(method(settingsSearchResultChosen:))]
-        fn settings_search_result_chosen_action(&self, sender: &NSButton) {
-            self.settings_search_result_chosen(sender.tag());
-        }
-
-        #[unsafe(method(toggleFilterListDetails:))]
-        fn toggle_filter_list_details_action(&self, _sender: Option<&AnyObject>) {
-            self.toggle_filter_list_details();
         }
 
         #[unsafe(method(clearBrowsingData:))]
@@ -2068,25 +1926,6 @@ define_class!(
             }
         }
 
-        #[unsafe(method(searchSuggestionsChanged:))]
-        fn search_suggestions_changed(&self, sender: &objc2_app_kit::NSSwitch) {
-            settings::set_search_suggestions_enabled(
-                sender.state() == objc2_app_kit::NSControlStateValueOn,
-            );
-        }
-
-        #[unsafe(method(chooseDownloadFolder:))]
-        fn choose_download_folder_action(&self, _sender: Option<&AnyObject>) {
-            self.choose_download_folder();
-        }
-
-        #[unsafe(method(downloadAskChanged:))]
-        fn download_ask_changed(&self, sender: &objc2_app_kit::NSSwitch) {
-            settings::set_ask_where_to_save(
-                sender.state() == objc2_app_kit::NSControlStateValueOn,
-            );
-        }
-
         #[unsafe(method(screenshotArea:))]
         fn screenshot_area_action(&self, _sender: Option<&AnyObject>) {
             self.screenshot_area();
@@ -2100,31 +1939,6 @@ define_class!(
         #[unsafe(method(screenshotPage:))]
         fn screenshot_page_action(&self, _sender: Option<&AnyObject>) {
             self.screenshot_page();
-        }
-
-        #[unsafe(method(blockSiteAgain:))]
-        fn block_site_again_action(&self, sender: &NSButton) {
-            Self::block_site_again(sender);
-        }
-
-        #[unsafe(method(permissionDefaultChanged:))]
-        fn permission_default_changed(&self, sender: &objc2_app_kit::NSPopUpButton) {
-            let permission = usize::try_from(sender.tag())
-                .ok()
-                .and_then(|i| site_permissions::WITH_DEFAULT.get(i).copied());
-            if let (Some(permission), Some(item)) = (permission, sender.selectedItem()) {
-                site_permissions::set_deny_by_default(permission, item.tag() == 1);
-            }
-        }
-
-        #[unsafe(method(httpsOnlyChanged:))]
-        fn https_only_changed(&self, sender: &objc2_app_kit::NSSwitch) {
-            crate::https_only::set_enabled(sender.state() == objc2_app_kit::NSControlStateValueOn);
-        }
-
-        #[unsafe(method(updateFilterLists:))]
-        fn update_filter_lists(&self, _sender: Option<&AnyObject>) {
-            crate::content_filters::update_now();
         }
 
         #[unsafe(method(copyPageUrl:))]
@@ -2147,108 +1961,6 @@ define_class!(
             self.answer_approval_bar(false);
         }
 
-        #[unsafe(method(agentConfirmChanged:))]
-        fn agent_confirm_changed(&self, sender: &objc2_app_kit::NSPopUpButton) {
-            settings::set_agent_confirms_risky_only(sender.indexOfSelectedItem() == 1);
-        }
-
-        #[unsafe(method(terminalThemeChanged:))]
-        fn terminal_theme_changed(&self, sender: &objc2_app_kit::NSPopUpButton) {
-            terminal_settings_rows::theme_changed(sender);
-        }
-
-        #[unsafe(method(terminalThemeNameChanged:))]
-        fn terminal_theme_name_changed(&self, sender: &NSTextField) {
-            terminal_settings_rows::theme_name_changed(sender);
-        }
-
-        #[unsafe(method(terminalFontChanged:))]
-        fn terminal_font_changed(&self, sender: &NSTextField) {
-            terminal_settings_rows::font_changed(sender);
-        }
-
-        #[unsafe(method(terminalFontSizeChanged:))]
-        fn terminal_font_size_changed(&self, sender: &objc2_app_kit::NSPopUpButton) {
-            terminal_settings_rows::font_size_changed(sender);
-        }
-
-        #[unsafe(method(terminalScrollbackChanged:))]
-        fn terminal_scrollback_changed(&self, sender: &objc2_app_kit::NSPopUpButton) {
-            terminal_settings_rows::scrollback_changed(sender);
-        }
-
-        #[unsafe(method(terminalOptionAsMetaChanged:))]
-        fn terminal_option_as_meta_changed(&self, sender: &objc2_app_kit::NSSwitch) {
-            terminal_settings_rows::option_as_meta_changed(sender);
-        }
-
-        #[unsafe(method(terminalNotifyChanged:))]
-        fn terminal_notify_changed(&self, sender: &objc2_app_kit::NSSwitch) {
-            terminal_settings_rows::notify_changed(sender);
-        }
-
-        #[unsafe(method(terminalRestoreContentChanged:))]
-        fn terminal_restore_content_changed(&self, sender: &objc2_app_kit::NSSwitch) {
-            terminal_settings_rows::restore_content_changed(sender);
-        }
-
-        #[unsafe(method(terminalPreventSleepChanged:))]
-        fn terminal_prevent_sleep_changed(&self, sender: &objc2_app_kit::NSSwitch) {
-            terminal_settings_rows::prevent_sleep_changed(sender);
-        }
-
-        #[unsafe(method(closeWindowShortcutChanged:))]
-        fn close_window_shortcut_changed(&self, sender: &objc2_app_kit::NSSwitch) {
-            settings::set_close_window_shortcut_enabled(
-                sender.state() == objc2_app_kit::NSControlStateValueOn,
-            );
-        }
-
-        #[unsafe(method(agentConnectionsChanged:))]
-        fn agent_connections_changed(&self, sender: &objc2_app_kit::NSSwitch) {
-            settings::set_agent_connections_allowed(
-                sender.state() == objc2_app_kit::NSControlStateValueOn,
-            );
-        }
-
-        #[unsafe(method(agentConnectSpaceChanged:))]
-        fn agent_connect_space_changed(&self, sender: &objc2_app_kit::NSPopUpButton) {
-            self.show_connect_line(sender);
-        }
-
-        #[unsafe(method(copyAgentConnectSpace:))]
-        fn copy_agent_connect_space(&self, _sender: Option<&AnyObject>) {
-            self.copy_connect_line();
-        }
-
-        #[unsafe(method(agentDefaultSpaceChanged:))]
-        fn agent_default_space_changed(&self, sender: &objc2_app_kit::NSPopUpButton) {
-            let index = usize::try_from(sender.indexOfSelectedItem()).ok();
-            if let Some(space) = index.and_then(|i| crate::space::all().into_iter().nth(i)) {
-                crate::agent::clients::set_default_space(&space.id);
-            }
-        }
-
-        #[unsafe(method(rejectCookieConsentChanged:))]
-        fn reject_cookie_consent_changed(&self, sender: &objc2_app_kit::NSSwitch) {
-            cookie_consent::set_enabled(sender.state() == objc2_app_kit::NSControlStateValueOn);
-        }
-
-        #[unsafe(method(tabStacksChanged:))]
-        fn tab_stacks_changed(&self, sender: &objc2_app_kit::NSSwitch) {
-            site_stacks::set_enabled(sender.state() == objc2_app_kit::NSControlStateValueOn);
-        }
-
-        #[unsafe(method(defaultZoomChanged:))]
-        fn default_zoom_changed(&self, sender: &objc2_app_kit::NSPopUpButton) {
-            site_zoom::choose_default(sender.indexOfSelectedItem());
-        }
-
-        #[unsafe(method(clearNeverStack:))]
-        fn clear_never_stack(&self, _sender: Option<&AnyObject>) {
-            site_stacks::clear_never_stacked();
-        }
-
         #[unsafe(method(closeTabStack:))]
         fn close_tab_stack_action(&self, sender: &NSMenuItem) {
             self.close_tab_stack(sender);
@@ -2264,39 +1976,9 @@ define_class!(
             site_stacks::never_stack_site(sender);
         }
 
-        #[unsafe(method(tabSleepChanged:))]
-        fn tab_sleep_changed(&self, sender: &objc2_app_kit::NSPopUpButton) {
-            if let Some(&minutes) = usize::try_from(sender.indexOfSelectedItem())
-                .ok()
-                .and_then(|index| tab_sleep::CHOICES.get(index))
-            {
-                tab_sleep::set_minutes(minutes);
-            }
-        }
-
-        #[unsafe(method(useTerminalChanged:))]
-        fn use_terminal_changed(&self, sender: &objc2_app_kit::NSSwitch) {
-            let on = sender.state() == objc2_app_kit::NSControlStateValueOn;
-            if on || terminal_close::terminal_may_turn_off(self.mtm()) {
-                settings::set_terminal_enabled(on);
-            } else {
-                sender.setState(objc2_app_kit::NSControlStateValueOn);
-            }
-        }
-
         #[unsafe(method(showTour:))]
         fn show_tour(&self, _sender: Option<&AnyObject>) {
             crate::tour::show(self.mtm(), crate::tour::Launch::Later);
-        }
-
-        #[unsafe(method(makeDefaultBrowser:))]
-        fn make_default_browser(&self, _sender: Option<&AnyObject>) {
-            settings::make_default_browser();
-        }
-
-        #[unsafe(method(newTabAgentChanged:))]
-        fn new_tab_agent_changed(&self, sender: &objc2_app_kit::NSSwitch) {
-            settings::set_new_tab_opens_agent(sender.state() == objc2_app_kit::NSControlStateValueOn);
         }
 
         #[unsafe(method(togglePinTab:))]
@@ -2336,11 +2018,6 @@ define_class!(
             }
         }
 
-        #[unsafe(method(contentBlockingChanged:))]
-        fn content_blocking_changed(&self, sender: &objc2_app_kit::NSSwitch) {
-            crate::content_blocker::set_enabled(sender.state() == objc2_app_kit::NSControlStateValueOn);
-        }
-
         #[unsafe(method(translatePageBilingual:))]
         fn translate_page_bilingual(&self, _sender: Option<&AnyObject>) {
             self.toggle_bilingual_translation();
@@ -2354,11 +2031,6 @@ define_class!(
         #[unsafe(method(showRecipeSettings:))]
         fn show_recipe_settings(&self, _sender: Option<&AnyObject>) {
             self.perform(command::Command::ShowRecipeSettings);
-        }
-
-        #[unsafe(method(addRecipe:))]
-        fn add_recipe_action(&self, _sender: Option<&AnyObject>) {
-            self.add_recipe();
         }
 
         #[unsafe(method(toggleReader:))]

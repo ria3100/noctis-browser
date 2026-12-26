@@ -31,16 +31,6 @@ pub(crate) fn set_enabled(enabled: bool) {
 }
 
 impl WindowController {
-    pub(super) fn cookie_consent_row(&self) -> super::settings_window::Row {
-        super::settings_window::Row {
-            title: tr!("privacy-cookie-consent"),
-            description: None,
-            help: Some(tr!("privacy-cookie-consent-description")),
-            reveal: false,
-            control: self.settings_switch(enabled(), objc2::sel!(rejectCookieConsentChanged:)),
-        }
-    }
-
     pub(crate) fn reject_cookie_consent(&self, web_view: &WKWebView) {
         if !enabled() {
             return;

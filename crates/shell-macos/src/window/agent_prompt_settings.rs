@@ -4,21 +4,10 @@
 
 //! Quick prompt list and editor sheet in the "agent" settings.
 
-use objc2::MainThreadOnly;
-use objc2::rc::Retained;
-use objc2::sel;
-use objc2_app_kit::{NSControl, NSStackView, NSView};
-
 use super::WindowController;
-use super::command::{Command, set_control_command};
-use super::settings_window::{Pane, Row, Section};
+use super::settings_window::Pane;
 use crate::agent_prompts::{self, PromptDelivery, PromptTarget, QuickPrompt};
 use crate::sheet::{Confirmation, Kind};
-use crate::ui::button::{Kind as ButtonKind, button as ui_button};
-use crate::ui::icon_button::IconButton;
-use crate::ui::tokens::spacing;
-
-const DESCRIPTION_MAX_CHARS: usize = 60;
 
 pub(super) fn truncate(text: &str, max: usize) -> String {
     let flat = text.replace('\n', " ");
@@ -138,144 +127,6 @@ fn prompt_reply(reply: &crate::sheet::Reply) -> Option<QuickPrompt> {
 }
 
 impl WindowController {
-    /// Confirmation, external agents, then the lists that grow: quick prompts and recipes.
-    pub(super) fn agent_settings_sections(&self) -> Vec<Section> {
-        let prompts = agent_prompts::prompts();
-        let last = prompts.len().saturating_sub(1);
-        let mut rows: Vec<Row> = prompts
-            .iter()
-            .enumerate()
-            .map(|(index, prompt)| Row {
-                title: prompt.name.clone(),
-                description: Some(tr!(
-                    "agent-prompts-row-description",
-                    text = truncate(&prompt.text, DESCRIPTION_MAX_CHARS),
-                    target = prompt.target.title(),
-                    delivery = prompt.delivery.title()
-                )),
-                help: None,
-                reveal: true,
-                control: self.agent_prompt_controls(&prompt.id, index, last),
-            })
-            .collect();
-        rows.push(Row {
-            title: tr!("agent-prompts-add"),
-            description: None,
-            help: Some(tr!("agent-prompts-add-description")),
-            reveal: false,
-            control: self.settings_button(&tr!("agent-prompts-add-button"), sel!(addAgentPrompt:)),
-        });
-        let confirm = [
-            tr!("settings-agent-confirm-site"),
-            tr!("settings-agent-confirm-risky"),
-        ];
-        vec![
-            Section::new(
-                "safety",
-                Some(tr!("settings-heading-safety")),
-                vec![Row {
-                    title: tr!("settings-agent-confirm"),
-                    description: Some(tr!("settings-agent-confirm-note")),
-                    help: Some(tr!("settings-agent-confirm-description")),
-                    reveal: false,
-                    control: self.settings_popup(
-                        &[(confirm[0].as_str(), 0), (confirm[1].as_str(), 1)],
-                        usize::from(super::settings::agent_confirms_risky_only()),
-                        sel!(agentConfirmChanged:),
-                    ),
-                }],
-            ),
-            self.agent_client_settings_section(),
-            Section::new("prompts", Some(tr!("agent-prompts")), rows),
-            self.recipe_settings_section(),
-        ]
-    }
-
-    /// Up, down, edit and delete buttons for prompt `id`, the `index`th of `last + 1`.
-    fn agent_prompt_controls(&self, id: &str, index: usize, last: usize) -> Retained<NSView> {
-        let mtm = self.mtm();
-        let command = |command: Command, control: &NSControl| {
-            set_control_command(control, self, &command);
-        };
-        let controls = NSStackView::new(mtm);
-        controls.setSpacing(spacing::STANDARD);
-        let up = IconButton::new(
-            mtm,
-            &tr!("agent-prompts-move-up"),
-            self,
-            sel!(performCommand:),
-        );
-        up.setImage(
-            crate::ui::symbol_image("chevron.up", &tr!("agent-prompts-move-up")).as_deref(),
-        );
-        for side in [up.widthAnchor(), up.heightAnchor()] {
-            side.constraintEqualToConstant(crate::ui::icon_button::SIZE)
-                .setActive(true);
-        }
-        command(
-            Command::MoveQuickPrompt {
-                prompt: id.to_owned(),
-                up: true,
-            },
-            &up,
-        );
-        up.setEnabled(index > 0);
-        let down = IconButton::new(
-            mtm,
-            &tr!("agent-prompts-move-down"),
-            self,
-            sel!(performCommand:),
-        );
-        down.setImage(
-            crate::ui::symbol_image("chevron.down", &tr!("agent-prompts-move-down")).as_deref(),
-        );
-        for side in [down.widthAnchor(), down.heightAnchor()] {
-            side.constraintEqualToConstant(crate::ui::icon_button::SIZE)
-                .setActive(true);
-        }
-        command(
-            Command::MoveQuickPrompt {
-                prompt: id.to_owned(),
-                up: false,
-            },
-            &down,
-        );
-        down.setEnabled(index < last);
-        let edit = ui_button(
-            mtm,
-            ButtonKind::Normal,
-            &tr!("agent-prompts-edit-button"),
-            self,
-            sel!(performCommand:),
-        );
-        command(
-            Command::EditQuickPrompt {
-                prompt: id.to_owned(),
-            },
-            &edit,
-        );
-        let delete = ui_button(
-            mtm,
-            ButtonKind::Destructive,
-            &tr!("agent-prompts-delete-ask"),
-            self,
-            sel!(performCommand:),
-        );
-        command(
-            Command::DeleteQuickPrompt {
-                prompt: id.to_owned(),
-            },
-            &delete,
-        );
-        for view in [&*up, &*down] {
-            controls.addArrangedSubview(view);
-        }
-        for view in [&edit, &delete] {
-            controls.addArrangedSubview(view);
-        }
-        Retained::into_super(controls)
-    }
-
     pub(crate) fn add_agent_prompt(&self) {
         let blank = QuickPrompt {
             id: agent_prompts::new_id(),

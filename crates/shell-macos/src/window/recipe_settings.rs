@@ -6,24 +6,13 @@
 //! recipe" sheet and the sheet asking for variable values before a run.
 
 use noctis_agent::adapter::AgentKind;
-use objc2::MainThreadOnly;
-use objc2::rc::Retained;
-use objc2::sel;
-use objc2_app_kit::{NSStackView, NSView};
 
 use super::WindowController;
 use super::agent_prompt_settings::truncate;
-use super::command::{Command, set_control_command};
 use super::recipes::recipes_changed;
-use super::settings_window::{Row, Section};
 use crate::agent::{self, SessionId};
 use crate::agent_recipes::{self, HOUR_INTERVALS, LocalNow, Recipe, Schedule};
 use crate::space::SpaceId;
-use crate::ui::button::{Kind as ButtonKind, button as ui_button};
-use crate::ui::tokens::spacing;
-
-/// Prompt length shown in the list description, in characters.
-const DESCRIPTION_MAX_CHARS: usize = 50;
 
 const MINUTE_STEP: u32 = 5;
 
@@ -66,26 +55,6 @@ fn schedule_from(index: usize, weekday: u32, minute: u32) -> Schedule {
         },
         _ => Schedule::None,
     }
-}
-
-fn describe(recipe: &Recipe) -> String {
-    let space =
-        crate::space::label_of(&recipe.space).unwrap_or_else(|| tr!("recipes-space-removed"));
-    let agent = recipe.kind.title();
-    let summary = if let Some(schedule) = recipe.schedule.describe() {
-        tr!(
-            "recipes-summary-scheduled",
-            space = space,
-            agent = agent,
-            schedule = schedule
-        )
-    } else {
-        tr!("recipes-summary", space = space, agent = agent)
-    };
-    format!(
-        "{summary}\n{}",
-        truncate(&recipe.prompt, DESCRIPTION_MAX_CHARS)
-    )
 }
 
 /// What the editor holds: the texts, and the chosen index of each pop-up button.
@@ -292,63 +261,6 @@ fn delete_recipe(id: &str) {
 }
 
 impl WindowController {
-    pub(super) fn recipe_settings_section(&self) -> Section {
-        let mut rows: Vec<Row> = agent_recipes::recipes()
-            .iter()
-            .map(|recipe| Row {
-                title: recipe.name.clone(),
-                description: Some(describe(recipe)),
-                help: None,
-                reveal: true,
-                control: self.recipe_controls(recipe),
-            })
-            .collect();
-        rows.push(Row {
-            title: tr!("recipes-add"),
-            description: None,
-            help: Some(tr!("recipes-add-description")),
-            reveal: false,
-            control: self.settings_button(&tr!("recipes-add-button"), sel!(addRecipe:)),
-        });
-        Section::new("recipes", Some(tr!("recipes-heading")), rows)
-    }
-
-    /// Run, edit and delete buttons for one row. Run asks for the prompt's variables first when
-    /// it has any.
-    fn recipe_controls(&self, recipe: &Recipe) -> Retained<NSView> {
-        let run = if agent_recipes::variables(&recipe.prompt).is_empty() {
-            tr!("recipes-run")
-        } else {
-            tr!("recipes-run-ask")
-        };
-        let mtm = self.mtm();
-        let controls = NSStackView::new(mtm);
-        controls.setSpacing(spacing::STANDARD);
-        let id = recipe.id.clone();
-        for (kind, title, command) in [
-            (
-                ButtonKind::Normal,
-                run,
-                Command::RunRecipe { recipe: id.clone() },
-            ),
-            (
-                ButtonKind::Normal,
-                tr!("recipes-edit"),
-                Command::EditRecipe { recipe: id.clone() },
-            ),
-            (
-                ButtonKind::Destructive,
-                tr!("recipes-delete-ask"),
-                Command::DeleteRecipe { recipe: id },
-            ),
-        ] {
-            let control = ui_button(mtm, kind, &title, self, sel!(performCommand:));
-            set_control_command(&control, self, &command);
-            controls.addArrangedSubview(&control);
-        }
-        Retained::into_super(controls)
-    }
-
     /// Asks before deleting the recipe at `tag`; Cancel is the default.
     pub(crate) fn confirm_delete_recipe(&self, id: &str) {
         let Some(recipe) = agent_recipes::recipes().into_iter().find(|r| r.id == id) else {

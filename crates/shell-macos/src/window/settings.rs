@@ -174,26 +174,6 @@ impl Theme {
         }
     }
 
-    pub(crate) fn title(self) -> String {
-        match self {
-            Theme::System => tr!("window-theme-system"),
-            Theme::Light => tr!("window-theme-light"),
-            Theme::Dark => tr!("window-theme-dark"),
-        }
-    }
-
-    pub(crate) fn tag(self) -> isize {
-        match self {
-            Theme::System => 0,
-            Theme::Light => 1,
-            Theme::Dark => 2,
-        }
-    }
-
-    pub(crate) fn from_tag(tag: isize) -> Option<Theme> {
-        Theme::ALL.into_iter().find(|theme| theme.tag() == tag)
-    }
-
     pub(crate) fn load() -> Theme {
         let saved = crate::defaults::store()
             .stringForKey(&NSString::from_str(DEFAULTS_THEME))
@@ -288,14 +268,6 @@ impl TranslationEngine {
             Self::System => "system",
             Self::ClaudeCode => "claude",
             Self::Agy => "agy",
-        }
-    }
-
-    pub(crate) fn title(self) -> String {
-        match self {
-            Self::System => tr!("window-translation-engine-system"),
-            Self::ClaudeCode => tr!("window-translation-engine-claude"),
-            Self::Agy => tr!("window-translation-engine-agy"),
         }
     }
 

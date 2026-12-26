@@ -116,6 +116,9 @@ window-sleep-tab = 讓標籤頁進入睡眠
 window-agent-approval-title = 代理程式確認
 window-agent-approval-site = { $agent } 想在 { $site } 上「{ $action }」
 window-agent-approval-risk = { $agent } 想執行以下操作：{ $reason }
+window-agent-approval-risk-site =
+    { $agent } 在 { $site } 操作
+    原因：{ $reason }
 window-find-case-sensitive = 區分大小寫
 window-find-not-found = 找不到
 window-copied-page-url = 已拷貝頁面 URL

@@ -2,8 +2,8 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-//! The History and Bookmarks windows' content drawn in Swift (`NOCTIS_SWIFT_UI=1`). The window,
-//! the storage, paging, grouping and the sheets that ask stay here.
+//! The History and Bookmarks windows' content. The window, the storage, paging, grouping and the
+//! sheets that ask are here.
 
 use objc2::{DefinedClass, Message};
 use objc2_app_kit::NSWindow;
@@ -19,7 +19,7 @@ const COLUMNS_HISTORY: &str = "LibraryColumns.history";
 const COLUMNS_BOOKMARKS: &str = "LibraryColumns.bookmarks";
 
 impl LibraryWindow {
-    /// Fills `window` with the Swift screen; false if it could not be made.
+    /// Fills `window` with the screen; false if it could not be made.
     pub(super) fn build_swift(&self, window: &NSWindow) -> bool {
         let this = self.retain();
         let Some(swift) =
