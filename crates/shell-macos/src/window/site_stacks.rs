@@ -468,21 +468,16 @@ impl WindowController {
         }
     }
 
+    /// The tabs of a site's group, in the sidebar's order.
     fn stack_members(&self, space: &SpaceId, host: &str) -> Vec<TabId> {
+        let stacks = self.ivars().site_stacks.borrow();
         self.ivars()
-            .site_stacks
+            .tabs
             .borrow()
-            .members
             .iter()
-            .filter(|(_, (h, _))| h == host)
-            .map(|(id, _)| *id)
-            .filter(|id| {
-                self.ivars()
-                    .tabs
-                    .borrow()
-                    .iter()
-                    .any(|t| t.id == *id && t.scope.space() == Some(space))
-            })
+            .filter(|tab| tab.scope.space() == Some(space))
+            .map(|tab| tab.id)
+            .filter(|id| stacks.members.get(id).is_some_and(|(h, _)| h == host))
             .collect()
     }
 
