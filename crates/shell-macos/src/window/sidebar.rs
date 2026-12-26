@@ -231,6 +231,17 @@ fn layout_tab_row_horizontally(
     indent
 }
 
+/// The title a tab's row shows: the saved one while the tab sleeps.
+pub(super) fn row_label(tab: &super::Tab) -> String {
+    match &tab.pending {
+        Some(pending) if !pending.title.is_empty() => {
+            crate::ui::display_text(&pending.title).into_owned()
+        }
+        Some(pending) => crate::ui::display_text(&pending.url).into_owned(),
+        None => tab_label(&tab.web_view),
+    }
+}
+
 pub(crate) fn row_title_font() -> Retained<objc2_app_kit::NSFont> {
     objc2_app_kit::NSFont::systemFontOfSize(ROW_TITLE_FONT_SIZE)
 }
@@ -791,13 +802,7 @@ impl WindowController {
         let read: Vec<_> = tabs
             .iter()
             .map(|tab| {
-                let label = match &tab.pending {
-                    Some(pending) if !pending.title.is_empty() => {
-                        crate::ui::display_text(&pending.title).into_owned()
-                    }
-                    Some(pending) => crate::ui::display_text(&pending.url).into_owned(),
-                    None => tab_label(&tab.web_view),
-                };
+                let label = row_label(tab);
                 // Tabs inside a site stack omit the stack's name from their label.
                 let label = self.stacked_label(tab.id, label);
                 let stacked = self.site_stack_name(tab.id).is_some();

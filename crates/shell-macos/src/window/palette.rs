@@ -813,7 +813,7 @@ fn tab_entries(query: &str, limit: usize, private: bool) -> Vec<Entry> {
                 entries.push(Entry {
                     id: 0,
                     symbol: "square.on.square",
-                    title: if title.is_empty() { url.clone() } else { title },
+                    title,
                     detail: tr!("window-palette-tab", space = space_name),
                     action: Action::Tab(Weak::from(&*controller), id),
                 });
@@ -909,13 +909,7 @@ impl WindowController {
             .iter()
             .filter(|tab| !tab.hidden)
             .map(|tab| {
-                let title = tab
-                    .web_view
-                    .page_title()
-                    .map(|t| t.to_string())
-                    .filter(|t| !t.is_empty())
-                    .or_else(|| tab.pending.as_ref().map(|p| p.title.clone()))
-                    .unwrap_or_default();
+                let title = super::sidebar::row_label(tab);
                 let url = tab
                     .web_view
                     .url()
