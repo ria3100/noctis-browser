@@ -55,7 +55,7 @@ enum SidebarLayout {
     static let splitZone: CGFloat = closeTrailing + Sizing.iconButton + Spacing.small
     static let dropBorderWidth: CGFloat = 1
     /// The least width of a drop target's title, its fade included, beside the word for the drop;
-    /// with less, the word is left out.
+    /// with less, the title is not drawn.
     static let dropTitleMinWidth: CGFloat = 40
     /// Opacity of the compact sidebar's dragged favicon over a row it can be dropped on.
     static let copyOpacityOnTarget: Double = 0.2
@@ -152,6 +152,7 @@ final class SidebarDropCue {
     /// The row the cue's icon and word are on, and how far its favicon is indented.
     var row: CGRect = .zero
     var indent: CGFloat = 0
+    var rowWidth: CGFloat = 0
     /// The Split View button shows.
     var button = false
     /// The width at the row's trailing edge that its title stays out of.
@@ -732,6 +733,7 @@ final class SidebarModel {
         if cue.button != button { cue.button = button }
         if cue.row != row { cue.row = row }
         if cue.indent != indent { cue.indent = indent }
+        if cue.rowWidth != dragWidth { cue.rowWidth = dragWidth }
         if !button && kind == .none && cue.inset != 0 { cue.inset = 0 }
     }
 
@@ -1340,6 +1342,10 @@ private struct TabRow: View {
         let inset: CGFloat = cued ? model.cue.inset
             : showsAudio ? SidebarLayout.clearInsetWithAudio
             : (showsClose || busy) ? SidebarLayout.clearInset : 0
+        // A drop's word may take the title's whole room.
+        let covered = state.dropTarget
+            && model.cue.rowWidth - content.indent - Sizing.icon - SidebarLayout.titleGap - inset
+            < SidebarLayout.dropTitleMinWidth
         ZStack(alignment: .leading) {
             Color.clear
                 .contentShape(Rectangle())
@@ -1348,6 +1354,7 @@ private struct TabRow: View {
                 TabFavicon(model: model, content: content)
                 if !compact {
                     FadingText(content.label, clearInset: inset)
+                        .opacity(covered ? 0 : 1)
                 }
             }
             .padding(.leading, compact ? SidebarLayout.iconLeading : content.indent)
@@ -1722,8 +1729,8 @@ private struct FolderNameField: View {
 }
 
 /// What dropping the dragged tab would do, drawn over the list and the dragged copy: an outline
-/// around the row and, at its trailing edge, the dragged tab's favicon, a word for the drop and the
-/// Split View button.
+/// around the row and, at its trailing edge, the dragged tab's favicon, a word for the drop (a
+/// symbol where no word fits) and the Split View button.
 private struct DropCue: View {
     let model: SidebarModel
     let cue: SidebarDropCue
@@ -1748,20 +1755,37 @@ private struct DropCue: View {
     }
 
     private var content: some View {
-        let trailing = cue.button ? SidebarLayout.closeTrailing : Spacing.standard
-        let title = cue.indent + Sizing.icon + SidebarLayout.titleGap + SidebarLayout.dropTitleMinWidth
-        return HStack(spacing: Spacing.small) {
+        let start = cue.indent + Sizing.icon
+        // The room before the word: up to the end of the title's room, or of the row's favicon.
+        let beside = start + SidebarLayout.titleGap + SidebarLayout.dropTitleMinWidth + Spacing.small
+        let over = start + Spacing.small
+        return Group {
             if let label, let id = drag.id, let dragged = model.tabs[id]?.tab {
-                // What a drop does matters more than what is dragged.
+                // What a drop does matters more than the title under it or what is dragged.
                 ViewThatFits(in: .horizontal) {
-                    HStack(spacing: Spacing.small) {
+                    end(after: beside) {
                         TabFavicon(model: model, content: dragged)
                         word(label)
                     }
-                    word(label)
-                    TabFavicon(model: model, content: dragged)
+                    end(after: beside) { word(label) }
+                    end(after: over) { word(label) }
+                    end(after: beside) { mark(of: dragged) }
+                    end(after: over) { mark(of: dragged) }
                 }
+            } else {
+                end(after: beside) { EmptyView() }
             }
+        }
+        // In a row too narrow for what is before it, the button stays at the trailing edge.
+        .frame(minWidth: 0, maxWidth: .infinity, alignment: .trailing)
+        .frame(height: SidebarLayout.tabRowHeight)
+    }
+
+    /// The row's trailing end, `leading` or more from its start.
+    private func end(after leading: CGFloat, @ViewBuilder _ mark: () -> some View) -> some View {
+        let trailing = cue.button ? SidebarLayout.closeTrailing : Spacing.standard
+        return HStack(spacing: Spacing.small) {
+            mark()
             if cue.button {
                 // Drawn as the row's own buttons are; the drop is what acts.
                 IconButton(SidebarText.splitView, symbol: "rectangle.split.2x1", isOn: cue.kind == .splitView) {}
@@ -1771,11 +1795,25 @@ private struct DropCue: View {
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width in
             cue.inset = width + trailing + Spacing.small
         }
-        .padding(.leading, title + Spacing.small)
+        .padding(.leading, leading)
         .padding(.trailing, trailing)
-        // In a row too narrow for the title's room, the button stays at the trailing edge.
-        .frame(minWidth: 0, maxWidth: .infinity, alignment: .trailing)
-        .frame(height: SidebarLayout.tabRowHeight)
+    }
+
+    /// What stands for the drop where its word does not fit. The Split View button says it by
+    /// itself, so beside it the dragged tab's favicon stays.
+    @ViewBuilder private func mark(of dragged: SidebarTab) -> some View {
+        switch cue.kind {
+        case .newFolder: symbol("folder.badge.plus")
+        case .intoFolder: symbol("folder")
+        case .none, .splitView: TabFavicon(model: model, content: dragged)
+        }
+    }
+
+    private func symbol(_ name: String) -> some View {
+        Image(systemName: name)
+            .foregroundStyle(ColorRole.secondaryText)
+            .materialInk()
+            .frame(height: Sizing.icon)
     }
 
     private func word(_ label: String) -> some View {

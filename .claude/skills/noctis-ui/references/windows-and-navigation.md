@@ -128,8 +128,10 @@ A child window that never becomes key, so the focus stays in the field. ↑↓ s
   the list. Resting over a row for 0.3 s offers a folder, and the button at the row's trailing edge Split View; an outline
   and a word say what a drop will do. Dropping on the outer fifth of the page pairs the tab with the one shown before. Pinned tabs only reorder. Esc puts everything back.
 - The drop cue sits on the row itself, without a backdrop: the dragged tab's favicon, the word (caption, secondary) and the
-  Split View button, drawn like the row's close button and "on" while a drop would split. The row's title fades out before them,
-  and where the title would have less than 40pt, first the favicon and then the word is left out. While a drop
+  Split View button, drawn like the row's close button and "on" while a drop would split. The row's title fades out before them.
+  Where the title would have less than 40pt, the favicon is left out; where the word still does not fit, the title is not
+  drawn, and where the word does not fit even then, `folder.badge.plus` or `folder` stands for it (the Split View button
+  speaks for itself). While a drop
   has a target, the dragged copy is hidden (dimmed to its favicon in the compact sidebar), so two titles never overlap.
   The outline is 1pt, secondary.
 - A new folder's name is edited in its header; in the compact sidebar in a sheet.
