@@ -1330,14 +1330,22 @@ contract! {
     /// `old` (the list before) the space switched, so `old` moves from `from` to `to` while the
     /// new list comes in from where its image was. A short slide, when the space changes from a
     /// dot, a menu or the keyboard, moves `old` by `distance` toward `sign` as it fades out, while
-    /// the new list fades in from the other side.
+    /// the new list fades in from the other side. `previous_top` and `next_top` are where the
+    /// lists beside were last scrolled to, and `top` where the list was scrolled to before the
+    /// space switched, each from its top, so each list shows as it will be.
     enum SidebarUpdate {
         Full { snapshot: SidebarSnapshot },
         Tabs { change: SidebarTabsChange },
-        SlideBegin { previous: Option<SidebarSnapshot>, next: Option<SidebarSnapshot>, width: f64 },
+        SlideBegin {
+            previous: Option<SidebarSnapshot>,
+            next: Option<SidebarSnapshot>,
+            width: f64,
+            previous_top: f64,
+            next_top: f64,
+        },
         SlideMove { offset: f64 },
-        SlideSettle { from: f64, to: f64, old: Option<SidebarSnapshot>, duration: f64 },
-        SlideShort { old: SidebarSnapshot, sign: f64, distance: f64, duration: f64 },
+        SlideSettle { from: f64, to: f64, old: Option<SidebarSnapshot>, top: f64, duration: f64 },
+        SlideShort { old: SidebarSnapshot, top: f64, sign: f64, distance: f64, duration: f64 },
         SlideEnd,
         /// Scrolls `space`'s header into view.
         RevealSpace { space: String },

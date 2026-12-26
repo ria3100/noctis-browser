@@ -122,6 +122,22 @@ impl WindowController {
         )
     }
 
+    /// Where `space`'s list was last scrolled to, from its top; 0 for one not shown yet.
+    pub(crate) fn list_position_of(&self, space: &SpaceId) -> f64 {
+        let key = self.with_listed_space(space, || self.list_key());
+        key.and_then(|key| self.ivars().list_positions.borrow().get(&key).copied())
+            .unwrap_or(0.0)
+    }
+
+    /// Where the list is scrolled to now, from its top.
+    pub(crate) fn list_top(&self) -> f64 {
+        self.ivars()
+            .tab_list_document
+            .get()
+            .and_then(|document| document.enclosingScrollView())
+            .map_or(0.0, |scroll| scroll.contentView().bounds().origin.y)
+    }
+
     /// Scrolls the laid-out list to `y` from its top, as far as it goes.
     pub(crate) fn scroll_list_to(&self, y: f64) {
         let Some(document) = self.ivars().tab_list_document.get() else {
