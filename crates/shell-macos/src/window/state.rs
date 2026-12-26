@@ -28,6 +28,14 @@ impl WindowState {
 impl super::WindowController {
     pub(super) fn set_find_bar_open(&self, open: bool) {
         self.ivars().state.find_bar_open.set(open);
+        if !open {
+            // Searches still on their way are dropped, so they can't mark again.
+            self.ivars()
+                .find_generation
+                .set(self.ivars().find_generation.get() + 1);
+            self.ivars().find_avoids.set(None);
+            self.remove_find_marks();
+        }
         self.draw_find_bar();
     }
 
