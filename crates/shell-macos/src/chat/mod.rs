@@ -428,10 +428,11 @@ impl ChatPanel {
         input.setAccessibilityLabel(Some(&NSString::from_str(&tr!("agent-chat-message"))));
         // The delegate is weak; WindowController keeps the ChatPanel alive until the window closes.
         input.setDelegate(Some(ProtocolObject::from_ref(self)));
-        let placeholder = NSTextField::labelWithString(
+        let placeholder = NSTextField::wrappingLabelWithString(
             &NSString::from_str(&tr!("agent-chat-message-placeholder")),
             mtm,
         );
+        placeholder.setSelectable(false);
         placeholder.setTextColor(Some(&NSColor::placeholderTextColor()));
         placeholder.setTranslatesAutoresizingMaskIntoConstraints(false);
         (scroll, input, placeholder)
@@ -1154,6 +1155,12 @@ fn place_input(input_box: &NSView, scroll: &NSScrollView, placeholder: &NSTextFi
         placeholder
             .leadingAnchor()
             .constraintEqualToAnchor_constant(&input_box.leadingAnchor(), INPUT_TEXT_INSET - 2.0),
+        placeholder
+            .trailingAnchor()
+            .constraintLessThanOrEqualToAnchor_constant(
+                &input_box.trailingAnchor(),
+                -(INPUT_TEXT_INSET - 2.0),
+            ),
         placeholder
             .topAnchor()
             .constraintEqualToAnchor_constant(&input_box.topAnchor(), INPUT_TEXT_INSET),
