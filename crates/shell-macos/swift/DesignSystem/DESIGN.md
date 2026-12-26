@@ -184,7 +184,7 @@ The lowest WCAG ratios over white, black, gray and four saturated colors behind 
 | Dark | active | 6.1 | 4.7 | 3.0 | 4.2 | 4.0 |
 | Dark | inactive | 6.0 | 4.4 | 3.1 | 4.0 | 3.8 |
 
-In dark, what falls under 4.5:1 does so only over white or yellow: the address is already white, and secondary text and placeholders stay weaker than the text beside them.
+In dark, what falls under 4.5:1 does so only over white, yellow or green: the address is already white, and secondary text and placeholders stay weaker than the text beside them.
 
 Secondary text there is `secondaryTextOnGlass` with `.windowGlassInk()`, which blends it with the glass in light only: in dark, blending makes it as white as other text over a light background. A field on it gets `.onWindowGlass()`, which makes its placeholder stronger.
 
