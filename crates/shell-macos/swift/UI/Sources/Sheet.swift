@@ -474,7 +474,7 @@ struct SheetScreen: View {
         case let .choice(label, options, _, titled, _, _):
             let picker = Picker(label, selection: Binding { Int(value.wrappedValue) ?? 0 } set: { value.wrappedValue = String($0) }) {
                 ForEach(Array(options.enumerated()), id: \.offset) { index, option in
-                    Text(option).tag(index)
+                    Text(menuTitle(option)).tag(index)
                 }
             }
             .pickerStyle(.menu)
