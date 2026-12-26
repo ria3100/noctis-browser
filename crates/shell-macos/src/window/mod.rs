@@ -446,8 +446,8 @@ pub(crate) struct Ivars {
     terminal_visible: Cell<bool>,
     terminal_height: Cell<f64>,
     /// Strip switching between the current space's terminals.
-    terminal_strip: OnceCell<Retained<objc2_app_kit::NSStackView>>,
-    /// Fills the strip instead of its AppKit items when it is drawn in Swift.
+    terminal_strip: OnceCell<Retained<NSView>>,
+    /// The strip's items.
     terminal_strip_swift: OnceCell<crate::swift_ui::SwiftView>,
     terminals: RefCell<std::collections::HashMap<SpaceId, terminals::Terminals>>,
     find_bar: OnceCell<find_bar::FindBar>,

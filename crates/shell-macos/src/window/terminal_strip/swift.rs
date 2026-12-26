@@ -2,12 +2,12 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-//! The terminal strip's items drawn in Swift (`NOCTIS_SWIFT_UI=1`). The terminals and what a
-//! press does stay in Rust, which looks the terminal up by ID when the press arrives.
+//! The terminal strip's items drawn in Swift. The terminals and what a press does stay in Rust,
+//! which looks the terminal up by ID when the press arrives.
 
 use objc2::rc::Weak;
 use objc2::runtime::AnyObject;
-use objc2::{DefinedClass, Message, msg_send};
+use objc2::{DefinedClass, MainThreadOnly, Message, msg_send};
 use objc2_app_kit::{NSLayoutConstraint, NSView};
 use objc2_foundation::NSArray;
 
@@ -18,11 +18,8 @@ use crate::window::WindowController;
 use crate::window::command::Command;
 
 impl WindowController {
-    /// Fills `strip` with the Swift items, if Swift screens are on.
-    pub(super) fn add_swift_terminal_strip(&self, strip: &NSView) {
-        if !crate::swift_ui::enabled() {
-            return;
-        }
+    /// Adds the strip to `panel`.
+    pub(super) fn add_swift_terminal_strip(&self, panel: &NSView) {
         let controller = Weak::from_retained(&self.retain());
         let Some(swift) = crate::swift_ui::make_terminal_strip_view(
             &self.terminal_strip_snapshot(),
@@ -36,6 +33,8 @@ impl WindowController {
         ) else {
             return;
         };
+        let strip = NSView::new(self.mtm());
+        panel.addSubview(&strip);
         strip.addSubview(&swift.view);
         let constraints = [
             swift
@@ -57,15 +56,14 @@ impl WindowController {
         ];
         NSLayoutConstraint::activateConstraints(&NSArray::from_retained_slice(&constraints));
         let _ = self.ivars().terminal_strip_swift.set(swift);
+        let _ = self.ivars().terminal_strip.set(strip);
     }
 
-    /// Redraws the Swift items; `false` if the strip is the AppKit one.
-    pub(super) fn update_swift_terminal_strip(&self) -> bool {
-        let Some(swift) = self.ivars().terminal_strip_swift.get() else {
-            return false;
-        };
-        swift.update(&self.terminal_strip_snapshot());
-        true
+    /// Redraws the items with the terminals, the shown one and their activity.
+    pub(crate) fn refresh_terminal_strip(&self) {
+        if let Some(swift) = self.ivars().terminal_strip_swift.get() {
+            swift.update(&self.terminal_strip_snapshot());
+        }
     }
 
     fn terminal_strip_snapshot(&self) -> TerminalStripSnapshot {
@@ -90,8 +88,10 @@ impl WindowController {
         match *action {
             TerminalStripAction::Select { id } => {
                 // The terminal may have closed, or the space changed, since it was drawn.
-                if let Some(item) = self.strip_items().iter().find(|item| item.terminal == id)
-                    && let Ok(index) = usize::try_from(item.tag)
+                if let Some(index) = self
+                    .strip_items()
+                    .iter()
+                    .position(|item| item.terminal == id)
                 {
                     self.select_terminal(index);
                 }
