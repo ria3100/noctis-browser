@@ -9,6 +9,8 @@ import SwiftUI
 
 /// The sizes of the AppKit suggestion rows.
 private enum SuggestionLayout {
+    /// A detail with less room than this is left out.
+    static let detailMinimum: CGFloat = 40
     static let row: CGFloat = 30
     static let padding: CGFloat = Spacing.small
     static let iconLeading: CGFloat = 10
@@ -68,9 +70,12 @@ private struct SuggestionRowView: View {
                     .foregroundStyle(ColorRole.text)
                     .layoutPriority(1)
                 if !row.detail.isEmpty {
-                    Text(row.detail)
-                        .foregroundStyle(ColorRole.secondaryText)
-                        .materialInk()
+                    UnlessCramped(minimum: SuggestionLayout.detailMinimum) {
+                        Text(row.detail)
+                            .foregroundStyle(ColorRole.secondaryText)
+                            .materialInk()
+                    }
+                    .clipped()
                 }
             }
             .font(.system(size: SuggestionLayout.textSize))
@@ -86,6 +91,23 @@ private struct SuggestionRowView: View {
         }
         .accessibilityElement(children: .combine)
         .accessibilityAddTraits(selected ? .isSelected : [])
+    }
+}
+
+/// Gives its child no width rather than less than `minimum`, where only a stray mark would show.
+private struct UnlessCramped: Layout {
+    let minimum: CGFloat
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        let ideal = subviews[0].sizeThatFits(.unspecified)
+        guard let width = proposal.width, width < min(ideal.width, minimum) else {
+            return subviews[0].sizeThatFits(proposal)
+        }
+        return CGSize(width: 0, height: ideal.height)
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        subviews[0].place(at: bounds.origin, proposal: ProposedViewSize(bounds.size))
     }
 }
 
