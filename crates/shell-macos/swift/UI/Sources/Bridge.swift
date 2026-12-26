@@ -68,3 +68,11 @@ nonisolated public func noctisUIPing(_ view: UInt64, _ json: UnsafePointer<UInt8
 nonisolated public func noctisUIPingRaw(_ sequence: UInt64) -> UInt64 {
     noctis_ui_pong_raw(sequence + 1)
 }
+
+/// The space dots' layout rule for the tests: the width of each dot, negative when only the current
+/// one has its full size.
+@_cdecl("noctis_ui_strip_cell")
+nonisolated public func noctisUIStripCell(_ width: Double, _ dots: Int64, _ gaps: Int64, _ gap: Double) -> Double {
+    let layout = StripDotLayout(width: width, dots: Int(dots), gaps: Int(gaps), gap: gap)
+    return layout.large ? layout.cell : -layout.cell
+}

@@ -20,11 +20,10 @@ use objc2_app_kit::{
     NSAccessibilityTabButtonSubrole, NSCursor,
 };
 use objc2_app_kit::{
-    NSAutoresizingMaskOptions, NSBox, NSBoxType, NSButton, NSColor, NSEvent, NSImage,
-    NSImageScaling, NSImageSymbolConfiguration, NSImageView, NSLayoutAttribute,
-    NSLayoutConstraintOrientation, NSMenu, NSResponder, NSScrollView, NSStackView, NSTitlePosition,
-    NSTrackingArea, NSTrackingAreaOptions, NSUserInterfaceLayoutOrientation, NSView,
-    NSVisualEffectView,
+    NSAutoresizingMaskOptions, NSBox, NSBoxType, NSButton, NSEvent, NSImage, NSImageScaling,
+    NSImageSymbolConfiguration, NSImageView, NSLayoutAttribute, NSLayoutConstraintOrientation,
+    NSMenu, NSResponder, NSScrollView, NSStackView, NSTitlePosition, NSTrackingArea,
+    NSTrackingAreaOptions, NSUserInterfaceLayoutOrientation, NSView, NSVisualEffectView,
 };
 use objc2_foundation::NSNumber;
 use objc2_foundation::{NSObject, NSObjectProtocol, NSPoint, NSRect, NSSize, NSString};
@@ -267,17 +266,10 @@ fn row_symbol(name: &'static str, label: &str) -> Option<Retained<NSImage>> {
     })
 }
 
-/// The fill of the shown tab's row.
-pub(crate) fn active_row_fill() -> Retained<NSColor> {
-    crate::ui::row::selected_fill(false)
-}
-
 struct TabListViews {
     scroll: Retained<NSScrollView>,
     document: Retained<FlippedView>,
     tab_list: Retained<NSStackView>,
-    /// Leading and trailing, active.
-    edges: [Retained<objc2_app_kit::NSLayoutConstraint>; 2],
 }
 
 fn make_tab_list(mtm: MainThreadMarker) -> TabListViews {
@@ -297,22 +289,20 @@ fn make_tab_list(mtm: MainThreadMarker) -> TabListViews {
     scroll.setAutohidesScrollers(true);
     scroll.setDocumentView(Some(&document));
     scroll.setTranslatesAutoresizingMaskIntoConstraints(false);
-    let edges = [
+    for edge in [
         tab_list
             .leadingAnchor()
             .constraintEqualToAnchor_constant(&document.leadingAnchor(), SIDEBAR_PADDING),
         tab_list
             .trailingAnchor()
             .constraintEqualToAnchor_constant(&document.trailingAnchor(), -SIDEBAR_PADDING),
-    ];
-    for edge in &edges {
+    ] {
         edge.setActive(true);
     }
     TabListViews {
         scroll,
         document,
         tab_list,
-        edges,
     }
 }
 
@@ -329,25 +319,21 @@ impl WindowController {
             scroll,
             document,
             tab_list,
-            edges,
         } = make_tab_list(mtm);
         // The Swift list takes the stack's place, between the same edges.
         let content: Retained<NSView> = if let Some(view) = self.make_swift_sidebar() {
             tab_list.removeFromSuperview();
             document.addSubview(&view);
-            let edges = [
+            for edge in [
                 view.leadingAnchor()
                     .constraintEqualToAnchor_constant(&document.leadingAnchor(), SIDEBAR_PADDING),
                 view.trailingAnchor()
                     .constraintEqualToAnchor_constant(&document.trailingAnchor(), -SIDEBAR_PADDING),
-            ];
-            for edge in &edges {
+            ] {
                 edge.setActive(true);
             }
-            let _ = self.ivars().tab_list_edges.set(edges);
             view
         } else {
-            let _ = self.ivars().tab_list_edges.set(edges);
             Retained::into_super(tab_list.clone())
         };
         // The document may end above the bottom of the list; the scroll view covers the rest.
@@ -364,9 +350,12 @@ impl WindowController {
             .set(self.observe_tab_list_scroll(&scroll.contentView()));
         sidebar.addSubview(&scroll);
 
-        let strip = self
+        let list_bottom = self
             .add_swift_space_strip(&sidebar, SPACE_STRIP_BOTTOM)
-            .unwrap_or_else(|| self.add_space_strip(&sidebar, SPACE_STRIP_BOTTOM));
+            .map_or_else(
+                || (sidebar.bottomAnchor(), SPACE_STRIP_BOTTOM),
+                |strip| (strip.topAnchor(), SPACE_STRIP_GAP),
+            );
         // Private windows have no space headers to add tabs from, so they keep a New Tab row.
         let list_top = if self.is_private() {
             let new_tab = self.add_new_tab_row(&sidebar);
@@ -387,7 +376,7 @@ impl WindowController {
                 .constraintEqualToAnchor(&sidebar.trailingAnchor()),
             scroll
                 .bottomAnchor()
-                .constraintEqualToAnchor_constant(&strip.topAnchor(), -SPACE_STRIP_GAP),
+                .constraintEqualToAnchor_constant(&list_bottom.0, -list_bottom.1),
             document
                 .topAnchor()
                 .constraintEqualToAnchor(&clip.topAnchor()),
@@ -765,7 +754,6 @@ impl WindowController {
         }
         drop(rows);
         self.arrange_tab_list(tab_list);
-        self.set_space_header_text_alpha(text_alpha);
         let snapshot = self.sidebar_snapshot();
         let rows: Vec<TabRow> = self.ivars().tab_rows.borrow().clone();
         for ((_, content), row) in snapshot.rows.iter().zip(rows.iter()) {

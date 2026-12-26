@@ -52,9 +52,6 @@ impl WindowController {
     pub(crate) fn refresh_sidebar_hover(&self) {
         let ivars = self.ivars();
         self.hover_tab_row_under_pointer();
-        for header in ivars.space_headers.borrow().iter() {
-            header.refresh_hover();
-        }
         for header in ivars.folder_headers.borrow().iter() {
             header
                 .view
@@ -74,6 +71,5 @@ impl WindowController {
             row.audio.sync_hover();
             row.compact_close_button.sync_hover();
         }
-        self.sync_space_strip_hover();
     }
 }

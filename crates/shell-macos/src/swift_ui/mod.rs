@@ -401,6 +401,8 @@ mod ffi {
         pub(super) fn noctis_ui_ping(view: u64, json: *const u8, len: usize);
         #[cfg(test)]
         pub(super) fn noctis_ui_ping_raw(sequence: u64) -> u64;
+        #[cfg(test)]
+        pub(super) fn noctis_ui_strip_cell(width: f64, dots: i64, gaps: i64, gap: f64) -> f64;
     }
 }
 
@@ -835,6 +837,26 @@ mod tests {
         assert_eq!(super::base64(b"foo"), "Zm9v");
         assert_eq!(super::base64(b"foobar"), "Zm9vYmFy");
         assert_eq!(super::base64(&[0xff, 0xfe]), "//4=");
+    }
+
+    /// The width of each dot in the row of space dots; negative when only the current one has its
+    /// full size.
+    fn strip_cell(width: f64, dots: i64, gaps: i64) -> f64 {
+        // SAFETY: A plain C call without state.
+        unsafe { ffi::noctis_ui_strip_cell(width, dots, gaps, 8.0) }
+    }
+
+    #[test]
+    fn space_dots_keep_their_size_while_they_fit_then_shrink_then_scroll() {
+        let same = |a: f64, b: f64| (a - b).abs() < f64::EPSILON;
+        assert!(same(strip_cell(190.0, 4, 0), 47.0));
+        assert!(same(strip_cell(190.0, 7, 0), -27.0));
+        assert!(
+            same(strip_cell(190.0, 5, 1), 36.0),
+            "profile gaps take room first"
+        );
+        assert!(same(strip_cell(190.0, 15, 0), -17.0), "the row scrolls");
+        assert!(strip_cell(0.0, 3, 0) < 0.0);
     }
 
     use super::*;

@@ -24,9 +24,6 @@ use crate::cocoa::TargetAction;
 /// Side of the background of small buttons, such as those in rows.
 pub(crate) const SIZE: f64 = 22.0;
 
-/// Handles a press before the button does; returns whether it did.
-pub(crate) type PressHandler = fn(&IconButton, &NSEvent) -> bool;
-
 pub(crate) struct State {
     hovered: Cell<bool>,
     on: Cell<bool>,
@@ -38,7 +35,6 @@ pub(crate) struct State {
     /// Centers the background on the icon rather than the bounds (AppKit draws some icons
     /// slightly off center).
     centers_on_image: Cell<bool>,
-    press: Cell<Option<PressHandler>>,
 }
 
 define_class!(
@@ -96,19 +92,6 @@ define_class!(
         #[unsafe(method(mouseExited:))]
         fn mouse_exited(&self, _event: &NSEvent) {
             self.set_hovered(false);
-        }
-
-        #[unsafe(method(mouseDown:))]
-        fn mouse_down(&self, event: &NSEvent) {
-            let handled = self
-                .ivars()
-                .press
-                .get()
-                .is_some_and(|press| press(self, event));
-            if !handled {
-                // SAFETY: Calls NSButton's implementation with the received event unchanged.
-                let () = unsafe { msg_send![super(self), mouseDown: event] };
-            }
         }
 
         #[unsafe(method(willOpenMenu:withEvent:))]
@@ -195,7 +178,6 @@ impl IconButton {
             tints: Cell::new(false),
             side: Cell::new(SIZE),
             centers_on_image: Cell::new(false),
-            press: Cell::new(None),
         });
         // SAFETY: Calls NSButton's designated initializer inherited from NSView.
         let this: Retained<Self> = unsafe { msg_send![super(this), initWithFrame: NSRect::ZERO] };
@@ -251,10 +233,6 @@ impl IconButton {
     /// Shows the button as if the pointer were over it, for the design gallery.
     pub(crate) fn show_hover(&self) {
         self.set_hovered(true);
-    }
-
-    pub(crate) fn set_press_handler(&self, press: Option<PressHandler>) {
-        self.ivars().press.set(press);
     }
 
     /// Matches the hover state to the pointer. Buttons that move under the pointer or are hidden

@@ -43,24 +43,6 @@ pub(super) fn make_busy_dot(content: &NSView, close: &NSView) -> Retained<NSBox>
     dot
 }
 
-/// Created hidden; the header places it.
-pub(super) fn make_header_busy_dot(content: &NSView) -> Retained<NSBox> {
-    new_busy_dot(content)
-}
-
-/// Created hidden, at the top trailing corner of `view`.
-pub(super) fn make_corner_dot(content: &NSView, view: &NSView) -> Retained<NSBox> {
-    let dot = new_busy_dot(content);
-    for constraint in [
-        dot.trailingAnchor()
-            .constraintEqualToAnchor(&view.trailingAnchor()),
-        dot.topAnchor().constraintEqualToAnchor(&view.topAnchor()),
-    ] {
-        constraint.setActive(true);
-    }
-    dot
-}
-
 /// Sets only the size; callers position it.
 fn new_busy_dot(content: &NSView) -> Retained<NSBox> {
     let dot = NSBox::new(content.mtm());
@@ -164,7 +146,6 @@ impl WindowController {
         for (tab, row) in self.row_closes() {
             self.refresh_row_close(tab, &row);
         }
-        self.refresh_space_busy_dots();
         self.refresh_space_strip_marks();
         self.refresh_strip_busy();
         crate::sleep_guard::refresh();

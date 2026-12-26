@@ -43,7 +43,6 @@ pub(crate) mod passwords;
 mod peek;
 pub(crate) mod picture_in_picture;
 mod popups;
-mod press_drag;
 mod reader;
 pub(crate) mod recently_closed;
 mod recipe_settings;
@@ -64,7 +63,6 @@ pub(crate) mod site_permissions_settings;
 pub(crate) mod site_stacks;
 pub(crate) mod site_zoom;
 mod snapshot;
-mod space_dot;
 mod space_order;
 mod space_strip;
 mod space_strip_swift;
@@ -396,8 +394,6 @@ pub(crate) struct Ivars {
     tab_list: OnceCell<Retained<NSStackView>>,
     /// Document view of the tab list; also hosts the drag image of a dragged row.
     tab_list_document: OnceCell<Retained<FlippedView>>,
-    /// The tab list's leading and trailing constraints, shifted to move it sideways.
-    tab_list_edges: OnceCell<[Retained<NSLayoutConstraint>; 2]>,
     /// The New Tab row at the top of a private window's sidebar.
     private_new_tab_row: OnceCell<new_tab_row::NewTabRow>,
     /// Keeps row backgrounds under the pointer right while the tab list scrolls.
@@ -496,12 +492,10 @@ pub(crate) struct Ivars {
     /// Incremented per notice so an earlier timer does not hide a later one.
     copy_notice_generation: Cell<u64>,
     link_status: OnceCell<link_status::LinkStatus>,
-    space_headers: RefCell<Vec<spaces::SpaceHeader>>,
     /// The value shown under the space for external agents in Settings, and the line for each choice.
     connect_lines: RefCell<Option<(Retained<NSTextField>, Vec<String>)>>,
     /// The new tab page opened for an empty space, closed if the space is left unused.
     auto_tab: Cell<Option<TabId>>,
-    space_strip: OnceCell<space_strip::SpaceStrip>,
     space_strip_swift: OnceCell<space_strip_swift::SpaceStripSwift>,
     toolbar_swift: toolbar_swift::ToolbarSwift,
     space_swipe: space_swipe::SpaceSwipe,
@@ -2099,14 +2093,6 @@ define_class!(
                 } else {
                     web_view.reload_page();
                 }
-            }
-        }
-
-        /// An icon in the sidebar's row of spaces; the tag is the space index.
-        #[unsafe(method(spaceStripPressed:))]
-        fn space_strip_pressed_action(&self, sender: &NSButton) {
-            if let Ok(index) = usize::try_from(sender.tag()) {
-                self.space_strip_pressed(index);
             }
         }
 

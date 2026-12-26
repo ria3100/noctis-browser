@@ -5,14 +5,12 @@
 //! Switching spaces with a two-finger horizontal swipe over the sidebar's tab list, and the short
 //! slide when the space changes from a dot or the keyboard.
 //!
-//! `noctis_core::space_swipe` decides what a gesture does. While it moves, images of the list and
-//! of the neighboring spaces' lists slide in a view above the (transparent) list; the window
-//! switches when the fingers lift, then the images settle and go.
+//! `noctis_core::space_swipe` decides what a gesture does. While it moves, Swift slides the
+//! list with copies of the neighboring spaces' lists; the window switches when the fingers lift,
+//! then the lists settle.
 
 use std::cell::{Cell, RefCell};
-use std::ptr::NonNull;
 
-use block2::RcBlock;
 use noctis_core::space_nav::Direction;
 use noctis_core::space_swipe::{Neighbors, Phase, Step, SwipeTracker};
 use objc2::rc::Retained;
@@ -20,14 +18,11 @@ use objc2::{
     AllocAnyThread, DefinedClass, MainThreadMarker, MainThreadOnly, Message, define_class, msg_send,
 };
 use objc2_app_kit::{
-    NSAnimatablePropertyContainer, NSAnimationContext, NSAppearance, NSAppearanceCustomization,
-    NSAppearanceNameAqua, NSAppearanceNameDarkAqua, NSColor, NSEvent, NSEventPhase, NSImage,
-    NSImageScaling, NSImageView, NSLayoutConstraint, NSResponder, NSScrollView, NSView,
-    NSWindowOrderingMode, NSWorkspace,
+    NSAppearance, NSAppearanceCustomization, NSAppearanceNameAqua, NSAppearanceNameDarkAqua,
+    NSEvent, NSEventPhase, NSImage, NSResponder, NSScrollView, NSView, NSWorkspace,
 };
 use objc2_foundation::{NSPoint, NSRect};
 
-use super::sidebar::SIDEBAR_PADDING;
 use super::{WindowController, controller_for_view};
 use crate::space::{self, SpaceId};
 use crate::swift_ui::contract::SidebarUpdate;
@@ -40,17 +35,6 @@ const SETTLE_DURATION: f64 = motion::SHORT;
 const SHORT_SLIDE_DURATION: f64 = motion::SHORT;
 const SHORT_SLIDE_DISTANCE: f64 = 24.0;
 
-/// The list moving with images of the lists beside it, while a swipe or slide runs.
-struct Slide {
-    overlay: Retained<PassThroughView>,
-    /// The list as it was, shown once it is replaced by another space's.
-    current: Retained<NSImageView>,
-    previous: Option<Retained<NSImageView>>,
-    next: Option<Retained<NSImageView>>,
-    width: f64,
-    edges: [Retained<NSLayoutConstraint>; 2],
-}
-
 #[derive(Default)]
 pub(crate) struct SpaceSwipe {
     tracker: RefCell<SwipeTracker>,
@@ -58,12 +42,11 @@ pub(crate) struct SpaceSwipe {
     held: RefCell<Vec<Retained<NSEvent>>>,
     /// The spaces before and after the current one when the gesture began.
     targets: RefCell<(Option<SpaceId>, Option<SpaceId>)>,
-    slide: RefCell<Option<Slide>>,
-    /// The space the sidebar is laid out for while taking a neighbor's image.
+    /// The space the list is read for while making a neighbor's copy.
     preview: RefCell<Option<SpaceId>>,
     /// Bumped when a slide ends, so a finished animation leaves a newer one alone.
     generation: Cell<u64>,
-    /// The Swift list draws the slide that follows the fingers.
+    /// A slide that follows the fingers is shown.
     swift: Cell<bool>,
 }
 
@@ -77,13 +60,8 @@ fn reduce_motion() -> bool {
     NSWorkspace::sharedWorkspace().accessibilityDisplayShouldReduceMotion()
 }
 
-/// `view` as it looks at rest. Drawn into an image, the sidebar's vibrant colors would lose the
-/// blending that brightens them on screen, so the view is drawn in its theme's plain appearance.
-fn snapshot(view: &NSView) -> Option<Retained<NSImage>> {
-    snapshot_rect(view, view.bounds())
-}
-
-/// `rect` of `view` as it looks at rest, drawn as [`snapshot`] draws.
+/// `rect` of `view` as it looks at rest. Drawn into an image, the sidebar's vibrant colors would
+/// lose the blending that brightens them on screen, so it is drawn in its theme's plain appearance.
 pub(super) fn snapshot_rect(view: &NSView, rect: NSRect) -> Option<Retained<NSImage>> {
     // SAFETY: Reads AppKit-defined constants.
     let (aqua, dark) = unsafe { (NSAppearanceNameAqua, NSAppearanceNameDarkAqua) };
@@ -251,79 +229,6 @@ impl WindowController {
         result
     }
 
-    /// The list laid out for `space` (made current), at the position it will be shown at and with
-    /// the tab it will select highlighted, as an image; then laid out as it was.
-    fn preview_image(&self, scroll: &NSScrollView, space: &SpaceId) -> Option<Retained<NSImage>> {
-        let ivars = self.ivars();
-        let tab_list = ivars.tab_list.get()?;
-        let selected = self.space_selection(space);
-        let image = self.with_listed_space(space, || {
-            self.arrange_tab_list(tab_list);
-            scroll.layoutSubtreeIfNeeded();
-            let row = selected.and_then(|id| self.tab_row_background(id));
-            if let Some(row) = &row {
-                row.setFillColor(&super::sidebar::active_row_fill());
-            }
-            let image = snapshot(scroll);
-            if let Some(row) = &row {
-                row.setFillColor(&NSColor::clearColor());
-            }
-            image
-        });
-        self.arrange_tab_list(tab_list);
-        scroll.layoutSubtreeIfNeeded();
-        image
-    }
-
-    /// Puts images of the neighbors beside the list, and a hidden one of the list itself, in an
-    /// overlay above it.
-    fn show_slide(
-        &self,
-        scroll: &NSScrollView,
-        current: &NSImage,
-        previous: Option<&NSImage>,
-        next: Option<&NSImage>,
-    ) {
-        // SAFETY: Reads the superview, retained only to add the overlay next to the list.
-        let Some(parent) = (unsafe { scroll.superview() }) else {
-            return;
-        };
-        let Some(edges) = self.ivars().tab_list_edges.get() else {
-            return;
-        };
-        let mtm = self.mtm();
-        let frame = scroll.frame();
-        // SAFETY: PassThroughView subclasses NSView and is usable after init.
-        let overlay: Retained<PassThroughView> =
-            unsafe { msg_send![PassThroughView::alloc(mtm), init] };
-        overlay.setFrame(frame);
-        overlay.setClipsToBounds(true);
-        let bounds = NSRect::new(NSPoint::new(0.0, 0.0), frame.size);
-        let image_view = |image: &NSImage| {
-            let view = NSImageView::imageViewWithImage(image, mtm);
-            view.setImageScaling(NSImageScaling::ScaleNone);
-            view.setFrame(bounds);
-            overlay.addSubview(&view);
-            view
-        };
-        let current = image_view(current);
-        current.setHidden(true);
-        let slide = Slide {
-            current,
-            previous: previous.map(&image_view),
-            next: next.map(&image_view),
-            width: frame.size.width,
-            edges: edges.clone(),
-            overlay: overlay.clone(),
-        };
-        parent.addSubview_positioned_relativeTo(
-            &overlay,
-            NSWindowOrderingMode::Above,
-            Some(scroll),
-        );
-        self.ivars().space_swipe.slide.replace(Some(slide));
-    }
-
     fn start_space_slide(&self) {
         self.stop_list_motion();
         if reduce_motion() {
@@ -332,49 +237,36 @@ impl WindowController {
         let Some(scroll) = self.tab_list_scroll() else {
             return;
         };
-        if self.sidebar_in_swift() {
-            let (previous, next) = self.ivars().space_swipe.targets.borrow().clone();
-            let preview = |space: &Option<SpaceId>| {
-                space
-                    .as_ref()
-                    .and_then(|space| self.swift_slide_snapshot(Some(space)))
-            };
-            let top = |space: &Option<SpaceId>| {
-                space
-                    .as_ref()
-                    .map_or(0.0, |space| self.list_position_of(space))
-            };
-            self.update_swift_sidebar(&SidebarUpdate::SlideBegin {
-                previous: preview(&previous),
-                next: preview(&next),
-                width: scroll.frame().size.width,
-                previous_top: top(&previous),
-                next_top: top(&next),
-            });
-            self.ivars().space_swipe.swift.set(true);
-            return;
-        }
-        let Some(current) = snapshot(&scroll) else {
-            return;
-        };
         let (previous, next) = self.ivars().space_swipe.targets.borrow().clone();
-        let previous = previous.and_then(|space| self.preview_image(&scroll, &space));
-        let next = next.and_then(|space| self.preview_image(&scroll, &space));
-        self.show_slide(&scroll, &current, previous.as_deref(), next.as_deref());
+        let preview = |space: &Option<SpaceId>| {
+            space
+                .as_ref()
+                .and_then(|space| self.swift_slide_snapshot(Some(space)))
+        };
+        let top = |space: &Option<SpaceId>| {
+            space
+                .as_ref()
+                .map_or(0.0, |space| self.list_position_of(space))
+        };
+        self.update_swift_sidebar(&SidebarUpdate::SlideBegin {
+            previous: preview(&previous),
+            next: preview(&next),
+            width: scroll.frame().size.width,
+            previous_top: top(&previous),
+            next_top: top(&next),
+        });
+        self.ivars().space_swipe.swift.set(true);
     }
 
-    /// Moves the list by `offset`, with its neighbors' images beside it.
+    /// Moves the list by `offset`, with its neighbors' copies beside it.
     fn move_space_slide(&self, offset: f64) {
         if self.ivars().space_swipe.swift.get() {
             self.update_swift_sidebar(&SidebarUpdate::SlideMove { offset });
         }
-        if let Some(slide) = &*self.ivars().space_swipe.slide.borrow() {
-            place(slide, offset, false);
-        }
     }
 
     /// The fingers lifted. Switching to the space in `direction` happens first, so the list that
-    /// slides into place is the space's own; the one leaving is an image.
+    /// slides into place is the space's own; the one leaving is a copy.
     fn settle_space_slide(&self, direction: Option<Direction>) {
         let swipe = &self.ivars().space_swipe;
         let target = {
@@ -393,28 +285,10 @@ impl WindowController {
             self.settle_swift_slide(target.as_ref(), shown, settled);
             return;
         }
-        let Some(target) = target else {
-            self.animate_slide(SETTLE_DURATION, move |slide| place(slide, settled, true));
-            return;
-        };
-        if let Some(slide) = &*swipe.slide.borrow() {
-            slide.current.setFrameOrigin(NSPoint::new(shown, 0.0));
-            slide.current.setHidden(false);
-            for neighbor in [&slide.previous, &slide.next].into_iter().flatten() {
-                neighbor.setHidden(true);
-            }
+        // With Reduce Motion nothing slides; the spaces still switch.
+        if let Some(target) = target {
+            self.switch_space(&target);
         }
-        self.switch_space(&target);
-        if let Some(slide) = &*swipe.slide.borrow() {
-            shift_list(&slide.edges, shown - settled, false);
-        }
-        self.animate_slide(SETTLE_DURATION, move |slide| {
-            slide
-                .current
-                .animator()
-                .setFrameOrigin(NSPoint::new(settled, 0.0));
-            shift_list(&slide.edges, 0.0, true);
-        });
     }
 
     /// Switches to `target` if any, while the Swift list settles from `shown` to `settled`.
@@ -440,32 +314,7 @@ impl WindowController {
         });
     }
 
-    /// Runs `changes` on the slide's views as an animation, then removes the slide.
-    fn animate_slide(&self, duration: f64, changes: impl Fn(&Slide) + 'static) {
-        let swipe = &self.ivars().space_swipe;
-        if swipe.slide.borrow().is_none() {
-            return;
-        }
-        let generation = swipe.generation.get();
-        let this = self.retain();
-        let animate = RcBlock::new(move |context: NonNull<NSAnimationContext>| {
-            // SAFETY: AppKit passes a context valid for the duration of the animation.
-            let context = unsafe { context.as_ref() };
-            context.setDuration(duration);
-            if let Some(slide) = &*this.ivars().space_swipe.slide.borrow() {
-                changes(slide);
-            }
-        });
-        let this = self.retain();
-        let completion = RcBlock::new(move || {
-            if this.ivars().space_swipe.generation.get() == generation {
-                this.end_space_slide();
-            }
-        });
-        NSAnimationContext::runAnimationGroup_completionHandler(&animate, Some(&completion));
-    }
-
-    /// Removes the images and puts the list back in place; a gesture in progress stops switching.
+    /// Ends the slide and puts the list back in place; a gesture in progress stops switching.
     pub(crate) fn end_space_slide(&self) {
         let swipe = &self.ivars().space_swipe;
         swipe.generation.set(swipe.generation.get() + 1);
@@ -473,14 +322,6 @@ impl WindowController {
         swipe.held.borrow_mut().clear();
         if swipe.swift.replace(false) {
             self.update_swift_sidebar(&SidebarUpdate::SlideEnd);
-        }
-        let slide = swipe.slide.borrow_mut().take();
-        if let Some(slide) = slide {
-            slide.overlay.removeFromSuperview();
-            shift_list(&slide.edges, 0.0, false);
-        }
-        if let Some(scroll) = self.tab_list_scroll() {
-            scroll.setAlphaValue(1.0);
         }
     }
 
@@ -497,19 +338,12 @@ impl WindowController {
         self.end_space_slide();
         let before = self.shown_spaces();
         let from = self.current_space();
-        let scroll = self
-            .tab_list_scroll()
-            .filter(|scroll| !reduce_motion() && !scroll.isHiddenOrHasHiddenAncestor());
-        let swift = self.sidebar_in_swift();
-        let swift_old = scroll
-            .as_ref()
-            .filter(|_| swift)
-            .and_then(|_| self.swift_slide_snapshot(None));
+        let slides = !reduce_motion()
+            && self
+                .tab_list_scroll()
+                .is_some_and(|scroll| !scroll.isHiddenOrHasHiddenAncestor());
+        let old = slides.then(|| self.swift_slide_snapshot(None)).flatten();
         let top = self.list_top();
-        let old = scroll
-            .as_ref()
-            .filter(|_| !swift)
-            .and_then(|scroll| snapshot(scroll));
         self.switch_space(target);
         if self.shown_spaces() == before {
             return;
@@ -524,7 +358,7 @@ impl WindowController {
         } else {
             1.0
         };
-        if let Some(old) = swift_old {
+        if let Some(old) = old {
             self.update_swift_sidebar(&SidebarUpdate::SlideShort {
                 old,
                 top,
@@ -532,59 +366,6 @@ impl WindowController {
                 distance: SHORT_SLIDE_DISTANCE,
                 duration: SHORT_SLIDE_DURATION,
             });
-            return;
         }
-        let (Some(scroll), Some(old)) = (scroll, old) else {
-            return;
-        };
-        scroll.layoutSubtreeIfNeeded();
-        self.show_slide(&scroll, &old, None, None);
-        if let Some(slide) = &*self.ivars().space_swipe.slide.borrow() {
-            slide.current.setHidden(false);
-            shift_list(&slide.edges, -sign * SHORT_SLIDE_DISTANCE, false);
-        }
-        scroll.setAlphaValue(0.0);
-        self.animate_slide(SHORT_SLIDE_DURATION, move |slide| {
-            let current = slide.current.animator();
-            current.setFrameOrigin(NSPoint::new(sign * SHORT_SLIDE_DISTANCE, 0.0));
-            current.setAlphaValue(0.0);
-            shift_list(&slide.edges, 0.0, true);
-            scroll.animator().setAlphaValue(1.0);
-        });
-    }
-}
-
-/// Draws the list `offset` points to the right of its place.
-fn shift_list(edges: &[Retained<NSLayoutConstraint>; 2], offset: f64, animated: bool) {
-    let [leading, trailing] = edges;
-    for (edge, constant) in [(leading, SIDEBAR_PADDING), (trailing, -SIDEBAR_PADDING)] {
-        if animated {
-            edge.animator().setConstant(constant + offset);
-        } else {
-            edge.setConstant(constant + offset);
-        }
-    }
-}
-
-/// Moves the list by `offset`, the previous space's image to its left and the next one's to its
-/// right.
-fn place(slide: &Slide, offset: f64, animated: bool) {
-    shift_list(&slide.edges, offset, animated);
-    let set = |view: &NSImageView, x: f64| {
-        let origin = NSPoint::new(x, 0.0);
-        if animated {
-            view.animator().setFrameOrigin(origin);
-        } else {
-            view.setFrameOrigin(origin);
-        }
-    };
-    // The hidden image of the list moves with it, so the settle animation starts where the list
-    // was drawn rather than at the image's last committed position.
-    set(&slide.current, offset);
-    if let Some(previous) = &slide.previous {
-        set(previous, offset - slide.width);
-    }
-    if let Some(next) = &slide.next {
-        set(next, offset + slide.width);
     }
 }
