@@ -3,7 +3,6 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 //! Screens built in SwiftUI (`swift/UI`, module `NoctisUI`), shown inside the windows Rust owns.
-//! They are always used.
 //!
 //! Rules at the boundary (docs/ARCHITECTURE.md):
 //!

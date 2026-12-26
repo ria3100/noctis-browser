@@ -2,8 +2,7 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-//! The settings screen in SwiftUI: the category column and the panes built in Swift. Values are
-//! read and written through the same functions as the AppKit panes, and every open settings screen
+//! The settings screen in SwiftUI: the category column and the panes. Every open settings screen
 //! gets a new snapshot after a change.
 
 use crate::window::site_permissions_settings as permissions;

@@ -189,7 +189,7 @@ extension SettingsPane {
 }
 
 /// Settings over the window: the categories where the sidebar is, the chosen pane where the page
-/// is. Panes not built here yet are drawn by AppKit above the page area, which stays empty.
+/// is.
 struct SettingsScreen: View {
     @Bindable var model: SettingsModel
 

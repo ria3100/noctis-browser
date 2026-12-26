@@ -2,8 +2,8 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-//! The agent settings pane's values for the Swift screen, read from the same places as the
-//! AppKit pane. Wording stays in Swift; only names, paths and IDs are passed.
+//! The agent settings pane's values for the Swift screen. Wording stays in Swift; only names, paths
+//! and IDs are passed.
 
 use noctis_core::agent_space::{AGENTS_SPACE_NAME, ConnectTarget, connect_line, connect_targets};
 

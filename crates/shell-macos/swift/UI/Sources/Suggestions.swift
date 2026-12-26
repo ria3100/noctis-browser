@@ -7,7 +7,7 @@ import DesignSystem
 import NoctisUIBridge
 import SwiftUI
 
-/// The sizes of the AppKit suggestion rows.
+/// The sizes of the suggestion rows.
 private enum SuggestionLayout {
     /// A detail with less room than this is left out.
     static let detailMinimum: CGFloat = 40
@@ -112,7 +112,7 @@ private struct UnlessCramped: Layout {
 }
 
 /// The rows in the suggestions panel. The panel never becomes key, so the first click counts; a
-/// press opens the row under it, as the AppKit rows do.
+/// press opens the row under it.
 final class SuggestionsHostingView: NSHostingView<SuggestionsView>, SnapshotReceiver {
     let viewID: UInt64
     let model: SuggestionsModel

@@ -1269,8 +1269,7 @@ private extension View {
     }
 }
 
-/// A press that acts once when the button goes down, as AppKit rows do; ⌃-click is left for the
-/// menu.
+/// A press that acts once when the button goes down; ⌃-click is left for the menu.
 private struct PressModifier: ViewModifier {
     let action: () -> Void
     @GestureState private var pressed = false
@@ -1540,7 +1539,7 @@ private struct SpaceHeaderRow: View {
     var body: some View {
         let state = copy ? SidebarRowState() : model.state(.space(space))
         let compact = model.compact
-        // The current space's name is drawn plain, as AppKit draws it in the text color.
+        // The current space's name stands out among the names of all spaces.
         let emphasized = collapsible && current
         let color = emphasized ? ColorRole.text : ColorRole.secondaryText
         let help = collapsed ? L10n.spacesExpand(name: name) : L10n.spacesCollapse(name: name)

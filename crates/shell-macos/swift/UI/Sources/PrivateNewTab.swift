@@ -67,8 +67,8 @@ struct PrivateNewTabView: View {
     }
 }
 
-/// Opens a tab when the button goes up over the row, as the AppKit row does, and shows Rust's
-/// menu on a right-click or ⌃-click.
+/// Opens a tab when the button goes up over the row, and shows Rust's menu on a
+/// right-click or ⌃-click.
 final class PrivateNewTabHostingView: NSHostingView<PrivateNewTabView>, SnapshotReceiver {
     let viewID: UInt64
     let model: PrivateNewTabModel
