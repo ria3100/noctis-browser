@@ -437,7 +437,7 @@ pub(crate) struct Ivars {
     /// Private windows: sites the user chose to open over `http` (by `https_only::http_origin`).
     http_allowed: RefCell<Vec<String>>,
     /// Sheets currently shown (e.g. page dialogs), retained until closed.
-    pub(crate) sheets: RefCell<Vec<Retained<NSWindow>>>,
+    pub(crate) sheets: RefCell<Vec<std::rc::Rc<crate::sheet::Shown>>>,
     terminal_panel: OnceCell<Retained<NSView>>,
     /// Terminal currently in the bottom panel.
     terminal_view: RefCell<Option<Retained<terminal::TerminalView>>>,
@@ -2655,6 +2655,7 @@ impl WindowController {
         for tab in &tabs {
             self.release_tab(tab, tabs::Teardown::WindowClosed);
         }
+        self.withdraw_sheets();
         self.hide_suggestions();
         if let Some(window) = self.ivars().window.get() {
             // SAFETY: Removes the observers added in open_window with the same self and keys.

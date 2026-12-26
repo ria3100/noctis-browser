@@ -788,18 +788,25 @@ impl WindowController {
                 this.ivars()
                     .sheets
                     .borrow_mut()
-                    .retain(|s| !std::ptr::eq(&raw const **s, &raw const *sheet));
+                    .retain(|s| !std::ptr::eq(&raw const *s.window, &raw const *sheet));
             }
             on_reply(reply);
         });
         let sheet = sheet?;
-        self.ivars().sheets.borrow_mut().push(sheet.window.clone());
+        self.ivars().sheets.borrow_mut().push(sheet.clone());
         shown.replace(Some(sheet.window.clone()));
         Some(sheet)
     }
 }
 
 impl WindowController {
+    /// Cancels the sheets still waiting for an answer: a closed window never ends them.
+    pub(crate) fn withdraw_sheets(&self) {
+        for sheet in self.ivars().sheets.take() {
+            sheet.withdraw();
+        }
+    }
+
     /// Tells the user something in a sheet with one button.
     pub(crate) fn notify(&self, title: &str, message: &str) {
         let notice =
