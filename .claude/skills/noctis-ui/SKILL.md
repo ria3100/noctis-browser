@@ -55,7 +55,7 @@ Use the existing functions before writing new ones.
 | Text buttons in standard sheets and alerts | `cocoa::button` |
 | SF Symbols images, image-only buttons | `ui::symbol_image`, `ui::symbol_button`, `ui::secondary_symbol_button` |
 | Toolbar icons (13pt) and buttons | `toolbar::toolbar_symbol`, `toolbar_button::toolbar_button` (an `IconButton`; items use `ButtonToolbarItem`) |
-| Glass floating over the page (stays dark over a white page in the dark theme) | `ui::FloatingGlass` (call `refresh_theme` every time it is shown) |
+| Glass floating over the page (stays dark over a white page in the dark theme) | the DesignSystem Glass (`Glass/FloatingGlass.swift`) in a SwiftUI screen |
 | Toolbar / sidebar backdrop (shows the desktop through) | `ui::chrome_backdrop`, `ui::set_chrome_backdrop_active` |
 | Auxiliary windows (history, site permissions) | `ui::make_panel_window` |
 | Top-aligned scroll content | `ui::FlippedView` |

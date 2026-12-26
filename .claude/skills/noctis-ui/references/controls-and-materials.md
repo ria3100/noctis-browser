@@ -75,8 +75,7 @@ for confirming a sheet or panel, use text buttons. Emphasize at most one button 
   (they don't change when the theme switches). Create theme-dependent colors inside `performAsCurrentDrawingAppearance`
   on the view's `effectiveAppearance()`, and recreate them when the theme changes (`ui::set_chrome_backdrop_active`).
 - Glass lightens or darkens to match the brightness of the page behind it. Over a white page it becomes white Glass even in the dark theme.
-  To keep it dark in the dark theme, use `ui::FloatingGlass` (it lays a dark base underneath and overlays 40% black;
-  `tintColor` alone leaves the text inside dark-colored and only produces gray).
+  Glass floating over the page is drawn in SwiftUI with the DesignSystem Glass (`Glass/FloatingGlass.swift`).
 - `NSGlassEffectView` only guarantees that its `contentView` is inside the Glass. The z-order of other views added with `addSubview`
   is not guaranteed. Put all contents in a single view and set it as `contentView`.
 - `NSGlassEffectContainerView`'s `spacing` defaults to 0. Even at 0, rendering is grouped but shapes don't merge.

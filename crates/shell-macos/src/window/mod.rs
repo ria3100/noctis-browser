@@ -2034,16 +2034,6 @@ define_class!(
             self.copy_markdown_link();
         }
 
-        #[unsafe(method(allowAgentApproval:))]
-        fn allow_agent_approval(&self, _sender: Option<&AnyObject>) {
-            self.answer_approval_bar(true);
-        }
-
-        #[unsafe(method(denyAgentApproval:))]
-        fn deny_agent_approval(&self, _sender: Option<&AnyObject>) {
-            self.answer_approval_bar(false);
-        }
-
         #[unsafe(method(closeTabStack:))]
         fn close_tab_stack_action(&self, sender: &NSMenuItem) {
             self.close_tab_stack(sender);
@@ -2462,7 +2452,6 @@ impl WindowController {
             crate::terminal::set_panel_active(panel, active);
         }
         // Changing the theme deactivates the window, so refresh floating Glass backgrounds here too.
-        self.refresh_approval_bar_theme();
     }
 
     pub(crate) fn is_private(&self) -> bool {

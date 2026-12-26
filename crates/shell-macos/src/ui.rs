@@ -29,9 +29,9 @@ use objc2_app_kit::{
     NSAppearanceNameAccessibilityHighContrastDarkAqua, NSAppearanceNameAqua,
     NSAppearanceNameDarkAqua, NSApplication, NSAutoresizingMaskOptions, NSBackingStoreType, NSBox,
     NSBoxType, NSButton, NSColor, NSEvent, NSEventMask, NSEventModifierFlags, NSEventType, NSFont,
-    NSGlassEffectView, NSGlassEffectViewStyle, NSImage, NSResponder, NSTextField, NSTitlePosition,
-    NSView, NSVisualEffectBlendingMode, NSVisualEffectMaterial, NSVisualEffectState,
-    NSVisualEffectView, NSWindow, NSWindowStyleMask, NSWorkspace,
+    NSImage, NSResponder, NSTextField, NSTitlePosition, NSView, NSVisualEffectBlendingMode,
+    NSVisualEffectMaterial, NSVisualEffectState, NSVisualEffectView, NSWindow, NSWindowStyleMask,
+    NSWorkspace,
 };
 use objc2_foundation::{NSArray, NSObject, NSPoint, NSRect, NSSize, NSString};
 use std::cell::Cell;
@@ -281,71 +281,6 @@ pub(crate) fn chrome_backdrop(mtm: MainThreadMarker) -> Retained<NSVisualEffectV
     );
     backdrop.addSubview(&tint);
     backdrop
-}
-
-/// Brightness of the backing under the glass in dark theme, so it looks the same over light pages as over dark ones.
-const DARK_GLASS_BACKING_WHITE: f64 = 0.07;
-
-/// Alpha of the black tint over the glass in dark theme.
-const DARK_GLASS_TINT_ALPHA: f64 = 0.4;
-
-/// Liquid Glass floating over the page that stays dark in dark theme even over light pages.
-///
-/// Glass adapts to the brightness behind it, so dark theme adds a dark backing and a light black tint
-/// (tintColor alone turns gray with dark text over white pages). Set the frame on `view`; put content in
-/// `glass`'s contentView.
-pub(crate) struct FloatingGlass {
-    pub(crate) view: Retained<NSView>,
-    pub(crate) glass: Retained<NSGlassEffectView>,
-    backing: Retained<NSBox>,
-}
-
-impl FloatingGlass {
-    pub(crate) fn new(mtm: MainThreadMarker, frame: NSRect, corner_radius: f64) -> Self {
-        let view = NSView::initWithFrame(NSView::alloc(mtm), frame);
-        let fill = NSAutoresizingMaskOptions::ViewWidthSizable
-            | NSAutoresizingMaskOptions::ViewHeightSizable;
-        let bounds = view.bounds();
-        let backing = NSBox::initWithFrame(NSBox::alloc(mtm), bounds);
-        backing.setBoxType(NSBoxType::Custom);
-        backing.setTitlePosition(NSTitlePosition::NoTitle);
-        backing.setBorderWidth(0.0);
-        backing.setCornerRadius(corner_radius);
-        backing.setFillColor(&NSColor::colorWithWhite_alpha(
-            DARK_GLASS_BACKING_WHITE,
-            1.0,
-        ));
-        backing.setAutoresizingMask(fill);
-        backing.setHidden(true);
-        view.addSubview(&backing);
-        let glass = NSGlassEffectView::initWithFrame(NSGlassEffectView::alloc(mtm), bounds);
-        glass.setStyle(NSGlassEffectViewStyle::Regular);
-        glass.setCornerRadius(corner_radius);
-        glass.setAutoresizingMask(fill);
-        view.addSubview(&glass);
-        Self {
-            view,
-            glass,
-            backing,
-        }
-    }
-
-    /// Shows or hides the backing for the window's theme. Call on every show and when the window becomes key.
-    pub(crate) fn refresh_theme(&self) {
-        // SAFETY: Reads AppKit-defined constants.
-        let (aqua, dark) = unsafe { (NSAppearanceNameAqua, NSAppearanceNameDarkAqua) };
-        let names = NSArray::from_slice(&[aqua, dark]);
-        let is_dark = self
-            .view
-            .effectiveAppearance()
-            .bestMatchFromAppearancesWithNames(&names)
-            .is_some_and(|name| name.isEqualToString(dark));
-        self.backing.setHidden(!is_dark);
-        // The backing alone picks up surrounding light pages and turns gray, so add a little black.
-        let tint =
-            is_dark.then(|| NSColor::blackColor().colorWithAlphaComponent(DARK_GLASS_TINT_ALPHA));
-        self.glass.setTintColor(tint.as_deref());
-    }
 }
 
 pub(crate) fn is_dark(appearance: &NSAppearance) -> bool {
