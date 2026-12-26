@@ -73,8 +73,9 @@ fi
 # The tests write the types the TypeScript check reads, and the scripts' output is embedded by the
 # Rust builds after it, so only what needs neither runs alongside another check.
 run rust-format "${rust_format[@]}" &
+run licenses scripts/licenses.sh --check &
 run js-install js install --frozen-lockfile --prefer-offline &
-finish rust-format js-install
+finish rust-format licenses js-install
 run rust-tests cargo test -q --workspace
 finish rust-tests
 if $fix; then
