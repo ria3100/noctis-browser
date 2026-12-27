@@ -176,7 +176,9 @@ The look is settled: the system's regular glass with no color of its own, so tha
 
 How it is built:
 
-- One piece per window, square, at the very back of a clear window. It reaches a little past the window, so that the light on its edge draws no line around it. Never a second piece for a part of the frame, so that no seam shows and glass never lies on glass.
+- One piece per window, at the very back of a clear window. It reaches well past the window (100), so that neither the light on its edge nor its round corners show.
+- Its corner radius is large (300). Active glass spreads light and dark behind it inward from its nearest edge, about that deep; with small corners the spread changes direction along each corner's bisector, which shows as a diagonal line in the frame.
+- Never a second piece for a part of the frame, so that no seam shows and glass never lies on glass.
 - The app keeps its style and color in one place (in Noctis `tokens::glass` in `src/ui/tokens.rs`). What color there is, with Increase Contrast, is a layer right under the glass.
 - A panel of content on the frame (a conversation, a terminal, a new tab page) is a layer of the window color at 0.87 or more, without a blur of its own.
 - What covers the frame hides what it covers, since it has no background to cover it with.

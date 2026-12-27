@@ -37,9 +37,13 @@ pub(crate) const TERMINAL_PANEL: PanelTint = PanelTint {
     inactive: 0.945,
 };
 
-/// How far the glass reaches past the window, in points, so that the light on its edge is not a
-/// line around the window.
-const GLASS_OVERHANG: f64 = 8.0;
+/// The glass's corner radius, in points. Active glass spreads what is behind it inward from its
+/// nearest edge, about this deep. With smaller corners the spread changes direction at each
+/// corner's bisector, which shows as a diagonal line.
+const GLASS_RADIUS: f64 = 300.0;
+/// How far the glass reaches past the window, in points: enough that its round corners and the
+/// light on its edge stay outside a window with square corners.
+const GLASS_OVERHANG: f64 = 100.0;
 
 define_class!(
     /// Fills the window behind everything else, and leaves clicks to the window's content.
@@ -72,7 +76,7 @@ impl WindowGlass {
             color: color_layer(mtm),
             glass: NSGlassEffectView::new(mtm),
         };
-        parts.glass.setCornerRadius(0.0);
+        parts.glass.setCornerRadius(GLASS_RADIUS);
         parts.glass.setStyle(tokens::glass::STYLE);
         let this = Self::alloc(mtm).set_ivars(parts);
         // SAFETY: Calls NSView's `init`.
