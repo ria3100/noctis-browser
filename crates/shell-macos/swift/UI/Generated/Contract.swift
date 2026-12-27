@@ -6,6 +6,40 @@
 
 import Foundation
 
+nonisolated public struct WindowGlassValues: Codable, Hashable, Sendable {
+    public var light: WindowGlassTheme
+    public var dark: WindowGlassTheme
+
+    public init(light: WindowGlassTheme, dark: WindowGlassTheme) {
+        self.light = light
+        self.dark = dark
+    }
+}
+
+nonisolated public struct WindowGlassTheme: Codable, Hashable, Sendable {
+    public var active: WindowGlassState
+    public var inactive: WindowGlassState
+    public var opaqueWhite: Double
+
+    public init(active: WindowGlassState, inactive: WindowGlassState, opaqueWhite: Double) {
+        self.active = active
+        self.inactive = inactive
+        self.opaqueWhite = opaqueWhite
+    }
+}
+
+nonisolated public struct WindowGlassState: Codable, Hashable, Sendable {
+    public var layer: Double
+    public var increasedContrastLayer: Double
+    public var panel: Double
+
+    public init(layer: Double, increasedContrastLayer: Double, panel: Double) {
+        self.layer = layer
+        self.increasedContrastLayer = increasedContrastLayer
+        self.panel = panel
+    }
+}
+
 nonisolated public struct LanguageChoice: Codable, Hashable, Sendable {
     public var code: String
     public var name: String

@@ -298,7 +298,7 @@ mod ffi {
             json: *const u8,
             len: usize,
         ) -> *mut c_void;
-        pub(super) fn noctis_ui_show_gallery();
+        pub(super) fn noctis_ui_show_gallery(json: *const u8, len: usize);
         pub(super) fn noctis_ui_tour_view(view: u64, json: *const u8, len: usize) -> *mut c_void;
         pub(super) fn noctis_ui_library_view(view: u64, json: *const u8, len: usize)
         -> *mut c_void;
@@ -403,10 +403,14 @@ mod ffi {
 
 /// Opens the design system's gallery when `NOCTIS_DEBUG_DESIGN` is set (for development).
 pub(crate) fn show_debug_gallery() {
-    if std::env::var_os("NOCTIS_DEBUG_DESIGN").is_some() {
-        // SAFETY: Takes nothing and is called on the main thread, where the queue runs.
-        defer_to_swift(|| unsafe { ffi::noctis_ui_show_gallery() });
+    if std::env::var_os("NOCTIS_DEBUG_DESIGN").is_none() {
+        return;
     }
+    let Ok(json) = serde_json::to_vec(&crate::ui::tokens::glass::values()) else {
+        return;
+    };
+    // SAFETY: `json` outlives the call, which is made on the main thread, where the queue runs.
+    defer_to_swift(move || unsafe { ffi::noctis_ui_show_gallery(json.as_ptr(), json.len()) });
 }
 
 /// Sends `snapshot` to the Swift screen whose host view is `host`.

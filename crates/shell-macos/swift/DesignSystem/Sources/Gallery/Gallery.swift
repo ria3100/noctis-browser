@@ -10,8 +10,12 @@ public struct DesignGallery: View {
     @State private var page: GalleryPage = .foundations
     @State private var settings = GallerySettings()
     @State private var width = GalleryWindowController.exportWidth
+    let windowGlass: WindowGlassLook
 
-    public init() {}
+    /// - Parameter windowGlass: The values of the app's own windows, which the sample shows.
+    public init(windowGlass: WindowGlassLook) {
+        self.windowGlass = windowGlass
+    }
 
     public var body: some View {
         NavigationSplitView {
@@ -21,7 +25,7 @@ public struct DesignGallery: View {
             .navigationSplitViewColumnWidth(min: 180, ideal: 200)
         } detail: {
             ScrollView {
-                GalleryPageView(page: page, settings: settings.fitted(to: width))
+                GalleryPageView(page: page, settings: settings.fitted(to: width), windowGlass: windowGlass)
             }
             .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
             .defaultScrollAnchor(.topLeading)
@@ -42,7 +46,7 @@ public struct DesignGallery: View {
 public final class GalleryWindowController: NSWindowController {
     public static let exportWidth: CGFloat = 1320
 
-    public init() {
+    public init(windowGlass: WindowGlassLook) {
         let window = NSWindow(
             contentRect: NSRect(x: 0, y: 0, width: 1240, height: 860),
             styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView],
@@ -50,7 +54,7 @@ public final class GalleryWindowController: NSWindowController {
             defer: false
         )
         window.title = "Design Gallery"
-        window.contentViewController = NSHostingController(rootView: DesignGallery())
+        window.contentViewController = NSHostingController(rootView: DesignGallery(windowGlass: windowGlass))
         window.setContentSize(NSSize(width: 1240, height: 860))
         window.isReleasedWhenClosed = false
         super.init(window: window)
@@ -60,7 +64,7 @@ public final class GalleryWindowController: NSWindowController {
 
     /// Captures every page with each set of settings into `directory` as
     /// `<page><settings>.png`, in a separate window kept behind the others.
-    public static func export(to directory: URL, log: @escaping (String) -> Void = { _ in }) async {
+    public static func export(to directory: URL, windowGlass: WindowGlassLook, log: @escaping (String) -> Void = { _ in }) async {
         let variants = [
             GallerySettings(),
             GallerySettings(increaseContrast: true),
@@ -77,7 +81,7 @@ public final class GalleryWindowController: NSWindowController {
         try? FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         for settings in variants {
             for page in GalleryPage.allCases {
-                let host = NSHostingView(rootView: GalleryPageView(page: page, settings: settings)
+                let host = NSHostingView(rootView: GalleryPageView(page: page, settings: settings, windowGlass: windowGlass)
                     .frame(width: exportWidth)
                     .background(ColorRole.window))
                 let height = host.fittingSize.height

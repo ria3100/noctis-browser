@@ -54,6 +54,19 @@ extension EnvironmentValues {
     @Entry var galleryWraps = false
 }
 
+nonisolated extension EnvironmentValues {
+    /// Whether the gallery's window is active, which `gallerySettings` hides from the parts.
+    @Entry var galleryWindowIsActive = false
+}
+
+private struct WindowActivityReader: ViewModifier {
+    @Environment(\.appearsActive) private var active
+
+    func body(content: Content) -> some View {
+        content.environment(\.galleryWindowIsActive, active)
+    }
+}
+
 /// Shows its content in a fixed appearance. The content runs in its own hosting view with that
 /// NSAppearance, so AppKit-based parts (fields) and glass follow it as well as SwiftUI colors.
 struct AppearanceScope<Content: View>: NSViewControllerRepresentable {
@@ -71,6 +84,7 @@ struct AppearanceScope<Content: View>: NSViewControllerRepresentable {
         content
             .gallerySettings(settings)
             .environment(\.colorScheme, dark ? .dark : .light)
+            .modifier(WindowActivityReader())
     }
 
     func makeNSViewController(context: Context) -> NSHostingController<AnyView> {

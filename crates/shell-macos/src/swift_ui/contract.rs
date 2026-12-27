@@ -222,6 +222,29 @@ macro_rules! contract {
 
 contract! {
     structs {
+    /// The values of the window's glass, for the design gallery's sample of it.
+    struct WindowGlassValues {
+        light: WindowGlassTheme,
+        dark: WindowGlassTheme,
+    }
+
+    struct WindowGlassTheme {
+        active: WindowGlassState,
+        inactive: WindowGlassState,
+        /// The frame with Reduce Transparency, as white.
+        opaque_white: f64,
+    }
+
+    /// How much of the window color is where, as alpha.
+    struct WindowGlassState {
+        /// Under the glass.
+        layer: f64,
+        /// Under the glass with Increase Contrast.
+        increased_contrast_layer: f64,
+        /// On the glass, under a panel of content.
+        panel: f64,
+    }
+
     struct LanguageChoice {
         code: String,
         name: String,

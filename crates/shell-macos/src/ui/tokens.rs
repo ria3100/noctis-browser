@@ -82,6 +82,9 @@ pub(crate) mod glass {
     use objc2::rc::Retained;
     use objc2_app_kit::{NSColor, NSGlassEffectViewStyle};
 
+    use crate::swift_ui::contract::{WindowGlassState, WindowGlassTheme, WindowGlassValues};
+    use crate::ui::window_glass::PAGE_PANEL;
+
     pub(crate) const STYLE: NSGlassEffectViewStyle = NSGlassEffectViewStyle::Regular;
 
     /// How much of the window color is under the glass, as (light, dark) alpha: none, so that it
@@ -102,6 +105,27 @@ pub(crate) mod glass {
     pub(crate) fn opaque_color() -> Retained<NSColor> {
         let gray = |white| NSColor::colorWithWhite_alpha(white, 1.0);
         super::super::appearance_color(gray(OPAQUE_WHITE.0), gray(OPAQUE_WHITE.1))
+    }
+
+    /// Every value, for the design gallery.
+    pub(crate) fn values() -> WindowGlassValues {
+        let theme = |pick: fn((f64, f64)) -> f64| WindowGlassTheme {
+            active: WindowGlassState {
+                layer: pick(ACTIVE),
+                increased_contrast_layer: pick(ACTIVE_STRONG),
+                panel: PAGE_PANEL.active,
+            },
+            inactive: WindowGlassState {
+                layer: pick(INACTIVE),
+                increased_contrast_layer: pick(INACTIVE_STRONG),
+                panel: PAGE_PANEL.inactive,
+            },
+            opaque_white: pick(OPAQUE_WHITE),
+        };
+        WindowGlassValues {
+            light: theme(|(light, _)| light),
+            dark: theme(|(_, dark)| dark),
+        }
     }
 
     pub(crate) fn color(active: bool) -> Retained<NSColor> {

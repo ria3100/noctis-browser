@@ -41,6 +41,7 @@ public enum GalleryPage: String, CaseIterable, Identifiable, Sendable {
 struct GalleryPageView: View {
     let page: GalleryPage
     let settings: GallerySettings
+    let windowGlass: WindowGlassLook
 
     var body: some View {
         VStack(alignment: .leading, spacing: Spacing.section) {
@@ -56,7 +57,7 @@ struct GalleryPageView: View {
             case .forms: FormsPage(settings: settings)
             case .rows: RowsPage(settings: settings)
             case .emptyState: EmptyStatePage(settings: settings)
-            case .glass: GlassPage(settings: settings)
+            case .glass: GlassPage(settings: settings, windowGlass: windowGlass)
             }
         }
         .padding(.vertical, Spacing.section)
