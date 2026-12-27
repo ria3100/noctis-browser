@@ -167,9 +167,17 @@ Use the system's glass (`glassEffect`, `GlassEffectContainer`); do not imitate i
 
 ### The window's glass
 
+The look is settled: the system's regular glass with no color of its own, so that the frame stays light and shows what is behind the window. What is hard to read on it is fixed in the text (its color, and how it blends), never by making the frame denser. Not used:
+
+- **A layer of color that dims the frame**: it hides what is behind the window. Only Increase Contrast asks for one.
+- **A blur under the glass**: the glass has its own; a second one turns it into a flat color and is one more layer to draw.
+- **Clear glass**: it hardly blurs, so shapes behind the window compete with the text.
+- **A tint**: the look is monochrome, and the color comes from what is behind the window. The glass's `tintColor` also turns against the theme in an inactive window: lighter in dark, darker in light.
+
+How it is built:
+
 - One piece per window, square, at the very back of a clear window. It reaches a little past the window, so that the light on its edge draws no line around it. Never a second piece for a part of the frame, so that no seam shows and glass never lies on glass.
-- The app keeps its style and color in one place (in Noctis `tokens::glass` in `src/ui/tokens.rs`). The color is a layer right under the glass, not the glass's `tintColor`, which turns against the theme in an inactive window: lighter in dark, darker in light.
-- The layer has no color in either theme, active or not, so the glass shows as much as it can of what is behind the window. Text keeps its contrast by its own color, not by a denser frame.
+- The app keeps its style and color in one place (in Noctis `tokens::glass` in `src/ui/tokens.rs`). What color there is, with Increase Contrast, is a layer right under the glass.
 - A panel of content on the frame (a conversation, a terminal, a new tab page) is a layer of the window color at 0.87 or more, without a blur of its own.
 - What covers the frame hides what it covers, since it has no background to cover it with.
 - **Reduce Transparency**: the glass goes and the frame is an opaque gray (white 0.92 in light, 0.19 in dark), so pages and panels keep their edges. Panels become opaque.
@@ -187,6 +195,8 @@ The lowest WCAG ratios over white, black, gray and four saturated colors behind 
 In dark, what falls under 4.5:1 does so only over white, yellow or green: the address is already white, and secondary text and placeholders stay weaker than the text beside them.
 
 Secondary text there is `secondaryTextOnGlass` with `.windowGlassInk()`, which blends it with the glass in light only: in dark, blending makes it as white as other text over a light background. A field on it gets `.onWindowGlass()`, which makes its placeholder stronger.
+
+To change the glass or the text on it, look at it over a light, a dark and a saturated background, in light and in dark, with the window active and inactive. Each of the four is judged by itself: glass changes with the active state, and one does not follow from another. Then measure the table again.
 
 ### Roles
 

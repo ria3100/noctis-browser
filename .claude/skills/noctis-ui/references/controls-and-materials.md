@@ -31,7 +31,7 @@ bar, the link URL and short notices. The rest of the window uses these, which Ru
 
 | Where | Material |
 |---|---|
-| Behind the whole window: toolbar, sidebar, margins, the settings' categories | `ui::window_glass::WindowGlass`, one `NSGlassEffectView` per window over a layer of color (clear, except with Increase Contrast); style and color are in `ui::tokens::glass` |
+| Behind the whole window: toolbar, sidebar, margins, the settings' categories | `ui::window_glass::WindowGlass`, one `NSGlassEffectView` per window over a layer of color (clear, except with Increase Contrast); style and color are in `ui::tokens::glass`. The look is settled, and the design system's DESIGN.md says what is not used and how to check a change |
 | Agent column, new tab page, terminal, a page that has yet to draw | `ui::window_glass::make_panel`, a dense layer of the window color on the glass (`PAGE_PANEL`, `TERMINAL_PANEL`) |
 | Address bar suggestions | `Menu`, in a child window that never becomes key |
 | Downloads popover, inline explanation | `Popover`, in an `NSPopover` |
