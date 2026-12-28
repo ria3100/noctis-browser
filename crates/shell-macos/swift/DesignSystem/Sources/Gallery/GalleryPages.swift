@@ -92,7 +92,7 @@ private struct FoundationsPage: View {
                     }
                 }
             }
-            GallerySection("Fills", note: "The text color at an alpha; twice as strong with Increase Contrast.") {
+            GallerySection("Fills", note: "The text color at an alpha; stronger with Increase Contrast.") {
                 SampleRow(spacing: Spacing.standard) {
                     ForEach(Fill.allCases, id: \.self) { fill in
                         VStack(spacing: Spacing.small) {
@@ -372,7 +372,7 @@ private struct RowsPage: View {
 
     var body: some View {
         LightAndDark(settings) {
-            GallerySection("List rows", note: "Pressed and selected share the selected fill; a selected row under the pointer adds the hover fill.") {
+            GallerySection("List rows", note: "Pressed and selected share the selected fill; a selected row under the pointer adds the hover fill, except in dark with Increase Contrast, where the selected fill has an edge.") {
                 StateGrid(rows: [
                     ("Row", { AnyView(ListRow("Docs", symbol: "globe", detail: "2m", label: "Docs, 2m") {}.frame(width: 96)) }),
                     ("Selected", { AnyView(ListRow("Docs", symbol: "globe", detail: "2m", label: "Docs, 2m", isSelected: true) {}.frame(width: 96)) }),

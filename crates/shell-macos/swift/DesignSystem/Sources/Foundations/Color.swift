@@ -13,14 +13,11 @@ public enum ColorRole {
     public static let text = Color(nsColor: .labelColor)
     /// Descriptions, details, subdued symbols.
     public static let secondaryText = Color(nsColor: .secondaryLabelColor)
-    /// `secondaryText` on the window's glass (the sidebar), drawn with `.windowGlassInk()`. The
-    /// system color stays under 4.5:1 there: in light even over white, in dark over strong colors.
+    /// `secondaryText` on the window's glass (the sidebar), where the system color is under 4.5:1
+    /// in both themes.
     public static let secondaryTextOnGlass = Color(nsColor: NSColor(name: nil) { appearance in
-        switch appearance.bestMatch(from: [.aqua, .darkAqua, .accessibilityHighContrastAqua, .accessibilityHighContrastDarkAqua]) {
-        case .aqua: .black.withAlphaComponent(0.55)
-        case .darkAqua: .white.withAlphaComponent(0.78)
-        default: .secondaryLabelColor
-        }
+        appearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua
+            ? .white.withAlphaComponent(0.78) : .black.withAlphaComponent(0.65)
     })
     /// Marks that can go unread (a field's clear button). Instructions use `secondaryText`,
     /// placeholders `placeholder(increasedContrast:)`.
@@ -45,12 +42,12 @@ public enum ColorRole {
     /// A field's placeholder: the text color, light enough to tell from typed text yet readable,
     /// since it can say what the field does (which search engine searches). At least 4.5:1 on a
     /// field in both themes; darker with Increase Contrast, whose fields are lighter, and stronger
-    /// on the window's glass, which takes on the color of what is behind the window.
+    /// in dark on the window's glass, which a light background behind the window makes lighter.
     public static func placeholder(increasedContrast: Bool, onWindowGlass: Bool = false) -> NSColor {
         let base = placeholderAlpha(increasedContrast: increasedContrast)
         return NSColor(name: nil) { appearance in
             let dark = appearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua
-            let alpha = onWindowGlass ? max(base, dark ? 0.8 : 0.66) : base
+            let alpha = onWindowGlass && dark ? max(base, 0.8) : base
             var color = NSColor.labelColor
             appearance.performAsCurrentDrawingAppearance {
                 color = NSColor.labelColor.usingColorSpace(.sRGB) ?? .labelColor
@@ -76,14 +73,14 @@ extension View {
     }
 }
 
-/// The fills: the text color at an alpha that depends on the theme, twice as strong with Increase
-/// Contrast. Usable wherever a shape style is, e.g. `.background(Fill.hover, in: shape)`.
+/// The fills: the text color at an alpha that depends on the theme, stronger with Increase Contrast.
+/// Usable wherever a shape style is, e.g. `.background(Fill.hover, in: shape)`.
 public enum Fill: ShapeStyle, CaseIterable, Sendable {
     /// The surface of a card.
     case card
     /// Under the pointer, and the faint fill of fields.
     case hover
-    /// Selected, current or pressed.
+    /// Selected, current or pressed; with `selectedEdge(in:)` around it.
     case selected
     /// Borders and separators.
     case border
@@ -95,6 +92,8 @@ public enum Fill: ShapeStyle, CaseIterable, Sendable {
         if self == .on {
             return increasedContrast ? (dark ? 0.65 : 1) : (dark ? 0.5 : 0.8)
         }
+        // The strongest that keeps secondary text on it at 4.5:1 on the frame of a window.
+        if self == .selected, dark, increasedContrast { return 0.22 }
         let base: Double = switch self {
         case .card: dark ? 0.045 : 0.025
         case .hover: dark ? 0.09 : 0.05

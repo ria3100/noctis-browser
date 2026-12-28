@@ -237,9 +237,9 @@ contract! {
 
     /// How much of the window color is where, as alpha.
     struct WindowGlassState {
-        /// Under the glass.
+        /// On the glass.
         layer: f64,
-        /// Under the glass with Increase Contrast.
+        /// On the glass with Increase Contrast.
         increased_contrast_layer: f64,
         /// On the glass, under a panel of content.
         panel: f64,

@@ -86,7 +86,7 @@ private struct SuggestionRowView: View {
         .frame(height: SuggestionLayout.row)
         .background {
             if selected {
-                RoundedRectangle.rounded(Radius.row).fill(Fill.selected)
+                RoundedRectangle.rounded(Radius.row).fill(Fill.selected).selectedEdge(in: RoundedRectangle.rounded(Radius.row))
             }
         }
         .accessibilityElement(children: .combine)

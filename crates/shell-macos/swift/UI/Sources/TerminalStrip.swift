@@ -104,7 +104,7 @@ private struct TerminalStripItemView: View {
         .frame(height: stripHeight)
         .background {
             if item.selected {
-                RoundedRectangle.rounded(Radius.row).fill(Fill.selected)
+                RoundedRectangle.rounded(Radius.row).fill(Fill.selected).selectedEdge(in: RoundedRectangle.rounded(Radius.row))
             }
         }
         .help(item.tooltip)

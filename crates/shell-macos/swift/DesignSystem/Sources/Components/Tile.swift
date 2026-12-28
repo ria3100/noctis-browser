@@ -73,6 +73,7 @@ private struct TileBody: View {
     @Environment(\.isEnabled) private var enabled
     @Environment(\.isFocused) private var focused
     @Environment(\.forcedInteraction) private var forced
+    @Environment(\.selectedFillHasEdge) private var hasEdge
 
     var body: some View {
         let state = InteractionState(hovered: hovered, pressed: configuration.isPressed, focused: focused, enabled: enabled, forced: forced)
@@ -80,8 +81,8 @@ private struct TileBody: View {
         configuration.label
             .background {
                 ZStack {
-                    if state.pressed { shape.fill(Fill.selected) }
-                    if state.hovered { shape.fill(Fill.hover) }
+                    if state.pressed { shape.fill(Fill.selected).selectedEdge(in: shape) }
+                    if state.hovered, !(state.pressed && hasEdge) { shape.fill(Fill.hover) }
                 }
             }
             .contentShape(shape)

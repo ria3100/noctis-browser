@@ -243,7 +243,6 @@ struct SpaceStripView: View {
                 Text(profile)
                     .textRole(.caption)
                     .foregroundStyle(ColorRole.secondaryTextOnGlass)
-                    .windowGlassInk()
                     .lineLimit(1)
                     .truncationMode(.tail)
                     .padding(.horizontal, StripLayout.leading + SidebarLayout.iconLeading)
@@ -317,7 +316,7 @@ private struct StripDotCell: View {
         StripDotMark(dot: dot, large: layout.large)
             .frame(width: layout.cell, height: StripLayout.rowHeight)
             .background {
-                if pressed { shape.fill(Fill.selected) }
+                if pressed { shape.fill(Fill.selected).selectedEdge(in: shape) }
                 if hovered { shape.fill(Fill.hover) }
             }
             // Like a button: in the key view loop with Full Keyboard Access, Space or Return

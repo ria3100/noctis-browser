@@ -2,7 +2,7 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-//! The one piece of glass under everything in a browser window, and the panels that rest on it.
+//! The one piece of frosted glass under everything in a browser window, and the panels that rest on it.
 //!
 //! The sidebar, the toolbar and the margins draw no background of their own. The panels (the new
 //! tab page, the agent column, the terminal) lay a denser layer of the window color on the glass.
@@ -11,10 +11,10 @@
 use objc2::rc::Retained;
 use objc2::{DefinedClass, MainThreadMarker, MainThreadOnly, define_class, msg_send};
 use objc2_app_kit::{
-    NSAutoresizingMaskOptions, NSBox, NSBoxType, NSColor, NSGlassEffectView, NSResponder,
-    NSTitlePosition, NSView, NSWindow, NSWorkspace,
+    NSAutoresizingMaskOptions, NSBox, NSBoxType, NSColor, NSResponder, NSTitlePosition, NSView,
+    NSVisualEffectBlendingMode, NSVisualEffectState, NSVisualEffectView, NSWindow, NSWorkspace,
 };
-use objc2_foundation::{NSObject, NSPoint, NSRect, NSSize};
+use objc2_foundation::{NSObject, NSPoint};
 
 use super::tokens;
 
@@ -37,14 +37,6 @@ pub(crate) const TERMINAL_PANEL: PanelTint = PanelTint {
     inactive: 0.945,
 };
 
-/// The glass's corner radius, in points. Active glass spreads what is behind it inward from its
-/// nearest edge, about this deep. With smaller corners the spread changes direction at each
-/// corner's bisector, which shows as a diagonal line.
-const GLASS_RADIUS: f64 = 300.0;
-/// How far the glass reaches past the window, in points: enough that its round corners and the
-/// light on its edge stay outside a window with square corners.
-const GLASS_OVERHANG: f64 = 100.0;
-
 define_class!(
     /// Fills the window behind everything else, and leaves clicks to the window's content.
     #[unsafe(super(NSView, NSResponder, NSObject))]
@@ -62,36 +54,30 @@ define_class!(
 );
 
 pub(crate) struct Parts {
-    /// Under the glass, which keeps its strength whether or not the window is active. The glass's
-    /// own `tintColor` turns against the theme in an inactive window.
+    /// Not Liquid Glass, which in an active window spreads the colors around the window far inward:
+    /// those of the menu bar, over the toolbar and the sidebar.
+    glass: Retained<NSVisualEffectView>,
+    /// On the glass, which hides what is under it.
     color: Retained<NSBox>,
-    glass: Retained<NSGlassEffectView>,
 }
 
 impl WindowGlass {
     /// Lays the glass at the back of `window`'s content.
     pub(crate) fn install(window: &NSWindow, mtm: MainThreadMarker) -> Option<Retained<Self>> {
         let root = window.contentView()?;
-        let parts = Parts {
+        let glass = NSVisualEffectView::new(mtm);
+        glass.setMaterial(tokens::glass::MATERIAL);
+        glass.setBlendingMode(NSVisualEffectBlendingMode::BehindWindow);
+        // By itself it turns opaque in an inactive window, in light almost as white as a page.
+        glass.setState(NSVisualEffectState::Active);
+        let this = Self::alloc(mtm).set_ivars(Parts {
+            glass,
             color: color_layer(mtm),
-            glass: NSGlassEffectView::new(mtm),
-        };
-        parts.glass.setCornerRadius(GLASS_RADIUS);
-        parts.glass.setStyle(tokens::glass::STYLE);
-        let this = Self::alloc(mtm).set_ivars(parts);
+        });
         // SAFETY: Calls NSView's `init`.
         let this: Retained<Self> = unsafe { msg_send![super(this), init] };
+        fill(&this, &this.ivars().glass);
         fill(&this, &this.ivars().color);
-        let glass = &this.ivars().glass;
-        fill(&this, glass);
-        let size = this.bounds().size;
-        glass.setFrame(NSRect::new(
-            NSPoint::new(-GLASS_OVERHANG, -GLASS_OVERHANG),
-            NSSize::new(
-                size.width + 2.0 * GLASS_OVERHANG,
-                size.height + 2.0 * GLASS_OVERHANG,
-            ),
-        ));
         fill(&root, &this);
         this.set_active(true);
         // The glass shows what is behind the window only through a clear one.

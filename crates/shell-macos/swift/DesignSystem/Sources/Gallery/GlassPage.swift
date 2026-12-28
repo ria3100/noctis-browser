@@ -13,7 +13,7 @@ struct GlassPage: View {
     var body: some View {
         VStack(alignment: .leading, spacing: Spacing.section) {
             note("Glass is for the window's frame, one piece behind everything in the window, and for parts that float over content. It is never on content and never on other glass.")
-            section("The window's glass", note: "Regular glass without a color of its own; only Increase Contrast puts a layer of the window color under it. The text on it keeps its contrast by its own color. Here the background is inside the gallery's window; behind a real window the system blurs the desktop and other windows, so colors and blur differ a little. The glass follows the gallery's window: click another window to see it inactive, as exported images show it. The gallery's Increase Contrast does not reach the system's own colors, so secondary text in dark looks whiter with it than it does with the system's setting.")
+            section("The window's glass", note: "Frosted glass under a layer of the window color, which is denser in an active window than in an inactive one. Here the background is inside the gallery's window; behind a real window the glass blurs the desktop and other windows. The glass follows the gallery's window: click another window to see it inactive, as exported images show it.")
             samples { WindowGlassSample(look: windowGlass, backdrop: $0) }
             section("Floating glass", note: "Control glass is plain and reacts to the pointer; reading glass carries the window color so its text stays readable.")
             samples { backdrop in

@@ -63,7 +63,7 @@ pub(crate) mod color {
         NSColor::secondaryLabelColor()
     }
 
-    /// The color under the window's glass and of the panels on it.
+    /// The color laid on the window's glass, there and in the panels on it.
     pub(crate) fn window() -> Retained<NSColor> {
         NSColor::windowBackgroundColor()
     }
@@ -80,23 +80,23 @@ pub(crate) mod color {
 /// The glass under everything in a browser window: its look, and its color in one place.
 pub(crate) mod glass {
     use objc2::rc::Retained;
-    use objc2_app_kit::{NSColor, NSGlassEffectViewStyle};
+    use objc2_app_kit::{NSColor, NSVisualEffectMaterial};
 
     use crate::swift_ui::contract::{WindowGlassState, WindowGlassTheme, WindowGlassValues};
     use crate::ui::window_glass::PAGE_PANEL;
 
-    pub(crate) const STYLE: NSGlassEffectViewStyle = NSGlassEffectViewStyle::Regular;
+    pub(crate) const MATERIAL: NSVisualEffectMaterial = NSVisualEffectMaterial::Sidebar;
 
-    /// How much of the window color is under the glass, as (light, dark) alpha: none, so that it
-    /// shows as much as it can of what is behind the window. The text on it keeps its contrast by
-    /// itself (measured; see the design system's DESIGN.md).
-    const ACTIVE: (f64, f64) = (0.0, 0.0);
-    /// The same in an inactive window.
-    const INACTIVE: (f64, f64) = (0.0, 0.0);
+    /// How much of the window color lies on the glass, as (light, dark) alpha. An inactive window
+    /// shows more of what is behind it.
+    const ACTIVE: (f64, f64) = (0.25, 0.5);
+    /// The same in an inactive window. Dark needs some: without it, the text on a selected row
+    /// falls under 4.5:1 over a white background.
+    const INACTIVE: (f64, f64) = (0.0, 0.35);
     /// `ACTIVE` with Increase Contrast.
-    const ACTIVE_STRONG: (f64, f64) = (0.4, 0.6);
+    const ACTIVE_STRONG: (f64, f64) = (0.55, 0.75);
     /// `INACTIVE` with Increase Contrast.
-    const INACTIVE_STRONG: (f64, f64) = (0.55, 0.75);
+    const INACTIVE_STRONG: (f64, f64) = (0.4, 0.6);
 
     /// The frame with Reduce Transparency, as white: apart from the pages and panels on it.
     const OPAQUE_WHITE: (f64, f64) = (0.92, 0.19);

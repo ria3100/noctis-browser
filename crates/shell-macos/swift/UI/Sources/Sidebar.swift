@@ -1339,10 +1339,20 @@ private extension View {
     /// The fill of a row that can be clicked: the hover fill under the pointer, the selected fill
     /// when selected.
     func rowFill(hovered: Bool, selected: Bool = false) -> some View {
-        background {
-            let shape = RoundedRectangle.rounded(Radius.row)
-            if selected { shape.fill(Fill.selected) }
-            if hovered { shape.fill(Fill.hover) }
+        background { RowFill(hovered: hovered, selected: selected) }
+    }
+}
+
+private struct RowFill: View {
+    let hovered: Bool
+    let selected: Bool
+    @Environment(\.selectedFillHasEdge) private var hasEdge
+
+    var body: some View {
+        let shape = RoundedRectangle.rounded(Radius.row)
+        ZStack {
+            if selected { shape.fill(Fill.selected).selectedEdge(in: shape) }
+            if hovered, !(selected && hasEdge) { shape.fill(Fill.hover) }
         }
     }
 }
@@ -1366,11 +1376,6 @@ private struct PressModifier: ViewModifier {
 }
 
 private extension View {
-    @ViewBuilder
-    func windowGlassInk(unless plain: Bool) -> some View {
-        if plain { self } else { windowGlassInk() }
-    }
-
     func onPress(_ action: @escaping () -> Void) -> some View {
         modifier(PressModifier(action: action))
     }
@@ -1490,7 +1495,6 @@ private struct TabFavicon: View {
             } else {
                 Image(systemName: "globe")
                     .foregroundStyle(ColorRole.secondaryTextOnGlass)
-                    .windowGlassInk()
                     .accessibilityLabel(SidebarText.webPage)
             }
         }
@@ -1562,7 +1566,6 @@ private struct StatusDot: View {
             Circle()
                 .strokeBorder(ColorRole.secondaryTextOnGlass, lineWidth: SidebarLayout.unreadRingWidth)
                 .frame(width: SidebarLayout.dotSize, height: SidebarLayout.dotSize)
-                .windowGlassInk()
         case .none: Color.clear.frame(width: SidebarLayout.dotSize, height: SidebarLayout.dotSize)
         }
     }
@@ -1638,7 +1641,6 @@ private struct SpaceHeaderRow: View {
                 Text(initial)
                     .textRole(.body, weight: .semibold)
                     .foregroundStyle(color)
-                    .windowGlassInk(unless: emphasized)
                     .frame(width: Sizing.icon)
                     .overlay(alignment: .topTrailing) {
                         if mark != .none {
@@ -1651,12 +1653,10 @@ private struct SpaceHeaderRow: View {
                     Text(name)
                         .textRole(.body)
                         .foregroundStyle(color)
-                        .windowGlassInk(unless: emphasized)
                         .lineLimit(1)
                         .truncationMode(.tail)
                     if collapsible {
                         Chevron(collapsed: collapsed, size: SidebarLayout.chevronSize, weight: .semibold, color: color)
-                            .windowGlassInk()
                     }
                     Spacer(minLength: Spacing.standard)
                     // Room for the dot is kept when it does not show, so the name never moves.
@@ -1726,7 +1726,6 @@ private struct FolderHeaderRow: View {
     private var icon: some View {
         Image(systemName: "folder")
             .foregroundStyle(ColorRole.secondaryTextOnGlass)
-            .windowGlassInk()
             .frame(width: Sizing.icon)
             .accessibilityLabel(SidebarText.folder)
     }
@@ -1866,7 +1865,6 @@ private struct DropCue: View {
     private func symbol(_ name: String) -> some View {
         Image(systemName: name)
             .foregroundStyle(ColorRole.secondaryTextOnGlass)
-            .windowGlassInk()
             .frame(height: Sizing.icon)
     }
 
@@ -1874,7 +1872,6 @@ private struct DropCue: View {
         Text(label)
             .textRole(.caption)
             .foregroundStyle(ColorRole.secondaryTextOnGlass)
-            .windowGlassInk()
             .lineLimit(1)
             .fixedSize()
     }
@@ -1905,7 +1902,7 @@ private struct GroupHeaderRow: View {
                 if let image = model.icon(icon) {
                     image.resizable().scaledToFit()
                 } else {
-                    Image(systemName: "globe").foregroundStyle(ColorRole.secondaryTextOnGlass).windowGlassInk()
+                    Image(systemName: "globe").foregroundStyle(ColorRole.secondaryTextOnGlass)
                 }
             }
             .frame(width: Sizing.icon, height: Sizing.icon)
@@ -1946,7 +1943,6 @@ private struct HeaderRowLayout<Icon: View, Title: View, Detail: View>: View {
                     title
                         .textRole(.listRow)
                         .foregroundStyle(ColorRole.secondaryTextOnGlass)
-                        .windowGlassInk()
                         .lineLimit(1)
                         .truncationMode(.tail)
                     detail
@@ -1996,7 +1992,6 @@ private struct NewTabRow: View {
                 Spacer(minLength: 0)
             }
             .foregroundStyle(color)
-            .windowGlassInk()
             .padding(.leading, SidebarLayout.iconLeading)
             .padding(.trailing, Spacing.standard)
             .frame(height: SidebarLayout.newTabRowHeight)

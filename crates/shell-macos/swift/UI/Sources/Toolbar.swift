@@ -119,6 +119,7 @@ private struct ToolbarButtonBody: View {
     @State private var hovered = false
     @Environment(\.isEnabled) private var enabled
     @Environment(\.isFocused) private var focused
+    @Environment(\.selectedFillHasEdge) private var hasEdge
 
     var body: some View {
         let shape = RoundedRectangle.rounded(Radius.button)
@@ -129,13 +130,11 @@ private struct ToolbarButtonBody: View {
             .opacity(enabled ? 1 : ToolbarLayout.disabledOpacity)
             .frame(width: ToolbarLayout.button, height: ToolbarLayout.button)
             .background {
-                if isOn && (pressed || hovered) {
+                if isOn || pressed {
                     ZStack {
-                        shape.fill(Fill.selected)
-                        shape.fill(Fill.hover)
+                        shape.fill(Fill.selected).selectedEdge(in: shape)
+                        if isOn && (pressed || hovered) && !hasEdge { shape.fill(Fill.hover) }
                     }
-                } else if isOn || pressed {
-                    shape.fill(Fill.selected)
                 } else if hovered {
                     shape.fill(Fill.hover)
                 }

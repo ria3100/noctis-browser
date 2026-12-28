@@ -10,7 +10,7 @@ import SwiftUI
 public struct WindowGlassLook: Equatable, Sendable {
     /// How much of the window color is where, as alpha.
     public struct State: Equatable, Sendable {
-        /// Under the glass.
+        /// On the glass.
         let layer: Double
         let increasedContrastLayer: Double
         /// On the glass, under a panel of content.
@@ -86,9 +86,8 @@ struct WindowGlassSample: View {
             Color(white: theme.opaqueWhite)
         } else {
             ZStack {
+                FrostedGlass()
                 ColorRole.window.opacity(contrast == .increased ? state.increasedContrastLayer : state.layer)
-                // Past the window's edge, so that the light on the glass's own edge is cut off.
-                SquareGlass().padding(-Spacing.standard)
             }
         }
     }
@@ -113,7 +112,6 @@ struct WindowGlassSample: View {
             Text("Secondary text")
                 .textRole(.body)
                 .foregroundStyle(ColorRole.secondaryTextOnGlass)
-                .windowGlassInk()
                 .padding(.horizontal, Spacing.standard)
                 .frame(height: Sizing.row)
             row("Text", symbol: "globe")
@@ -125,7 +123,6 @@ struct WindowGlassSample: View {
         HStack(spacing: Spacing.standard) {
             Image(systemName: symbol)
                 .foregroundStyle(ColorRole.secondaryTextOnGlass)
-                .windowGlassInk()
                 .frame(width: Sizing.icon)
             Text(title)
                 .textRole(.listRow)
@@ -135,7 +132,7 @@ struct WindowGlassSample: View {
         .padding(.horizontal, Spacing.standard)
         .frame(maxWidth: .infinity, minHeight: Sizing.row, alignment: .leading)
         .background {
-            if selected { RoundedRectangle.rounded(Radius.row).fill(Fill.selected) }
+            if selected { RoundedRectangle.rounded(Radius.row).fill(Fill.selected).selectedEdge(in: RoundedRectangle.rounded(Radius.row)) }
         }
     }
 
@@ -153,14 +150,16 @@ struct WindowGlassSample: View {
     }
 }
 
-/// The glass a window's frame uses: AppKit's, since it follows the active state of its window.
-private struct SquareGlass: NSViewRepresentable {
-    func makeNSView(context: Context) -> NSGlassEffectView {
-        let glass = NSGlassEffectView()
-        glass.style = .regular
-        glass.cornerRadius = 0
+/// The material of a window's frame. It blends within the gallery's window, since the sample's
+/// background is in there too.
+private struct FrostedGlass: NSViewRepresentable {
+    func makeNSView(context: Context) -> NSVisualEffectView {
+        let glass = NSVisualEffectView()
+        glass.material = .sidebar
+        glass.blendingMode = .withinWindow
+        glass.state = .active
         return glass
     }
 
-    func updateNSView(_ glass: NSGlassEffectView, context: Context) {}
+    func updateNSView(_ glass: NSVisualEffectView, context: Context) {}
 }

@@ -30,7 +30,7 @@
 |---|---|---|---|
 | Reduce transparency | `accessibilityReduceTransparency` | `accessibilityDisplayShouldReduceTransparency` | floating glass and materials turn opaque by themselves; `ui::window_glass` does it for the window's glass and panels; own translucent fills must too |
 | Reduce motion | `accessibilityReduceMotion` | `accessibilityDisplayShouldReduceMotion` | drop movement and scaling, or fade instead; the `Motion` roles and `ui::animation_duration` do this |
-| Increase contrast | `colorSchemeContrast` | `accessibilityDisplayShouldIncreaseContrast` | stronger separators and light fills; `Fill` and `ui::tokens::fill` do this |
+| Increase contrast | `colorSchemeContrast` | `accessibilityDisplayShouldIncreaseContrast` | stronger separators and light fills; `Fill` and `ui::tokens::fill` do this. In dark the selected fill needs `.selectedEdge(in:)` around it |
 | Differentiate without color | `accessibilityDifferentiateWithoutColor` | `accessibilityDisplayShouldDifferentiateWithoutColor` | never convey state with color alone, whatever the setting |
 
 `NOCTIS_DEBUG_ACCESSIBILITY` (`contrast`, `opaque`, `still`) draws screens as with these settings on.

@@ -92,8 +92,8 @@ Each role is a system semantic color, so it follows the theme, the accent color 
 | `text` | label | body, titles, primary symbols, the selected row's text |
 | `secondaryText` | secondary label | descriptions, details, subdued symbols |
 | `tertiaryText` | tertiary label | marks that can go unread: a field's clear button (instructions and hints use `secondaryText`) |
-| `secondaryTextOnGlass` | black at 0.55 in light, white at 0.78 in dark, secondary label with Increase Contrast | secondary text and symbols on the window's glass |
-| `placeholder(increasedContrast:onWindowGlass:)` | label at 0.6, 0.66 with Increase Contrast; on the window's glass 0.66 in light and 0.8 in dark | a field's placeholder: at least 4.5:1 on a field in both themes, lighter than typed text |
+| `secondaryTextOnGlass` | black at 0.65 in light, white at 0.78 in dark | secondary text and symbols on the window's glass |
+| `placeholder(increasedContrast:onWindowGlass:)` | label at 0.6, 0.66 with Increase Contrast; on the window's glass 0.8 in dark | a field's placeholder: at least 4.5:1 on a field in both themes, lighter than typed text |
 | `window` | window background | the window's frame; the layer under reading glass |
 | `page` | text background | content surfaces; the title of a primary button |
 | `knob` | white | the knob of a switch, in both themes as the system's |
@@ -111,7 +111,10 @@ The fills are the text color at an alpha, used as shape styles (`.background(Fil
 | `border` | 0.14 | 0.14 | borders and separators |
 | `on` | 0.80 | 0.50 | the track of a switch that is on |
 
-With Increase Contrast every fill is twice as strong, except `on`, which goes to 1.0 in light and 0.65 in dark so the white knob stays visible on it.
+With Increase Contrast the fills are twice as strong, with two exceptions:
+
+- `on` goes to 1.0 in light and 0.65 in dark, so the white knob stays visible on it.
+- `selected` goes to 0.22 in dark, the most that keeps secondary text on it at 4.5:1 on the frame of a window. That is close to `hover` (0.18), so what is selected, current or pressed also gets an edge there (`.selectedEdge(in:)`, which draws nothing elsewhere), and a selected row under the pointer does not add the hover fill.
 
 Selection, toggles that are on, progress and highlights use the text color and the fills, not the accent. A selected row keeps the text color on the selected fill. A color with a meaning in one app only (a mode, a kind of item) stays where it is used, not in the roles; the app's own notes list those with the reason.
 
@@ -163,42 +166,39 @@ Three layers, never mixed:
 - **Surfaces** (`.surface(.window / .page / .card / .field, in:)`) are what rests on it: content, cards, fields at rest, and the frame of a window without glass. They are opaque or faint fills.
 - **Floating glass** (`.floatingGlass(_:in:)`) is only for controls that float over content: bars while they are edited, suggestions, palettes, confirmation bars, find bars. Never on content, never on list rows, never on top of other floating glass, and over the window's frame only where they hang over from the content.
 
-Use the system's glass (`glassEffect`, `GlassEffectContainer`); do not imitate it with blurs.
+Floating parts use Liquid Glass (`glassEffect`, `GlassEffectContainer`); do not imitate it with blurs. Only the ground of a window is frosted glass, an `NSVisualEffectView`.
 
 ### The window's glass
 
-The look is settled: the system's regular glass with no color of its own, so that the frame stays light and shows what is behind the window. What is hard to read on it is fixed in the text (its color, and how it blends), never by making the frame denser. Not used:
+Frosted glass: it shows the colors behind the window, blurred until no shape is left, and only those right behind each spot. A layer of the window color on it sets how much shows through. Not used:
 
-- **A layer of color that dims the frame**: it hides what is behind the window. Only Increase Contrast asks for one.
-- **A blur under the glass**: the glass has its own; a second one turns it into a flat color and is one more layer to draw.
-- **Clear glass**: it hardly blurs, so shapes behind the window compete with the text.
-- **A tint**: the look is monochrome, and the color comes from what is behind the window. The glass's `tintColor` also turns against the theme in an inactive window: lighter in dark, darker in light.
+- **Liquid Glass**: in an active window it spreads the colors around the window about 240 pt inward, so a strongly colored menu bar tints the toolbar and the sidebar. A layer of color under it or its `tintColor` does not stop that.
+- **Clear Liquid Glass**: it hardly blurs, so shapes behind the window compete with the text.
+- **The material's own inactive look**: it turns opaque, in light almost as white as a page. The state is always `.active`, and the layer of color tells an active window from an inactive one.
+- **A tint**: the look is monochrome, and the color comes from what is behind the window.
 
 How it is built:
 
-- One piece per window, at the very back of a clear window. It reaches well past the window (100), so that neither the light on its edge nor its round corners show.
-- Its corner radius is large (300). Active glass spreads light and dark behind it inward from its nearest edge, about that deep; with small corners the spread changes direction along each corner's bisector, which shows as a diagonal line in the frame.
-- Never a second piece for a part of the frame, so that no seam shows and glass never lies on glass.
-- The app keeps its style and color in one place (in Noctis `tokens::glass` in `src/ui/tokens.rs`). What color there is, with Increase Contrast, is a layer right under the glass.
+- One `NSVisualEffectView` per window, at the very back of a clear window: material `.sidebar`, blending behind the window. Never a second piece for a part of the frame, so that no seam shows.
+- The layer of the window color lies on the glass; under it, it has no effect. It is 0.25 in light and 0.5 in dark in an active window, 0 and 0.35 in an inactive one, which thus shows a little more of what is behind it. Dark needs some: without it, the text on a selected row falls under 4.5:1 over a white background.
+- The app keeps the material and the values in one place (in Noctis `tokens::glass` in `src/ui/tokens.rs`).
 - A panel of content on the frame (a conversation, a terminal, a new tab page) is a layer of the window color at 0.87 or more, without a blur of its own.
 - What covers the frame hides what it covers, since it has no background to cover it with.
 - **Reduce Transparency**: the glass goes and the frame is an opaque gray (white 0.92 in light, 0.19 in dark), so pages and panels keep their edges. Panels become opaque.
-- **Increase Contrast**: the layer is the window color, 0.4 in light and 0.6 in dark while the window is active, 0.55 and 0.75 while it is not.
+- **Increase Contrast**: the layer is 0.55 in light and 0.75 in dark while the window is active, 0.4 and 0.6 while it is not.
 
-The lowest WCAG ratios over white, black, gray and four saturated colors behind the window, measured in window captures as for reading glass below:
+The lowest WCAG ratios over white, black and saturated colors behind the window, measured in window captures as for reading glass below:
 
-| Theme | Window | Text | Secondary text | Toolbar symbols | Address | Settings search placeholder |
-|---|---|---|---|---|---|---|
-| Light | active | 10.0 | 4.8 | 3.3 | 6.8 | 4.9 |
-| Light | inactive | 9.3 | 5.0 | 3.2 | 6.4 | 4.6 |
-| Dark | active | 6.1 | 4.7 | 3.0 | 4.2 | 4.0 |
-| Dark | inactive | 6.0 | 4.4 | 3.1 | 4.0 | 3.8 |
+| Theme | Window | Text | Text on a selected row | Secondary text | Toolbar symbols | Address | Settings search placeholder |
+|---|---|---|---|---|---|---|---|
+| Light | active | 14.9 | 9.7 | 6.1 | 3.7 | 9.7 | 5.0 |
+| Light | inactive | 13.5 | 8.8 | 5.9 | 3.6 | 8.8 | 4.7 |
+| Dark | active | 11.7 | 5.4 | 7.8 | 4.8 | 6.7 | 6.4 |
+| Dark | inactive | 10.4 | 4.9 | 7.1 | 4.4 | 6.1 | 5.8 |
 
-In dark, what falls under 4.5:1 does so only over white, yellow or green: the address is already white, and secondary text and placeholders stay weaker than the text beside them.
+Secondary text there is `secondaryTextOnGlass`; the system's secondary color is under 4.5:1 on the glass in both themes. A field on it gets `.onWindowGlass()`, which makes its placeholder stronger in dark.
 
-Secondary text there is `secondaryTextOnGlass` with `.windowGlassInk()`, which blends it with the glass in light only: in dark, blending makes it as white as other text over a light background. A field on it gets `.onWindowGlass()`, which makes its placeholder stronger.
-
-To change the glass or the text on it, look at it over a light, a dark and a saturated background, in light and in dark, with the window active and inactive. Each of the four is judged by itself: glass changes with the active state, and one does not follow from another. Then measure the table again.
+To change the glass or the text on it, look at it over a light, a dark and a saturated background, and under a strongly colored strip right above the window, in light and in dark, with the window active and inactive. Then measure the table again.
 
 ### Roles
 
@@ -233,7 +233,7 @@ Shapes in one `GlassEffectContainer` melt together when they come within the con
 ### Settings
 
 - **Reduce Transparency**: glass becomes the opaque window surface with a border (`.identity` glass), keeping its shape and position.
-- **Increase Contrast**: reading glass carries more window color (+0.2), glass shapes get a border, the fills double and placeholders darken.
+- **Increase Contrast**: reading glass carries more window color (+0.2), glass shapes get a border, the fills get stronger (see "Color") and placeholders darken.
 - **Light theme**: glass gets the same border, since against a white page it has no edge of its own.
 - **Dark theme**: reading glass gets it too, since its layer matches a dark page.
 - **Secondary text on reading glass**: `.readableSecondary` (white at 0.78 in dark, black at 0.65 in light), which is `secondaryText` everywhere else. The system color falls below 4.5:1 there.
