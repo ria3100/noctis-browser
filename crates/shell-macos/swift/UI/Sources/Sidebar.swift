@@ -1495,6 +1495,7 @@ private struct TabFavicon: View {
             } else {
                 Image(systemName: "globe")
                     .foregroundStyle(ColorRole.secondaryTextOnGlass)
+                    .materialInk()
                     .accessibilityLabel(SidebarText.webPage)
             }
         }
@@ -1566,6 +1567,7 @@ private struct StatusDot: View {
             Circle()
                 .strokeBorder(ColorRole.secondaryTextOnGlass, lineWidth: SidebarLayout.unreadRingWidth)
                 .frame(width: SidebarLayout.dotSize, height: SidebarLayout.dotSize)
+                .materialInk()
         case .none: Color.clear.frame(width: SidebarLayout.dotSize, height: SidebarLayout.dotSize)
         }
     }
@@ -1641,6 +1643,7 @@ private struct SpaceHeaderRow: View {
                 Text(initial)
                     .textRole(.body, weight: .semibold)
                     .foregroundStyle(color)
+                    .materialInk()
                     .frame(width: Sizing.icon)
                     .overlay(alignment: .topTrailing) {
                         if mark != .none {
@@ -1653,10 +1656,12 @@ private struct SpaceHeaderRow: View {
                     Text(name)
                         .textRole(.body)
                         .foregroundStyle(color)
+                        .materialInk()
                         .lineLimit(1)
                         .truncationMode(.tail)
                     if collapsible {
                         Chevron(collapsed: collapsed, size: SidebarLayout.chevronSize, weight: .semibold, color: color)
+                            .materialInk()
                     }
                     Spacer(minLength: Spacing.standard)
                     // Room for the dot is kept when it does not show, so the name never moves.
@@ -1726,6 +1731,7 @@ private struct FolderHeaderRow: View {
     private var icon: some View {
         Image(systemName: "folder")
             .foregroundStyle(ColorRole.secondaryTextOnGlass)
+            .materialInk()
             .frame(width: Sizing.icon)
             .accessibilityLabel(SidebarText.folder)
     }
@@ -1865,6 +1871,7 @@ private struct DropCue: View {
     private func symbol(_ name: String) -> some View {
         Image(systemName: name)
             .foregroundStyle(ColorRole.secondaryTextOnGlass)
+            .materialInk()
             .frame(height: Sizing.icon)
     }
 
@@ -1872,6 +1879,7 @@ private struct DropCue: View {
         Text(label)
             .textRole(.caption)
             .foregroundStyle(ColorRole.secondaryTextOnGlass)
+            .materialInk()
             .lineLimit(1)
             .fixedSize()
     }
@@ -1902,7 +1910,7 @@ private struct GroupHeaderRow: View {
                 if let image = model.icon(icon) {
                     image.resizable().scaledToFit()
                 } else {
-                    Image(systemName: "globe").foregroundStyle(ColorRole.secondaryTextOnGlass)
+                    Image(systemName: "globe").foregroundStyle(ColorRole.secondaryTextOnGlass).materialInk()
                 }
             }
             .frame(width: Sizing.icon, height: Sizing.icon)
@@ -1943,6 +1951,7 @@ private struct HeaderRowLayout<Icon: View, Title: View, Detail: View>: View {
                     title
                         .textRole(.listRow)
                         .foregroundStyle(ColorRole.secondaryTextOnGlass)
+                        .materialInk()
                         .lineLimit(1)
                         .truncationMode(.tail)
                     detail
@@ -1992,6 +2001,7 @@ private struct NewTabRow: View {
                 Spacer(minLength: 0)
             }
             .foregroundStyle(color)
+            .materialInk()
             .padding(.leading, SidebarLayout.iconLeading)
             .padding(.trailing, Spacing.standard)
             .frame(height: SidebarLayout.newTabRowHeight)

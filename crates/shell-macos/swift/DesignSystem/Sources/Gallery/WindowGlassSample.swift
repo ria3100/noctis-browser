@@ -112,6 +112,7 @@ struct WindowGlassSample: View {
             Text("Secondary text")
                 .textRole(.body)
                 .foregroundStyle(ColorRole.secondaryTextOnGlass)
+                .materialInk()
                 .padding(.horizontal, Spacing.standard)
                 .frame(height: Sizing.row)
             row("Text", symbol: "globe")
@@ -123,6 +124,7 @@ struct WindowGlassSample: View {
         HStack(spacing: Spacing.standard) {
             Image(systemName: symbol)
                 .foregroundStyle(ColorRole.secondaryTextOnGlass)
+                .materialInk()
                 .frame(width: Sizing.icon)
             Text(title)
                 .textRole(.listRow)
@@ -155,7 +157,7 @@ struct WindowGlassSample: View {
 private struct FrostedGlass: NSViewRepresentable {
     func makeNSView(context: Context) -> NSVisualEffectView {
         let glass = NSVisualEffectView()
-        glass.material = .sidebar
+        glass.material = .fullScreenUI
         glass.blendingMode = .withinWindow
         glass.state = .active
         return glass

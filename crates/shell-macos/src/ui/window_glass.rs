@@ -25,13 +25,14 @@ pub(crate) struct PanelTint {
     pub(crate) inactive: f64,
 }
 
-/// The new tab page and the agent column.
+/// The new tab page and the agent column. With the layer on the glass, 15% of what is behind the
+/// window shows through, and 25% while it is inactive.
 pub(crate) const PAGE_PANEL: PanelTint = PanelTint {
-    active: 0.9,
-    inactive: 0.87,
+    active: 0.75,
+    inactive: 0.667,
 };
 
-/// The terminal.
+/// The terminal, dark in both themes: denser, so that it stays dark on a light frame.
 pub(crate) const TERMINAL_PANEL: PanelTint = PanelTint {
     active: 0.965,
     inactive: 0.945,

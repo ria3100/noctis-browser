@@ -85,18 +85,18 @@ pub(crate) mod glass {
     use crate::swift_ui::contract::{WindowGlassState, WindowGlassTheme, WindowGlassValues};
     use crate::ui::window_glass::PAGE_PANEL;
 
-    pub(crate) const MATERIAL: NSVisualEffectMaterial = NSVisualEffectMaterial::Sidebar;
+    /// Keeps the colors behind the window through the blur.
+    pub(crate) const MATERIAL: NSVisualEffectMaterial = NSVisualEffectMaterial::FullScreenUI;
 
     /// How much of the window color lies on the glass, as (light, dark) alpha. An inactive window
     /// shows more of what is behind it.
-    const ACTIVE: (f64, f64) = (0.25, 0.5);
-    /// The same in an inactive window. Dark needs some: without it, the text on a selected row
-    /// falls under 4.5:1 over a white background.
-    const INACTIVE: (f64, f64) = (0.0, 0.35);
+    const ACTIVE: (f64, f64) = (0.4, 0.4);
+    /// The same in an inactive window.
+    const INACTIVE: (f64, f64) = (0.25, 0.25);
     /// `ACTIVE` with Increase Contrast.
-    const ACTIVE_STRONG: (f64, f64) = (0.55, 0.75);
+    const ACTIVE_STRONG: (f64, f64) = (0.7, 0.85);
     /// `INACTIVE` with Increase Contrast.
-    const INACTIVE_STRONG: (f64, f64) = (0.4, 0.6);
+    const INACTIVE_STRONG: (f64, f64) = (0.55, 0.75);
 
     /// The frame with Reduce Transparency, as white: apart from the pages and panels on it.
     const OPAQUE_WHITE: (f64, f64) = (0.92, 0.19);

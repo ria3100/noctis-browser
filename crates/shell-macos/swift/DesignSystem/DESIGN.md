@@ -92,7 +92,7 @@ Each role is a system semantic color, so it follows the theme, the accent color 
 | `text` | label | body, titles, primary symbols, the selected row's text |
 | `secondaryText` | secondary label | descriptions, details, subdued symbols |
 | `tertiaryText` | tertiary label | marks that can go unread: a field's clear button (instructions and hints use `secondaryText`) |
-| `secondaryTextOnGlass` | black at 0.65 in light, white at 0.78 in dark | secondary text and symbols on the window's glass |
+| `secondaryTextOnGlass` | black at 0.55 in light, secondary label otherwise | secondary text and symbols on the window's glass, drawn with `.materialInk()` |
 | `placeholder(increasedContrast:onWindowGlass:)` | label at 0.6, 0.66 with Increase Contrast; on the window's glass 0.8 in dark | a field's placeholder: at least 4.5:1 on a field in both themes, lighter than typed text |
 | `window` | window background | the window's frame; the layer under reading glass |
 | `page` | text background | content surfaces; the title of a primary button |
@@ -179,24 +179,26 @@ Frosted glass: it shows the colors behind the window, blurred until no shape is 
 
 How it is built:
 
-- One `NSVisualEffectView` per window, at the very back of a clear window: material `.sidebar`, blending behind the window. Never a second piece for a part of the frame, so that no seam shows.
-- The layer of the window color lies on the glass; under it, it has no effect. It is 0.25 in light and 0.5 in dark in an active window, 0 and 0.35 in an inactive one, which thus shows a little more of what is behind it. Dark needs some: without it, the text on a selected row falls under 4.5:1 over a white background.
+- One `NSVisualEffectView` per window, at the very back of a clear window: material `.fullScreenUI`, which keeps the colors behind the window through the blur, blending behind the window. Never a second piece for a part of the frame, so that no seam shows.
+- The layer of the window color lies on the glass; under it, it has no effect. It is 0.4 in an active window and 0.25 in an inactive one, which thus shows a little more of what is behind it, in both themes.
 - The app keeps the material and the values in one place (in Noctis `tokens::glass` in `src/ui/tokens.rs`).
-- A panel of content on the frame (a conversation, a terminal, a new tab page) is a layer of the window color at 0.87 or more, without a blur of its own.
+- A panel of content on the frame (a conversation, a new tab page) is a layer of the window color at 0.75, or 0.667 in an inactive window, without a blur of its own: with the frame's layer, 15% and 25% of what is behind the window shows through. A panel that is dark in both themes (a terminal) is denser, 0.965 and 0.945.
 - What covers the frame hides what it covers, since it has no background to cover it with.
 - **Reduce Transparency**: the glass goes and the frame is an opaque gray (white 0.92 in light, 0.19 in dark), so pages and panels keep their edges. Panels become opaque.
-- **Increase Contrast**: the layer is 0.55 in light and 0.75 in dark while the window is active, 0.4 and 0.6 while it is not.
+- **Increase Contrast**: the layer is 0.7 in light and 0.85 in dark while the window is active, 0.55 and 0.75 while it is not. Text stays at about 4.5:1 or more over any background.
 
-The lowest WCAG ratios over white, black and saturated colors behind the window, measured in window captures as for reading glass below:
+The lowest WCAG ratios over white, black and a saturated picture behind the window, measured in window captures as for reading glass below:
 
 | Theme | Window | Text | Text on a selected row | Secondary text | Toolbar symbols | Address | Settings search placeholder |
 |---|---|---|---|---|---|---|---|
-| Light | active | 14.9 | 9.7 | 6.1 | 3.7 | 9.7 | 5.0 |
-| Light | inactive | 13.5 | 8.8 | 5.9 | 3.6 | 8.8 | 4.7 |
-| Dark | active | 11.7 | 5.4 | 7.8 | 4.8 | 6.7 | 6.4 |
-| Dark | inactive | 10.4 | 4.9 | 7.1 | 4.4 | 6.1 | 5.8 |
+| Light | active | 9.4 | 6.5 | 4.9 | 3.2 | 6.5 | 4.0 |
+| Light | inactive | 7.3 | 5.2 | 4.9 | 3.0 | 5.2 | 3.6 |
+| Dark | active | 5.8 | 3.3 | 5.2 | 3.0 | 3.9 | 3.7 |
+| Dark | inactive | 4.5 | 2.8 | 4.5 | 2.5 | 3.2 | 3.0 |
 
-Secondary text there is `secondaryTextOnGlass`; the system's secondary color is under 4.5:1 on the glass in both themes. A field on it gets `.onWindowGlass()`, which makes its placeholder stronger in dark.
+What falls under 4.5:1 does so at the extremes: in dark over white, in light over black. The look takes precedence there; Increase Contrast is for those who need more.
+
+Text there uses `.materialInk()`, which blends it with the glass and keeps it readable where plain colors would not be. Secondary text is `secondaryTextOnGlass`. A field on it gets `.onWindowGlass()`, which makes its placeholder stronger in dark.
 
 To change the glass or the text on it, look at it over a light, a dark and a saturated background, and under a strongly colored strip right above the window, in light and in dark, with the window active and inactive. Then measure the table again.
 
